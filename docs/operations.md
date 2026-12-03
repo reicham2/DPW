@@ -187,7 +187,8 @@ Erfasst werden Anmeldung/Profil, Aktivitaeten inklusive Programmen und Material
 (auch indirekte/bulk Aenderungen innerhalb einer Anfrage), Anhaenge, Freigabelinks,
 Wetterort, Benutzer/Rollen/Abteilungen/Berechtigungen, Orte/Materialverantwortliche,
 Systemeinstellungen/Wartung/Ersteinrichtung, Mailversand und Entwuerfe,
-Eventveroeffentlichungen, Vorlagen, Formularverwaltung/Antwortloeschung,
+Eventveroeffentlichungen, Aktivitaetsimporte (Import, Einstellungen, Rueckgaengig,
+Website-Abgleich), Vorlagen, Formularverwaltung/Antwortloeschung,
 Ideenkiste und Fehlermeldungen. Eine Anfrage ergibt einen Journal-Eintrag, nicht
 einen Eintrag pro betroffenem Datensatz. Automatische Hintergrundjobs, Lesezugriffe,
 Polling, Push-Abonnements, Benachrichtigungs-Lesestatus und oeffentliche
@@ -334,6 +335,90 @@ einen **wegwerfbaren Debug-Stack** mit `db/seed.sql` und
 `scripts/api-auth-fixtures.sql` verwenden:
 `DPW_API_BASE_URL=http://127.0.0.1:<frontend-port>/api node --test scripts/api-event-template-tests.mjs`.
 Der Test aendert Standardauswahl und Testdaten; niemals gegen Produktion ausfuehren.
+
+## Aktivitäten-Import aus der Excel-Datenliste
+
+**Administration > Import** ist nur für Systemadministratoren sichtbar (Rolle
+`admin` oder `user_role_scope = all`); die API unter `/admin/activity-import`
+prüft dieselbe Berechtigung. Hochgeladen wird die jährliche Datenliste als `.xlsx`
+oder `.xlsm` (höchstens 10 MB, ältere `.xls` zuerst in Excel als `.xlsx` speichern).
+Die Datei wird nur im Browser gelesen ([Parser](../frontend/src/utils/activityImport.ts));
+Makros werden nicht ausgeführt und die Datei wird nicht gespeichert.
+
+Gelesen wird das erste Tabellenblatt. Die Kopfzeile wird über die Spalten
+«Termin», «Aktivität» und «Wer?» erkannt, das Jahr aus dem Titel (z.B.
+«Datenliste 2027»). Excel-Datumswerte werden mit ihrem eigenen Jahr übernommen;
+als Text erfasste Daten wie `09.01` erhalten das Jahr aus dem Feld
+**Jahr für Daten ohne Jahresangabe**. Monatszeilen, leere Zeilen und alles ab der
+Zeile «LEGENDE» werden übersprungen. Bei einem Zeitraum wird nur am Startdatum
+eine Aktivität erstellt.
+
+Einstellungen (im Tab **Einstellungen**, gespeichert in PostgreSQL):
+
+- **Aktivitätstypen**: Name, Suchbegriff, Start- und Endzeit, aktiv. Ein Termin
+  passt, wenn die Spalte «Aktivität» den Suchbegriff enthält (Gross-/Kleinschreibung
+  egal); bei mehreren Treffern gilt der oberste Typ. Standard bei neuen Installationen:
+  Schnuppertag («Schnupper», 13–16 Uhr), Plauschabig («Plauschabend», 18–21 Uhr),
+  Aktivität («Aktivität», 13–16 Uhr).
+- **Legende**: Codes der Spalte «Wer?» (Standard: PI, P, W, B, PIL, PL, WL, BL,
+  AL, StL, L, ER, E, Präs, APV). In der Excel-Datei ist die Legende ein Bild und
+  wird daher hier gepflegt.
+- **Stufen**: Für eine Stufe wird eine Aktivität erstellt, wenn einer ihrer Codes
+  in «Wer?» steht. Einträge wie «Interessierte L» zählen mit dem letzten Wort.
+  Beim ersten Schema-Sync werden bestehende Stufen namens Pfadi (P, PI),
+  Wölfli/Wölfe (W) und Biber (B) zugeordnet; andere Stufen bleiben ohne Codes.
+
+Die Standards werden nur angelegt, wenn die Import-Tabellen neu entstehen;
+gelöschte Codes, Typen oder Zuordnungen legt ein späterer Schema-Sync nicht neu an.
+
+Vor dem Import zeigt eine Tabelle pro Termin (Datum, Titel, Typ/Zeit, «Wer?») und
+Stufe, welche Aktivitäten erstellt werden, mit Totalen pro Stufe; einzelne
+Einträge sind abwählbar. Nicht passende Termine sind aufklappbar aufgelistet,
+unbekannte Codes werden gemeldet. Eine Aktivität gilt als bereits vorhanden, wenn
+in derselben Stufe am selben Datum eine nicht gelöschte Aktivität mit gleichem Titel
+existiert (Gross-/Kleinschreibung egal); sie wird angezeigt, aber nicht erneut
+erstellt. Ausgefüllt werden nur Titel (Text der Spalte «Aktivität»), Datum, Start-
+und Endzeit und Stufe; Ziel und Ort bleiben leer. Ein Import ist eine Transaktion
+und erzeugt keine Benachrichtigungen.
+
+**Als Event veröffentlichen**: Ist die WordPress-Anbindung konfiguriert, kann beim
+Import gewählt werden, alle Aktivitäten zusätzlich als Event zu veröffentlichen.
+Titel und Inhalt kommen aus der **Standard**-Eventvorlage der Stufe, mit denselben
+Variablen wie bei «Als Event veröffentlichen» (Werte HTML-maskiert;
+`{{formular_link}}` wird zu seinem Linktext, da importierte Aktivitäten kein
+Formular haben). Ohne Standardvorlage erhält das Event den Aktivitätstitel und einen
+leeren Inhalt; die Vorschau warnt davor. Die Event-Einträge werden mit dem Import
+gespeichert, die Übertragung zu WordPress/EventON läuft danach im Hintergrund mit
+eigener Datenbankverbindung (pro Import höchstens ein Lauf). Der Verlauf zeigt
+«x von y Events veröffentlicht»; **Erneut versuchen** überträgt fehlende Events.
+Bei einem Neustart unterbrochene Läufe werden nicht automatisch fortgesetzt.
+
+**Verlauf & Rückgängig** listet die letzten 20 Importe. Innerhalb von 14 Tagen
+löscht **Rückgängig** alle noch vorhandenen Aktivitäten des Imports endgültig
+(ohne Papierkorb), auch inzwischen bearbeitete oder in den Papierkorb verschobene;
+die Bestätigung nennt deren Anzahl. Veröffentlichte Website-Events dieser
+Aktivitäten werden im Hintergrund von WordPress gelöscht; nicht löschbare Events
+bleiben vermerkt und können mit **Erneut versuchen** nochmals entfernt werden.
+Importe ohne neue Aktivität werden nicht im Verlauf gespeichert.
+
+Endpunkte: `GET`/`PUT /admin/activity-import/config`,
+`POST /admin/activity-import/preview` (nur Duplikatprüfung, nicht im Audit Log),
+`POST /admin/activity-import`, `GET /admin/activity-import/batches`,
+`POST /admin/activity-import/batches/:id/undo` und
+`POST /admin/activity-import/batches/:id/website-sync`. Quellen:
+[Handler](../backend/src/handlers/activity_import.cpp),
+[Datenbank](../backend/src/db/db_activity_import.cpp),
+[Hintergrund-Abgleich](../backend/src/infra/activity_import_sync.cpp).
+Regressionen: [Backend](../backend/tests/test_activity_import.cpp),
+[Frontend](../frontend/src/utils/activityImport.test.ts),
+[Schema-Upgrade](../scripts/schema-upgrade-tests.sh) und
+[API](../scripts/api-activity-import-tests.mjs). Die API-Tests ändern Testdaten;
+nur gegen einen **wegwerfbaren Debug-Stack** mit `db/seed.sql` und
+`scripts/api-auth-fixtures.sql` ausführen:
+`DPW_API_BASE_URL=http://127.0.0.1:<frontend-port>/api node --test scripts/api-activity-import-tests.mjs`.
+Mit `DPW_ACTIVITY_IMPORT_WP_TESTS=1` prüft der Test zusätzlich das Veröffentlichen
+und Entfernen von Website-Events; das setzt eine WordPress-Anbindung an einen
+Test-Ersatz voraus, niemals an die echte Website.
 
 ## Relative Datumsvariablen in Vorlagen
 

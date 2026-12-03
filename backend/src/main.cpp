@@ -5,6 +5,7 @@
 #include "infra/ws_manager.hpp"
 #include "infra/cron_scheduler.hpp"
 #include "infra/activity_reminders.hpp"
+#include "infra/activity_import_sync.hpp"
 #include "utils/activity_helpers.hpp"
 #include "handlers/handlers.hpp"
 #include "utils/strings.hpp"
@@ -93,6 +94,7 @@ int main()
      CronScheduler cron;
      const std::string job_conn_str = conn_str +
          " connect_timeout=5 options='-c statement_timeout=30000 -c lock_timeout=5000'";
+     ActivityImportSync import_sync(job_conn_str);
      cron.add("audit-retention", "Audit Log aufbewahren / rotieren", 60, [job_conn_str]
      {
           Database job_db(job_conn_str, false);
@@ -255,6 +257,20 @@ int main()
                { handle_post_admin_activity_restore(res, req, db, wm); })
          .del("/admin/activities/:id/trash", [&](auto *res, auto *req)
               { handle_delete_admin_activity_trash(res, req, db, wm); })
+         .get("/admin/activity-import/config", [&](auto *res, auto *req)
+              { handle_get_activity_import_config(res, req, db); })
+         .put("/admin/activity-import/config", [&](auto *res, auto *req)
+              { handle_put_activity_import_config(res, req, db); })
+         .post("/admin/activity-import/preview", [&](auto *res, auto *req)
+               { handle_post_activity_import_preview(res, req, db); })
+         .post("/admin/activity-import", [&](auto *res, auto *req)
+               { handle_post_activity_import(res, req, db, wm, import_sync); })
+         .get("/admin/activity-import/batches", [&](auto *res, auto *req)
+              { handle_get_activity_import_batches(res, req, db); })
+         .post("/admin/activity-import/batches/:id/undo", [&](auto *res, auto *req)
+               { handle_post_activity_import_undo(res, req, db, wm, import_sync); })
+         .post("/admin/activity-import/batches/:id/website-sync", [&](auto *res, auto *req)
+               { handle_post_activity_import_website_sync(res, req, db, import_sync); })
 
          // Static data
          .get("/departments", [&](auto *res, auto *req)

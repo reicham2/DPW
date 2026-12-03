@@ -1008,3 +1008,103 @@ CREATE TRIGGER trg_ideenkiste_updated_at
     FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
 
 CREATE INDEX IF NOT EXISTS idx_ideenkiste_department ON ideenkiste (department);
+
+-- ── Activity import from the annual Excel date list ─────────────────────────
+-- Seed defaults only when the import tables are created for the first time, so
+-- later restarts never recreate legend codes, types or mappings an admin removed.
+DROP TABLE IF EXISTS pg_temp.activity_import_seed_state;
+CREATE TEMP TABLE activity_import_seed_state AS
+SELECT to_regclass('public.activity_import_types') IS NULL AS fresh;
+
+CREATE TABLE IF NOT EXISTS activity_import_legend (
+    code       TEXT        PRIMARY KEY CHECK (code <> '' AND length(code) <= 20),
+    label      TEXT        NOT NULL DEFAULT '',
+    sort_order INTEGER     NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS activity_import_types (
+    id         UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    name       TEXT        NOT NULL CHECK (name <> ''),
+    pattern    TEXT        NOT NULL CHECK (pattern <> ''),
+    start_time TEXT        NOT NULL CHECK (start_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
+    end_time   TEXT        NOT NULL CHECK (end_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
+    enabled    BOOLEAN     NOT NULL DEFAULT TRUE,
+    sort_order INTEGER     NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS activity_import_department_codes (
+    department TEXT NOT NULL REFERENCES departments(name) ON UPDATE CASCADE ON DELETE CASCADE,
+    code       TEXT NOT NULL REFERENCES activity_import_legend(code) ON UPDATE CASCADE ON DELETE CASCADE,
+    PRIMARY KEY (department, code)
+);
+
+CREATE TABLE IF NOT EXISTS activity_import_batches (
+    id              UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    file_name       TEXT        NOT NULL DEFAULT '',
+    created_by      UUID        REFERENCES users(id) ON DELETE SET NULL,
+    created_by_name TEXT        NOT NULL DEFAULT '',
+    activity_count  INTEGER     NOT NULL DEFAULT 0 CHECK (activity_count >= 0),
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    undone_at       TIMESTAMPTZ,
+    undone_by_name  TEXT,
+    undone_count    INTEGER     CHECK (undone_count >= 0),
+    -- Website (WordPress/EventON) publication of the imported activities
+    publish_events      BOOLEAN     NOT NULL DEFAULT FALSE,
+    wp_sync_started_at  TIMESTAMPTZ,
+    wp_sync_finished_at TIMESTAMPTZ,
+    -- Website events of undone imports that still have to be removed
+    wp_pending_deletions TEXT[]     NOT NULL DEFAULT '{}'
+);
+
+CREATE INDEX IF NOT EXISTS idx_activity_import_batches_created_at
+    ON activity_import_batches (created_at DESC);
+
+ALTER TABLE activities ADD COLUMN IF NOT EXISTS import_batch_id UUID
+    REFERENCES activity_import_batches(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_activities_import_batch
+    ON activities (import_batch_id) WHERE import_batch_id IS NOT NULL;
+
+DROP TRIGGER IF EXISTS trg_activity_import_legend_updated_at ON activity_import_legend;
+CREATE TRIGGER trg_activity_import_legend_updated_at
+    BEFORE UPDATE ON activity_import_legend
+    FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
+
+DROP TRIGGER IF EXISTS trg_activity_import_types_updated_at ON activity_import_types;
+CREATE TRIGGER trg_activity_import_types_updated_at
+    BEFORE UPDATE ON activity_import_types
+    FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
+
+DO $$
+BEGIN
+    IF (SELECT fresh FROM activity_import_seed_state LIMIT 1) THEN
+        INSERT INTO activity_import_legend (code, label, sort_order) VALUES
+            ('PI', 'Pios', 0), ('P', 'Pfader', 1), ('W', 'Wölfli', 2), ('B', 'Biber', 3),
+            ('PIL', 'Pioleiter', 4), ('PL', 'Pfadileiter', 5), ('WL', 'Wölflileiter', 6),
+            ('BL', 'Biberleiter', 7), ('AL', 'Abteilungsleiter', 8), ('StL', 'Stufenleiter', 9),
+            ('L', 'Leiter', 10), ('ER', 'Elternrat', 11), ('E', 'Eltern', 12),
+            ('Präs', 'Präses', 13), ('APV', 'Alt Pfader Verein', 14)
+        ON CONFLICT (code) DO NOTHING;
+
+        INSERT INTO activity_import_types (name, pattern, start_time, end_time, sort_order) VALUES
+            ('Schnuppertag', 'Schnupper', '13:00', '16:00', 0),
+            ('Plauschabig', 'Plauschabend', '18:00', '21:00', 1),
+            ('Aktivität', 'Aktivität', '13:00', '16:00', 2);
+
+        INSERT INTO activity_import_department_codes (department, code)
+        SELECT d.name, c.code
+        FROM departments d
+        JOIN (VALUES
+            ('pfadi', 'P'), ('pfadi', 'PI'), ('pfadistufe', 'P'), ('pfadistufe', 'PI'),
+            ('wölfli', 'W'), ('wölfe', 'W'), ('wolfsstufe', 'W'),
+            ('biber', 'B'), ('biberstufe', 'B')
+        ) AS c(department_key, code) ON lower(d.name) = c.department_key
+        ON CONFLICT DO NOTHING;
+    END IF;
+END;
+$$;
+
+DROP TABLE pg_temp.activity_import_seed_state;

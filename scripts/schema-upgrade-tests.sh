@@ -90,6 +90,7 @@ CREATE TABLE departments (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 INSERT INTO departments (name) VALUES ('Legacy mail department');
+INSERT INTO departments (name) VALUES ('Pfadi'), ('Wölfe'), ('Biber');
 CREATE TABLE mail_templates (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     department TEXT NOT NULL UNIQUE REFERENCES departments(name) ON UPDATE CASCADE ON DELETE CASCADE,
@@ -204,7 +205,22 @@ BEGIN
     ) THEN
         RAISE EXCEPTION 'The legacy Event template, identity, timestamps or default was not preserved';
     END IF;
+    IF (SELECT count(*) FROM activity_import_legend) <> 15
+       OR (SELECT string_agg(name || '=' || pattern || ' ' || start_time || '-' || end_time, ', ' ORDER BY sort_order)
+           FROM activity_import_types)
+          <> 'Schnuppertag=Schnupper 13:00-16:00, Plauschabig=Plauschabend 18:00-21:00, Aktivität=Aktivität 13:00-16:00'
+       OR (SELECT string_agg(department || ':' || code, ',' ORDER BY department, code)
+           FROM activity_import_department_codes) <> 'Biber:B,Pfadi:P,Pfadi:PI,Wölfe:W'
+    THEN
+        RAISE EXCEPTION 'Activity import defaults were not seeded for existing departments';
+    END IF;
+    IF EXISTS (SELECT 1 FROM activities WHERE import_batch_id IS NOT NULL) THEN
+        RAISE EXCEPTION 'Existing activities must not belong to an import batch';
+    END IF;
 END $$;
+DELETE FROM activity_import_legend WHERE code = 'APV';
+DELETE FROM activity_import_types WHERE name = 'Plauschabig';
+DELETE FROM activity_import_department_codes WHERE department = 'Biber';
 INSERT INTO users (id, microsoft_oid, email, display_name)
 VALUES ('00000000-0000-0000-0000-000000000004', 'new-proofreading-user',
         'new@example.invalid', 'New user');
@@ -275,6 +291,13 @@ BEGIN
        OR EXISTS (SELECT 1 FROM event_templates WHERE department = 'Allgemein')
     THEN
         RAISE EXCEPTION 'Repeated schema sync changed multiple Event templates or recreated a deleted default';
+    END IF;
+    IF EXISTS (SELECT 1 FROM activity_import_legend WHERE code = 'APV')
+       OR EXISTS (SELECT 1 FROM activity_import_types WHERE name = 'Plauschabig')
+       OR EXISTS (SELECT 1 FROM activity_import_department_codes WHERE department = 'Biber')
+       OR (SELECT count(*) FROM activity_import_types) <> 2
+    THEN
+        RAISE EXCEPTION 'Repeated schema sync recreated deleted activity import settings';
     END IF;
 END $$;
 DELETE FROM event_templates WHERE id = '00000000-0000-0000-0000-000000000006';

@@ -9,6 +9,20 @@ void handle_get_admin_cron_jobs(HttpRes *res, HttpReq *req, Database &db, CronSc
 void handle_put_admin_cron_job(HttpRes *res, HttpReq *req, Database &db, CronScheduler &cron);
 
 void handle_get_admin_audit_log(HttpRes *res, HttpReq *req, Database &db);
+// Sends 403 and returns no value unless the user may manage the whole system.
+std::optional<UserRecord> require_admin(HttpRes *res, HttpReq *req, Database &db);
+
+void handle_get_activity_import_config(HttpRes *res, HttpReq *req, Database &db);
+void handle_put_activity_import_config(HttpRes *res, HttpReq *req, Database &db);
+void handle_post_activity_import_preview(HttpRes *res, HttpReq *req, Database &db);
+class ActivityImportSync;
+void handle_post_activity_import(HttpRes *res, HttpReq *req, Database &db, WebSocketManager &wm,
+                                 ActivityImportSync &sync);
+void handle_get_activity_import_batches(HttpRes *res, HttpReq *req, Database &db);
+void handle_post_activity_import_undo(HttpRes *res, HttpReq *req, Database &db, WebSocketManager &wm,
+                                      ActivityImportSync &sync);
+void handle_post_activity_import_website_sync(HttpRes *res, HttpReq *req, Database &db, ActivityImportSync &sync);
+
 void handle_get_departments(HttpRes *res, HttpReq *req, Database &db);
 void handle_get_setup_auth_config(HttpRes *res, HttpReq *req, Database &db);
 void handle_post_setup_auth_config(HttpRes *res, HttpReq *req, Database &db);

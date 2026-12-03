@@ -27,6 +27,11 @@ SET midata_group_id = CASE name
 END
 WHERE name IN ('Biber', 'Pfadi', 'Pio', 'Wölfe');
 
+-- Excel-Import: welche Codes in der Spalte «Wer?» eine Aktivität pro Stufe auslösen.
+INSERT INTO activity_import_department_codes (department, code) VALUES
+    ('Pfadi', 'P'), ('Pfadi', 'PI'), ('Wölfe', 'W'), ('Biber', 'B')
+ON CONFLICT DO NOTHING;
+
 UPDATE roles SET sort_order = 4 WHERE name = 'Mitglied';
 
 INSERT INTO roles (name, color, sort_order) VALUES
