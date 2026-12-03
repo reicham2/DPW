@@ -64,6 +64,7 @@ set(INFRA_SOURCES
     src/infra/activity_reminders.cpp
     src/infra/midata_client.cpp
     src/infra/weather_client.cpp
+    src/infra/activity_import_sync.cpp
 )
 
 set(DB_SOURCES
@@ -76,6 +77,7 @@ set(DB_SOURCES
     src/db/db_mail.cpp
     src/db/db_admin.cpp
     src/db/db_audit.cpp
+    src/db/db_activity_import.cpp
 )
 
 set(UTILS_SOURCES
@@ -84,6 +86,7 @@ set(UTILS_SOURCES
     src/utils/templates.cpp
     src/utils/activity_helpers.cpp
     src/utils/program_images.cpp
+    src/utils/activity_import.cpp
 )
 
 set(HANDLER_SOURCES
@@ -97,6 +100,7 @@ set(HANDLER_SOURCES
     src/handlers/program_images.cpp
     src/handlers/setup_maintenance.cpp
     src/handlers/proofreading.cpp
+    src/handlers/activity_import.cpp
 )
 
 add_executable(server
@@ -168,12 +172,14 @@ if (BUILD_TESTS)
         tests/test_integrations.cpp
         tests/test_stubs.cpp
         tests/test_cron_scheduler.cpp
+        tests/test_activity_import.cpp
         src/infra/cron_scheduler.cpp
         src/utils/strings.cpp
         src/utils/permissions.cpp
         src/utils/templates.cpp
         src/utils/activity_helpers.cpp
         src/utils/program_images.cpp
+        src/utils/activity_import.cpp
         src/infra/auth.cpp
         src/infra/audit_actions.cpp
         src/infra/midata_client.cpp

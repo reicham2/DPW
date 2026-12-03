@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, computed, watch, nextTick } from 'vue'
-import { ChevronDown, Cog, Lock, Package, Trash2, Users } from 'lucide-vue-next'
+import { ChevronDown, Cog, FileSpreadsheet, Lock, Package, Trash2, Users } from 'lucide-vue-next'
 import { user as currentUser } from '../composables/useAuth'
 import { apiFetch } from '../composables/useApi'
 import ErrorAlert from '../components/ErrorAlert.vue'
@@ -11,6 +11,7 @@ import MaterialManager from '../components/MaterialManager.vue'
 import SystemConfigManager from '../components/SystemConfigManager.vue'
 import AuditLogPanel from '../components/AuditLogPanel.vue'
 import CronJobsPanel from '../components/CronJobsPanel.vue'
+import ActivityImportManager from '../components/ActivityImportManager.vue'
 import RoleBadge from '../components/RoleBadge.vue'
 import DepartmentBadge from '../components/DepartmentBadge.vue'
 import BadgeSelect from '../components/BadgeSelect.vue'
@@ -57,7 +58,7 @@ const systemTabLabel = computed(() => {
 })
 
 // ── Tab management ──────────────────────────────────────────────────────────
-const activeTab = ref<'users' | 'permissions' | 'resources' | 'trash' | 'system'>('users')
+const activeTab = ref<'users' | 'permissions' | 'resources' | 'import' | 'trash' | 'system'>('users')
 const resourcesTab = ref<'locations' | 'materials'>('locations')
 const resourcesMenuOpen = ref(false)
 const systemTab = ref<'settings' | 'maintenance' | 'logs' | 'audit' | 'jobs'>('settings')
@@ -526,6 +527,15 @@ onMounted(() => {
       </div>
     </div>
     <button
+      v-if="canSeePermissionsTab"
+      class="tab-btn"
+      :class="{ 'tab-btn--active': activeTab === 'import' }"
+      @click="activeTab = 'import'"
+    >
+      <FileSpreadsheet :size="16" aria-hidden="true" />
+      Import
+    </button>
+    <button
       v-if="canSeeTrashTab"
       class="tab-btn"
       :class="{ 'tab-btn--active': activeTab === 'trash' }"
@@ -680,6 +690,11 @@ onMounted(() => {
   <main v-else-if="activeTab === 'resources' && canSeeResourcesTab" class="main">
     <LocationManager v-if="resourcesTab === 'locations' && canSeeLocationsTab" />
     <MaterialManager v-else-if="resourcesTab === 'materials' && canSeeMaterialsTab" />
+  </main>
+
+  <!-- Tab: Import -->
+  <main v-else-if="activeTab === 'import' && canSeePermissionsTab" class="main">
+    <ActivityImportManager />
   </main>
 
   <main v-else-if="activeTab === 'trash' && canSeeTrashTab" class="main">
@@ -1000,7 +1015,6 @@ onMounted(() => {
 }
 .main {
   padding: 20px 24px;
-  max-width: 1000px;
 }
 .loading, .error-msg {
   padding: 24px;

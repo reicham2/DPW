@@ -378,6 +378,48 @@ public:
     std::optional<ActivityGuestEditLink> get_guest_edit_link_by_token_hash(const std::string &token_hash);
     bool delete_guest_edit_link(const std::string &activity_id);
 
+    // Activity import from the annual Excel date list
+    ActivityImportConfig get_activity_import_config();
+    void replace_activity_import_config(const ActivityImportConfig &config);
+    // For each item: true when a non-deleted activity with the same department, date and title exists.
+    std::vector<bool> find_activity_import_duplicates(const std::vector<ActivityImportItem> &items);
+    struct ActivityImportCreateResult
+    {
+        std::string batch_id;
+        std::vector<Activity> created;
+        int skipped{0};
+    };
+    // With publish_events, an Event publication is stored for every created activity,
+    // rendered from the Stufe's default Event template (keyed by department).
+    ActivityImportCreateResult create_activity_import(const std::string &file_name,
+                                                      const std::string &user_id,
+                                                      const std::string &user_name,
+                                                      const std::vector<ActivityImportItem> &items,
+                                                      bool publish_events = false,
+                                                      const std::map<std::string, EventTemplate> &default_event_templates = {});
+    std::map<std::string, EventTemplate> default_event_templates();
+    std::vector<ActivityImportPendingEvent> list_activity_import_pending_events(const std::string &batch_id);
+    std::vector<std::string> list_activity_import_pending_deletions(const std::string &batch_id);
+    void remove_activity_import_pending_deletion(const std::string &batch_id, const std::string &wp_event_id);
+    void mark_activity_import_website_sync(const std::string &batch_id, bool finished);
+    bool activity_import_batch_exists(const std::string &batch_id);
+    std::vector<ActivityImportBatch> list_activity_import_batches(int limit, int undo_days);
+    enum class ActivityImportUndoStatus
+    {
+        Undone,
+        NotFound,
+        AlreadyUndone,
+        Expired,
+    };
+    struct ActivityImportUndoResult
+    {
+        ActivityImportUndoStatus status{ActivityImportUndoStatus::NotFound};
+        std::vector<Activity> deleted;
+    };
+    ActivityImportUndoResult undo_activity_import(const std::string &batch_id,
+                                                  const std::string &user_name,
+                                                  int undo_days);
+
     // App settings (supports encrypted secret values)
     bool set_app_setting(const std::string &key,
                          bool is_secret,

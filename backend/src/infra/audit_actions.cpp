@@ -15,6 +15,10 @@ std::optional<AuditAction> audit_action(const std::string &method, const std::st
         route == "/forms/:slug/submit")
         return std::nullopt;
 
+    // The import preview only reads; the import itself is journaled below.
+    if (route == "/admin/activity-import/preview")
+        return std::nullopt;
+
     static const std::unordered_map<std::string, AuditAction> actions = {
         {"/auth/me", {"Anmeldung", "user"}},
         {"/me", {"Profil", "user"}},
@@ -34,6 +38,10 @@ std::optional<AuditAction> audit_action(const std::string &method, const std::st
         {"/admin/reset-azure-auth", {"Anmeldekonfiguration zurücksetzen", "system"}},
         {"/admin/activities/:id/restore", {"Aktivität wiederherstellen", "activity"}},
         {"/admin/activities/:id/trash", {"Aktivität endgültig löschen", "activity"}},
+        {"/admin/activity-import/config", {"Importeinstellungen", "system"}},
+        {"/admin/activity-import", {"Aktivitätsimport", "activity"}},
+        {"/admin/activity-import/batches/:id/undo", {"Aktivitätsimport rückgängig", "activity"}},
+        {"/admin/activity-import/batches/:id/website-sync", {"Aktivitätsimport Website-Abgleich", "activity"}},
         {"/activities", {"Aktivität", "activity"}},
         {"/activities/:id", {"Aktivität", "activity"}},
         {"/activities/:id/evaluation", {"Aktivitätsauswertung", "activity"}},

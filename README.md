@@ -180,6 +180,18 @@ im neuen Programmblock zur Bearbeitung bereit; ein Neuladen ist nicht erforderli
 Weitere Aenderungen werden wie bei manuell angelegten Programmpunkten automatisch
 gespeichert.
 
+## Aktivitäten aus der Excel-Datenliste importieren
+
+Unter **Administration > Import** laden Systemadministratoren die jährliche
+Datenliste (`.xlsx` oder `.xlsm`) hoch. Eine Vorschau zeigt pro Termin und Stufe,
+welche Aktivitäten erstellt werden; einzelne Einträge lassen sich ab- oder
+zusätzlich anwählen.
+Auf Wunsch werden alle Aktivitäten zusätzlich mit der Standard-Eventvorlage ihrer
+Stufe als Event auf der Website veröffentlicht. Ein Import lässt sich 14 Tage lang
+vollständig rückgängig machen (inklusive Website-Events). Aktivitätstypen, Legende
+und Stufen-Codes sind im selben Tab einstellbar; Details stehen in der
+[Betriebsreferenz](docs/operations.md#aktivitäten-import-aus-der-excel-datenliste).
+
 ## Aktivitäten bearbeiten
 
 Programmpunkte sind im Bearbeitungsmodus zunächst eingeklappt und lassen sich
@@ -350,7 +362,7 @@ und im Event-Titel.
 | `make test-frontend` | Vitest frontend unit/component tests in Node container |
 | `make test-backend` | C++ unit tests through [backend/Dockerfile.test](backend/Dockerfile.test) |
 | `make test-schema` | Isolated disposable PostgreSQL schema-upgrade regressions |
-| `make test-api` | Disposable seeded development stack, API, WebSocket and reminder tests |
+| `make test-api` | Disposable seeded development stack, API, WebSocket, reminder and import tests |
 | `make test` | The four Make suites above, **not every hosted CI check** |
 | `node scripts/check-docs.mjs` | Source-derived documentation contract (no running stack/secrets needed) |
 | `node --test scripts/check-docs.test.mjs` | Positive and deliberately stale/broken documentation cases |

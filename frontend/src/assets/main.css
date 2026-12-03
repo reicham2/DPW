@@ -2458,6 +2458,13 @@ img[data-program-image-error] {
 	margin: 32px 0;
 }
 
+/* Wide layout (admin): grow with the screen instead of the 860/1040 px column.
+   Two classes so it wins over the breakpoint rules above. */
+.app.app--wide,
+.global-nav-inner.global-nav-inner--wide {
+	max-width: 1600px;
+}
+
 /* =============================================================================
    RESPONSIVE — mobile-first overrides (≤ 599 px)
    All existing styles target desktop. These rules override for small screens.

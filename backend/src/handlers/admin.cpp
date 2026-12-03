@@ -99,7 +99,7 @@ void handle_get_my_permissions(HttpRes *res, HttpReq *req, Database &db)
 }
 
 // Require system-admin permissions (user_role_scope == 'all') — returns user or sends 403
-static std::optional<UserRecord> require_admin(HttpRes *res, HttpReq *req, Database &db)
+std::optional<UserRecord> require_admin(HttpRes *res, HttpReq *req, Database &db)
 {
     TokenClaims claims;
     if (!require_auth(res, req, claims))
