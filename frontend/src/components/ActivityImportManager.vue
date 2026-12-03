@@ -84,7 +84,7 @@ const totals = computed(() => {
 })
 const duplicateCount = computed(() =>
   plan.value?.rows.reduce((n, row) => n + row.departments.filter(d => d.duplicate).length, 0) ?? 0)
-const rowsWithoutDepartment = computed(() => plan.value?.rows.filter(row => row.departments.length === 0).length ?? 0)
+const rowsWithoutDepartment = computed(() => plan.value?.rows.filter(row => !row.departments.some(d => d.matched)).length ?? 0)
 const departmentsWithoutEventTemplate = computed(() =>
   Object.keys(totals.value).filter(department => !templateDepartments.value.includes(department)))
 const unknownCodes = computed(() => {
@@ -424,12 +424,15 @@ async function saveSettings() {
           {{ duplicateCount }} Aktivitäten existieren bereits (gleiche Stufe, gleiches Datum und gleicher Titel) und werden nicht erneut erstellt.
         </p>
         <p v-if="rowsWithoutDepartment" class="notice notice--info">
-          {{ rowsWithoutDepartment }} passende Termine enthalten in «Wer?» keinen Code einer Stufe und werden nicht importiert.
+          {{ rowsWithoutDepartment }} passende Termine enthalten in «Wer?» keinen Code einer Stufe und sind deshalb nicht angewählt.
         </p>
         <p v-if="unknownCodes.length" class="notice notice--warning">
           Unbekannte Codes in «Wer?»: {{ unknownCodes.join(', ') }}. Sie fehlen in der Legende und lösen keine Aktivität aus.
         </p>
 
+        <p v-if="plan.rows.length" class="muted">
+          Angewählt sind die Stufen laut «Wer?». Weitere Stufen lassen sich per Klick ebenfalls importieren.
+        </p>
         <div v-if="plan.rows.length" class="table-wrap">
           <table class="plan-table" data-testid="import-plan">
             <thead>
@@ -459,6 +462,8 @@ async function saveSettings() {
                       v-else
                       :checked="cellFor(row, department)!.selected"
                       type="checkbox"
+                      :class="{ 'manual-pick': !cellFor(row, department)!.matched }"
+                      :title="cellFor(row, department)!.matched ? 'Laut «Wer?» für diese Stufe' : 'Nicht in «Wer?» – anklicken, um trotzdem zu importieren'"
                       @change="cellFor(row, department)!.selected = ($event.target as HTMLInputElement).checked"
                       :aria-label="`${row.title} am ${formatImportDate(row.date)} für ${department} erstellen`"
                     />
@@ -739,6 +744,8 @@ async function saveSettings() {
 .state { font-size: 0.78rem; }
 .state--exists { color: var(--text-muted); font-style: italic; }
 .state--none { color: var(--text-subtle); }
+/* Not named in "Wer?": unticked by default, visibly secondary until picked. */
+.dept-col input.manual-pick:not(:checked) { opacity: 0.45; }
 
 .settings-table .form-input { width: 100%; min-width: 80px; }
 .code-input { max-width: 110px; }

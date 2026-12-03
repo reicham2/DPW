@@ -184,7 +184,8 @@ gespeichert.
 
 Unter **Administration > Import** laden Systemadministratoren die jährliche
 Datenliste (`.xlsx` oder `.xlsm`) hoch. Eine Vorschau zeigt pro Termin und Stufe,
-welche Aktivitäten erstellt werden; einzelne Einträge lassen sich abwählen.
+welche Aktivitäten erstellt werden; einzelne Einträge lassen sich ab- oder
+zusätzlich anwählen.
 Auf Wunsch werden alle Aktivitäten zusätzlich mit der Standard-Eventvorlage ihrer
 Stufe als Event auf der Website veröffentlicht. Ein Import lässt sich 14 Tage lang
 vollständig rückgängig machen (inklusive Website-Events). Aktivitätstypen, Legende

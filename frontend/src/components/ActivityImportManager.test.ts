@@ -110,6 +110,23 @@ describe('ActivityImportManager', () => {
     expect(wrapper.text()).toContain('41 Aktivitäten wurden erstellt')
   })
 
+  it('lets the admin add a Stufe that is not named in Wer?', async () => {
+    wrapper = mount(ActivityImportManager)
+    await flushPromises()
+    await upload(wrapper)
+    // Columns follow /api/departments order: Biber, Pfadi, Wölfe. The 07.10 Plauschabend has only PL, PI, P.
+    const row = wrapper.get('[data-testid="import-plan"]').findAll('tbody tr').find(r => r.text().includes('07.10.2027'))!
+    const boxes = row.findAll('input[type="checkbox"]')
+    expect(boxes.map(b => (b.element as HTMLInputElement).checked)).toEqual([false, true, false])
+    expect(boxes[2].classes()).toContain('manual-pick')
+    await boxes[2].setValue(true)
+    expect(wrapper.get('[data-testid="import-summary"]').text()).toContain('43 Aktivitäten werden erstellt')
+    await wrapper.get('[data-testid="import-confirm"]').trigger('click')
+    await flushPromises()
+    const body = JSON.parse(String(calls('/api/admin/activity-import')[0][1].body))
+    expect(body.items).toContainEqual({ title: 'Plauschabend Wölfe / Pfadi', date: '2027-10-07', start_time: '18:00', end_time: '21:00', department: 'Wölfe' })
+  })
+
   it('marks activities that already exist and leaves them out', async () => {
     duplicateFirst = true
     wrapper = mount(ActivityImportManager)

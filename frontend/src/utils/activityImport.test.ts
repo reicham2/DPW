@@ -114,7 +114,8 @@ describe('buildImportPlan', () => {
 		expect(plan.skipped).toHaveLength(91);
 
 		const table = plan.rows.map(
-			(r) => `${formatImportDate(r.date)} ${r.title} ${r.start_time}-${r.end_time} ${r.departments.map((d) => d.department).join('/')}`,
+			(r) =>
+				`${formatImportDate(r.date)} ${r.title} ${r.start_time}-${r.end_time} ${r.departments.filter((d) => d.matched).map((d) => d.department).join('/')}`,
 		);
 		expect(table).toEqual([
 			'Sa 23.01.2027 Aktivität 13:00-16:00 Pfadi/Wölfe/Biber',
@@ -149,12 +150,33 @@ describe('buildImportPlan', () => {
 
 	it('deselects activities the server reports as existing', () => {
 		const { plan } = planFor();
+		// Every row offers every mapped Stufe (17 rows x 3), only those in "Wer?" are selected.
 		const candidates = planCandidates(plan);
-		expect(candidates).toHaveLength(42);
+		expect(candidates).toHaveLength(51);
 		applyDuplicateFlags(plan, candidates.map((_, i) => i === 0));
 		expect(plan.rows[0].departments[0]).toMatchObject({ department: 'Pfadi', duplicate: true, selected: false });
 		expect(selectedItems(plan)).toHaveLength(41);
 		plan.rows[0].departments[1].selected = false;
 		expect(selectedItems(plan)).toHaveLength(40);
+	});
+
+	it('offers Stufen not named in Wer? unselected so they can be added by hand', () => {
+		const { plan } = planFor();
+		const plausch = plan.rows.find((r) => r.date === '2027-10-07')!;
+		expect(plausch.departments.map((d) => [d.department, d.matched, d.selected])).toEqual([
+			['Pfadi', true, true],
+			['Wölfe', false, false],
+			['Biber', false, false],
+		]);
+		plausch.departments[1].selected = true;
+		const items = selectedItems(plan);
+		expect(items).toHaveLength(43);
+		expect(items).toContainEqual({
+			title: 'Plauschabend Wölfe / Pfadi',
+			date: '2027-10-07',
+			start_time: '18:00',
+			end_time: '21:00',
+			department: 'Wölfe',
+		});
 	});
 });

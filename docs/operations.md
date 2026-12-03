@@ -372,8 +372,9 @@ Die Standards werden nur angelegt, wenn die Import-Tabellen neu entstehen;
 gelöschte Codes, Typen oder Zuordnungen legt ein späterer Schema-Sync nicht neu an.
 
 Vor dem Import zeigt eine Tabelle pro Termin (Datum, Titel, Typ/Zeit, «Wer?») und
-Stufe, welche Aktivitäten erstellt werden, mit Totalen pro Stufe; einzelne
-Einträge sind abwählbar. Nicht passende Termine sind aufklappbar aufgelistet,
+Stufe, welche Aktivitäten erstellt werden, mit Totalen pro Stufe. Angewählt sind
+die Stufen laut «Wer?»; einzelne Einträge sind abwählbar, und weitere Stufen mit
+Import-Codes lassen sich per Klick zusätzlich anwählen. Nicht passende Termine sind aufklappbar aufgelistet,
 unbekannte Codes werden gemeldet. Eine Aktivität gilt als bereits vorhanden, wenn
 in derselben Stufe am selben Datum eine nicht gelöschte Aktivität mit gleichem Titel
 existiert (Gross-/Kleinschreibung egal); sie wird angezeigt, aber nicht erneut

@@ -383,6 +383,8 @@ export function matchImportType(title: string, types: ImportType[]): ImportType 
 
 export interface PlannedDepartment {
 	department: string;
+	/** One of the Stufe's codes is in "Wer?": selected by default. Others can be ticked by hand. */
+	matched: boolean;
 	/** Already exists (same Stufe, date and title); the server skips it. */
 	duplicate: boolean;
 	selected: boolean;
@@ -397,7 +399,7 @@ export interface PlannedRow {
 	typeName: string;
 	start_time: string;
 	end_time: string;
-	/** Departments whose codes appear in "Wer?". */
+	/** Every Stufe with import codes, in configured order; `matched` marks those named in "Wer?". */
 	departments: PlannedDepartment[];
 	/** Codes in "Wer?" that are missing from the legend. */
 	unknownCodes: string[];
@@ -430,9 +432,10 @@ export function buildImportPlan(list: DateList, config: ActivityImportConfig, de
 			typeName: type.name,
 			start_time: type.start_time,
 			end_time: type.end_time,
-			departments: mappings
-				.filter((m) => m.codes.some((code) => hasCode(codes, code)))
-				.map((m) => ({ department: m.department, duplicate: false, selected: true })),
+			departments: mappings.map((m) => {
+				const matched = m.codes.some((code) => hasCode(codes, code));
+				return { department: m.department, matched, duplicate: false, selected: matched };
+			}),
 			unknownCodes: codes.filter((code) => !hasCode(legendCodes, code)),
 		});
 	}
@@ -440,7 +443,7 @@ export function buildImportPlan(list: DateList, config: ActivityImportConfig, de
 	return { rows, skipped };
 }
 
-/** All activities a plan would create, one per row and Stufe, in plan order. */
+/** Every possible activity of a plan (one per row and Stufe, selected or not), in plan order. */
 export function planCandidates(plan: ImportPlan): ActivityImportItem[] {
 	return plan.rows.flatMap((row) =>
 		row.departments.map((d) => ({
