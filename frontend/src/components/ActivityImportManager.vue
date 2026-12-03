@@ -689,7 +689,6 @@ async function saveSettings() {
 </template>
 
 <style scoped>
-.import-manager { max-width: 1100px; }
 
 .section-header h2 { font-size: 1.15rem; font-weight: 700; color: var(--text-primary); margin: 0 0 4px; }
 .section-desc { font-size: 0.85rem; color: var(--text-muted); margin: 0 0 14px; }

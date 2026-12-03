@@ -1015,7 +1015,6 @@ onMounted(() => {
 }
 .main {
   padding: 20px 24px;
-  max-width: 1000px;
 }
 .loading, .error-msg {
   padding: 24px;
