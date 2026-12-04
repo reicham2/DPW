@@ -96,7 +96,8 @@ feature truly does not touch that layer.
       WebSocket broadcast, notifications.
    6. Respond with `send_json`. Wrap the body in `try/catch` and use
       `send_internal_error(res, "<context>", e)` — it logs the detail and returns a
-      generic message. Do not send `e.what()` to the client in new code.
+      generic message. Rejected tokens use `send_unauthorized(res, e)`. Never send
+      `e.what()` to the client.
 4. Mutations (`POST`/`PUT`/`PATCH`/`DELETE`) are journaled automatically. Add a
    German label for the new route in
    [infra/audit_actions.cpp](../../backend/src/infra/audit_actions.cpp); otherwise
