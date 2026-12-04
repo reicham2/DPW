@@ -116,20 +116,25 @@ static std::pair<long, std::string> wp_request(const std::string &method,
 
 // ── event result ────────────────────────────────────────────────────────────
 
+// True when the response's meta[key] holds `expected` (as number or numeric string).
+static bool meta_equals(const nlohmann::json &j, const char *key, long expected)
+{
+    if (!j.contains("meta") || !j["meta"].is_object() || !j["meta"].contains(key))
+        return false;
+    const auto &value = j["meta"][key];
+    if (value.is_number())
+        return value.get<long>() == expected;
+    if (value.is_string())
+        return value.get<std::string>() == std::to_string(expected);
+    return false;
+}
+
 // WordPress silently ignores meta keys that are not registered for its REST API, so
-// check that the EventON start time came back; otherwise the website keeps its default.
+// check that the EventON start and end came back; otherwise the website keeps its default.
 static WpEventResult event_result(const nlohmann::json &j, const EventTimeWindow &time)
 {
     WpEventResult result{std::to_string(j["id"].get<int>())};
-    nlohmann::json srow;
-    if (j.contains("meta") && j["meta"].is_object() && j["meta"].contains("evcal_srow"))
-        srow = j["meta"]["evcal_srow"];
-    if (srow.is_number())
-        result.time_saved = srow.get<long>() == time.start_unix;
-    else if (srow.is_string())
-        result.time_saved = srow.get<std::string>() == std::to_string(time.start_unix);
-    else
-        result.time_saved = false;
+    result.time_saved = meta_equals(j, "evcal_srow", time.start_unix) && meta_equals(j, "evcal_erow", time.end_unix);
     if (!result.time_saved)
         fprintf(stderr, "[wp_client] event %s: WordPress did not store evcal_srow/evcal_erow "
                         "(EventON meta not available in the REST API); the website shows a default time\n",

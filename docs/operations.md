@@ -309,10 +309,13 @@ Aktivitaet (bei jedem erneuten Veroeffentlichen aktualisiert; eine Endzeit vor
 der Startzeit endet am Folgetag). EventON liest `evcal_srow`/`evcal_erow` als
 Wanduhrzeit in UTC; 14:00 wird deshalb im Sommer wie im Winter als 14:00 UTC
 gesendet ([Umrechnung](../backend/src/utils/activity_helpers.cpp)). WordPress
-uebernimmt diese Felder nur, wenn sie fuer die REST-API registriert sind. Fehlen
-sie in der Antwort, zeigt die Website die EventON-Standardzeit; das Backend
-protokolliert dann `did not store evcal_srow/evcal_erow` und markiert den
-Audit-Ausgang als `unknown`.
+uebernimmt diese Felder nur, wenn sie fuer die REST-API registriert sind. Fehlt
+Start oder Ende in der Antwort, zeigt die Website die EventON-Standardzeit; das
+Backend protokolliert dann `did not store evcal_srow/evcal_erow` und markiert den
+Audit-Ausgang als `unknown`. Beim Import zaehlt die Abschlusszeile des
+Hintergrund-Abgleichs solche Events als `without EventON time`; sie bleiben mit
+WordPress verknuepft (kein Duplikat beim erneuten Versuch), bis die Website die
+Felder freigibt und das Event erneut veroeffentlicht wird.
 
 Der Schema-Sync ergaenzt `event_templates.name` und `is_default`, entfernt
 die bisherige Eindeutigkeit der Stufe und erhaelt bestehende IDs, Zeitstempel,
