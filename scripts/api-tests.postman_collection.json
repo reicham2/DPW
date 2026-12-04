@@ -155,7 +155,7 @@
               "      }",
               "      assertTruthy(shareToken, 'authorization share token is set', 'share token missing');",
               "",
-              "      const allDepartments = Object.assign({}, created.json, { departments: ['Pfadi', 'Pio'] });",
+              "      const allDepartments = Object.assign({}, created.json, { department: null, departments: ['Pfadi', 'Pio'] });",
               "      resp = await send('PATCH', '/activities/' + activityId, { token: authLeaderToken, body: allDepartments });",
               "      assertStatus(resp, 403, 'same-department editor cannot add an unwritable department');",
               "      resp = await send('PATCH', '/activities/' + activityId, { token: authAdminToken, body: allDepartments });",
