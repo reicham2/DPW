@@ -421,26 +421,6 @@ static nlohmann::json event_template_to_json(const EventTemplate &t)
         {"updated_at", t.updated_at}};
 }
 
-// Parse "YYYY-MM-DD" date + "HH:MM" time into a Unix timestamp (Europe/Zurich assumed UTC+1/+2).
-// Falls back to UTC if parsing fails.
-static long parse_datetime_unix(const std::string &date_str, const std::string &time_str)
-{
-    struct tm t{};
-    // Parse date
-    if (sscanf(date_str.c_str(), "%d-%d-%d", &t.tm_year, &t.tm_mon, &t.tm_mday) == 3)
-    {
-        t.tm_year -= 1900;
-        t.tm_mon -= 1;
-    }
-    // Parse time
-    if (time_str.size() >= 5)
-        sscanf(time_str.c_str(), "%d:%d", &t.tm_hour, &t.tm_min);
-    t.tm_isdst = -1;
-    // Use mktime (local time) — container should have TZ=Europe/Zurich
-    time_t result = mktime(&t);
-    return static_cast<long>(result);
-}
-
 static nlohmann::json event_publication_to_json(const EventPublication &p)
 {
     return {
@@ -876,27 +856,28 @@ void handle_put_event_publication(HttpRes *res, HttpReq *req, Database &db)
             // ── WordPress / EventON sync ──────────────────────────────
             if (wp_configured(db)) {
                 auto activity = db.get_activity_by_id(activity_id);
-                long start_ts = 0, end_ts = 0;
-                std::string location, department;
-                if (activity) {
-                    start_ts = parse_datetime_unix(activity->date, activity->start_time);
-                    end_ts   = parse_datetime_unix(activity->date, activity->end_time);
-                    location = activity->location;
-                    department = activity->department.value_or("");
-                }
+                auto time = activity ? eventon_time_window(activity->date, activity->start_time, activity->end_time)
+                                     : std::nullopt;
+                std::string location = activity ? activity->location : "";
+                std::string department = activity ? activity->department.value_or("") : "";
 
-                if (!pub->wp_event_id.empty()) {
-                    auto wp = wp_update_event(pub->wp_event_id, title, body_html, start_ts, end_ts, location, department, db);
-                    if (!wp)
-                    {
+                if (!time) {
+                    audit_mark_uncertain(res);
+                    fprintf(stderr, "[wp_client] activity=%s has no valid date/time; website not updated\n",
+                            activity_id.c_str());
+                } else if (!pub->wp_event_id.empty()) {
+                    auto wp = wp_update_event(pub->wp_event_id, title, body_html, *time, location, department, db);
+                    if (!wp || !wp->time_saved)
                         audit_mark_uncertain(res);
+                    if (!wp)
                         fprintf(stderr, "[wp_client] update failed for wp_event_id=%s\n", pub->wp_event_id.c_str());
-                    }
                 } else {
-                    auto wp = wp_create_event(title, body_html, start_ts, end_ts, location, department, db);
+                    auto wp = wp_create_event(title, body_html, *time, location, department, db);
                     if (wp) {
                         db.update_event_publication_wp_id(activity_id, wp->wp_event_id);
                         pub->wp_event_id = wp->wp_event_id;
+                        if (!wp->time_saved)
+                            audit_mark_uncertain(res);
                     } else {
                         audit_mark_uncertain(res);
                         fprintf(stderr, "[wp_client] create failed for activity=%s\n", activity_id.c_str());

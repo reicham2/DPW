@@ -25,6 +25,66 @@ std::string format_date_ddmmyyyy(const std::string &iso)
     return iso;
 }
 
+namespace
+{
+    // Days since 1970-01-01 of a proleptic Gregorian date (H. Hinnant's days_from_civil).
+    long days_from_civil(int y, int m, int d)
+    {
+        y -= m <= 2;
+        const long era = (y >= 0 ? y : y - 399) / 400;
+        const long yoe = y - era * 400;
+        const long doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+        const long doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+        return era * 146097 + doe - 719468;
+    }
+
+    bool all_digits(const std::string &s, size_t pos, size_t len)
+    {
+        for (size_t i = pos; i < pos + len; ++i)
+            if (s[i] < '0' || s[i] > '9')
+                return false;
+        return true;
+    }
+
+    // "HH:MM" (also "H:MM" and "HH:MM:SS") -> minutes after midnight; 24:00 is allowed.
+    std::optional<int> minutes_of_day(const std::string &time)
+    {
+        size_t colon = time.find(':');
+        if (colon == std::string::npos || colon == 0 || colon > 2 || time.size() < colon + 3 ||
+            !all_digits(time, 0, colon) || !all_digits(time, colon + 1, 2))
+            return std::nullopt;
+        int h = std::stoi(time.substr(0, colon));
+        int m = std::stoi(time.substr(colon + 1, 2));
+        if (m > 59 || h > 24 || (h == 24 && m != 0))
+            return std::nullopt;
+        return h * 60 + m;
+    }
+}
+
+std::optional<EventTimeWindow> eventon_time_window(const std::string &date,
+                                                   const std::string &start_time,
+                                                   const std::string &end_time)
+{
+    if (date.size() < 10 || date[4] != '-' || date[7] != '-' || !all_digits(date, 0, 4) ||
+        !all_digits(date, 5, 2) || !all_digits(date, 8, 2))
+        return std::nullopt;
+    int y = std::stoi(date.substr(0, 4)), mo = std::stoi(date.substr(5, 2)), d = std::stoi(date.substr(8, 2));
+    static const int month_days[] = {31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    bool leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    if (mo < 1 || mo > 12 || d < 1 || d > month_days[mo - 1] || (mo == 2 && d == 29 && !leap))
+        return std::nullopt;
+
+    auto start = minutes_of_day(start_time);
+    if (!start)
+        return std::nullopt;
+    int end = minutes_of_day(end_time).value_or(*start);
+    if (end < *start)
+        end += 24 * 60; // e.g. 19:00-02:00 ends the next morning
+
+    long midnight = days_from_civil(y, mo, d) * 86400L;
+    return EventTimeWindow{midnight + *start * 60L, midnight + end * 60L};
+}
+
 std::string join_display(const std::vector<std::string> &items)
 {
     std::string out;

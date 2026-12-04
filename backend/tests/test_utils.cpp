@@ -1,6 +1,7 @@
 #include "utils/permissions.hpp"
 #include "utils/strings.hpp"
 #include "utils/templates.hpp"
+#include "utils/activity_helpers.hpp"
 #include "test_harness.hpp"
 #include "test_fixtures.hpp"
 
@@ -95,6 +96,38 @@ TEST(trim_ascii_whitespace)
 TEST(trim_ascii_only_spaces)
 {
     ASSERT_STR_EQ(trim_ascii("   \t\n  "), "");
+}
+
+// EventON reads evcal_srow/evcal_erow as wall-clock time in UTC, in summer and winter alike.
+TEST(eventon_time_window_uses_wall_clock_as_utc)
+{
+    auto summer = eventon_time_window("2026-06-13", "14:00", "17:30");
+    ASSERT_TRUE(summer.has_value());
+    ASSERT_EQ(summer->start_unix, 1781359200L); // 2026-06-13T14:00:00Z
+    ASSERT_EQ(summer->end_unix, 1781371800L);   // 2026-06-13T17:30:00Z
+
+    auto winter = eventon_time_window("2026-01-10", "09:15", "12:00");
+    ASSERT_TRUE(winter.has_value());
+    ASSERT_EQ(winter->start_unix, 1768036500L); // 2026-01-10T09:15:00Z
+    ASSERT_EQ(winter->end_unix, 1768046400L);   // 2026-01-10T12:00:00Z
+}
+
+TEST(eventon_time_window_end_before_start_is_next_day)
+{
+    auto night = eventon_time_window("2026-12-31", "19:00", "02:00");
+    ASSERT_TRUE(night.has_value());
+    ASSERT_EQ(night->end_unix - night->start_unix, 7L * 3600);
+}
+
+TEST(eventon_time_window_invalid_input)
+{
+    ASSERT_FALSE(eventon_time_window("", "14:00", "16:00").has_value());
+    ASSERT_FALSE(eventon_time_window("2026-02-30", "14:00", "16:00").has_value());
+    ASSERT_FALSE(eventon_time_window("2026-06-13", "25:00", "16:00").has_value());
+    ASSERT_FALSE(eventon_time_window("2026-06-13", "", "16:00").has_value());
+    auto no_end = eventon_time_window("2024-02-29", "14:00", "");
+    ASSERT_TRUE(no_end.has_value());
+    ASSERT_EQ(no_end->end_unix, no_end->start_unix);
 }
 
 TEST(format_date_short_normal)
