@@ -18,7 +18,7 @@ inline Activity make_activity()
     a.guiding_thread = "Eine gemeinsame Geschichte";
     a.location = "Waldhaus";
     a.responsible = {"Anna", "Ben"};
-    a.department = "Pfadi";
+    a.departments = {"Pfadi"};
     a.material = {{"Seil", {"Anna"}}, {"Karte", {}}};
     a.siko_text = "Alles sicher";
     a.bad_weather_info = "Drinnen";

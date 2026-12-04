@@ -846,6 +846,26 @@ steht in [.env.example](../.env.example), die Aufloesung in
 - Interne Aktivitätszugriffe und Echtzeitmeldungen berücksichtigen den lokalen
   Benutzer und seine Rollen- und Stufenberechtigungen.
 
+### Aktivitäten stufenübergreifend verknüpfen
+
+Im Bearbeitungsmodus können Aktivitäten mehreren gleichberechtigten Stufen
+zugeordnet werden. Es bleibt ein gemeinsamer Datensatz, keine Kopie; Änderungen
+an Aktivität und Programm gelten für alle Stufen. Es gibt keine Haupt- oder
+Nebenstufe. Pro ausgewählter Stufe gelten dieselben vorhandenen Rollen- und
+Stufenzugriffe wie bei einer Aktivität, die nur dieser Stufe zugeordnet ist.
+Bearbeiter dürfen Zuordnungen nur ändern, wenn sie die Aktivität bearbeiten
+dürfen und in jeder hinzugefügten oder entfernten Stufe Aktivitäten erstellen
+beziehungsweise schreiben dürfen. Die Zuordnung selbst erweitert keine Lese-
+oder Schreibrechte.
+
+Für stufenspezifische Aktionen wie Vorlagen oder Event-Veröffentlichung kann
+**Nicht trennen** oder eine einzelne zugeordnete Stufe gewählt werden. Ohne
+Einzelauswahl verwendet die Aktion die primäre Stufe der angemeldeten Person
+für Vorlagen und sonstigen erforderlichen Stufenkontext. Erinnerungen erreichen
+berechtigte Personen ihrer jeweiligen Stufe; Auswertungen zählen eine Aktivität
+bei jeder zugeordneten Stufe. Öffentliche Lese- und Gast-Editierlinks bleiben
+von internen Berechtigungen getrennt.
+
 ### Aktivitäten extern teilen
 
 Ein Freigabelink `/shared/<token>` öffnet genau die geteilte Aktivität ohne

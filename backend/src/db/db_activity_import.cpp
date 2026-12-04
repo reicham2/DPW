@@ -208,7 +208,11 @@ std::vector<bool> Database::find_activity_import_duplicates(const std::vector<Ac
     PGresult *r = query_or_throw(conn_,
                                  "SELECT (ord - 1)::int FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY AS t(e, ord) "
                                  "WHERE EXISTS (SELECT 1 FROM activities a "
-                                 "  WHERE a.deleted_at IS NULL AND a.department = e->>'department' "
+                                 "  WHERE a.deleted_at IS NULL AND EXISTS ("
+                                 "    SELECT 1 FROM ("
+                                 "      SELECT a.department AS department WHERE a.department IS NOT NULL "
+                                 "      UNION SELECT l.department FROM activity_department_links l WHERE l.activity_id = a.id"
+                                 "    ) membership WHERE membership.department = e->>'department') "
                                  "    AND a.date = (e->>'date')::date "
                                  "    AND lower(btrim(a.title)) = lower(btrim(e->>'title')))",
                                  1, params, "find_activity_import_duplicates");
@@ -258,7 +262,10 @@ Database::ActivityImportCreateResult Database::create_activity_import(const std:
             "INSERT INTO activities (title, date, start_time, end_time, goal, location, department, import_batch_id) "
             "SELECT i.title, i.date, i.start_time, i.end_time, '', '', i.department, $1::uuid FROM items i "
             "WHERE NOT EXISTS (SELECT 1 FROM activities a WHERE a.deleted_at IS NULL "
-            "  AND a.department = i.department AND a.date = i.date "
+            "  AND EXISTS (SELECT 1 FROM ("
+            "    SELECT a.department AS department WHERE a.department IS NOT NULL "
+            "    UNION SELECT l.department FROM activity_department_links l WHERE l.activity_id = a.id"
+            "  ) membership WHERE membership.department = i.department) AND a.date = i.date "
             "  AND lower(btrim(a.title)) = lower(btrim(i.title))) "
             "ORDER BY i.ord "
             "RETURNING ";
@@ -284,7 +291,8 @@ Database::ActivityImportCreateResult Database::create_activity_import(const std:
             {
                 std::string title = activity.title;
                 std::string body;
-                auto tpl = default_event_templates.find(activity.department.value_or(""));
+                auto tpl = default_event_templates.find(
+                    activity.departments.size() == 1 ? activity.departments.front() : "");
                 if (tpl != default_event_templates.end())
                 {
                     title = render_import_event_title(tpl->second.title, activity);

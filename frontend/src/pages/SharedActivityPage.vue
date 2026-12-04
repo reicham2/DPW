@@ -54,8 +54,12 @@
 							<div class="detail-field">
 								<span class="detail-label">Stufe</span>
 								<span class="detail-value">
-									<DepartmentBadge v-if="activity.department" :department="activity.department" />
-									<template v-else>—</template>
+									<DepartmentBadge
+										v-for="department in activityDepartments(activity)"
+										:key="department"
+										:department="department"
+									/>
+									<span v-if="activityDepartments(activity).length === 0">—</span>
 								</span>
 							</div>
 						</div>
@@ -143,6 +147,7 @@ import { useRoute } from 'vue-router';
 import type { Activity } from '../types';
 import { ExternalLink, Search, TriangleAlert } from 'lucide-vue-next';
 import DepartmentBadge from '../components/DepartmentBadge.vue';
+import { activityDepartments } from '../utils/activityDepartments'
 import ProgramDescription from '../components/ProgramDescription.vue';
 import PublicPageLayout from '../components/PublicPageLayout.vue';
 import { addMinutesToClock, formatDuration } from '../utils/time';

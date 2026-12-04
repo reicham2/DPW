@@ -32,7 +32,11 @@ export interface Activity {
 	guiding_thread: string | null;
 	location: string;
 	responsible: string[];
+	departments?: Department[];
+	/** Legacy alias, populated only when the activity belongs to exactly one department. */
 	department: Department | null;
+	/** Legacy field returned by older API versions. */
+	linked_departments?: Department[];
 	material: MaterialItem[];
 	tn_material: string[];
 	siko_text: string | null;
@@ -62,6 +66,8 @@ export interface ActivityInput {
 	guiding_thread?: string | null;
 	location: string;
 	responsible: string[];
+	departments?: Department[];
+	/** Legacy single-department input accepted by older API versions. */
 	department?: Department | null;
 	material: MaterialItem[];
 	tn_material: string[];

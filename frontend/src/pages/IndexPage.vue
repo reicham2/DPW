@@ -9,6 +9,7 @@ import type { Activity, Department, MaterialItem } from '../types'
 import ErrorAlert from '../components/ErrorAlert.vue'
 import { Search, X, UserRound } from 'lucide-vue-next'
 import { useUserResolver } from '../composables/useUserResolver'
+import { activityDepartments } from '../utils/activityDepartments'
 
 const { resolveResponsibleName } = useUserResolver()
 
@@ -16,6 +17,10 @@ const { departments: deptRecords, fetchDepartments: fetchDeptRecords, myPermissi
 const DEPARTMENTS = computed<Department[]>(() => readableDepts(user.value?.department))
 
 const { activities, loading, error, fetchActivities } = useActivities()
+
+function belongsToDepartment(activity: Activity, department: string): boolean {
+  return activityDepartments(activity).includes(department)
+}
 
 const ACTIVITY_DEPT_FILTER_KEY_PREFIX = 'dpw_activities_dept_filter'
 
@@ -151,7 +156,7 @@ const filteredEntries = computed<ListEntry[]>(() => {
 
   // Department filter
   if (activedept.value !== 'Alle') {
-    list = list.filter(a => a.department === activedept.value)
+    list = list.filter(a => belongsToDepartment(a, activedept.value))
   }
 
   // Text search
@@ -219,7 +224,7 @@ const baseList = computed(() => {
   let list = activities.value
   // Filter by readable departments
   list = list.filter(a => user.value ? canReadActivity(a, user.value.display_name, user.value.department, user.value.id) : false)
-  if (activedept.value !== 'Alle') list = list.filter(a => a.department === activedept.value)
+  if (activedept.value !== 'Alle') list = list.filter(a => belongsToDepartment(a, activedept.value))
   const q = search.value.trim().toLowerCase()
   if (q) {
     list = list.filter(a =>

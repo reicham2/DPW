@@ -194,6 +194,42 @@ export function useActivities() {
 		}
 	}
 
+	async function linkActivityDepartment(
+		id: string,
+		department: Department,
+	): Promise<Activity | null> {
+		error.value = null;
+		try {
+			const res = await apiFetch(`${BASE}/activities/${id}/departments`, {
+				method: 'POST',
+				body: JSON.stringify({ department }),
+			});
+			if (!res.ok) throw new Error(await res.text());
+			return (await res.json()) as Activity;
+		} catch (e) {
+			error.value = formatApiError(e);
+			return null;
+		}
+	}
+
+	async function unlinkActivityDepartment(
+		id: string,
+		department: Department,
+	): Promise<Activity | null> {
+		error.value = null;
+		try {
+			const res = await apiFetch(
+				`${BASE}/activities/${id}/departments/${encodeURIComponent(department)}`,
+				{ method: 'DELETE' },
+			);
+			if (!res.ok) throw new Error(await res.text());
+			return (await res.json()) as Activity;
+		} catch (e) {
+			error.value = formatApiError(e);
+			return null;
+		}
+	}
+
 	async function updateGuestActivity(
 		input: ActivityInput,
 		token: string,
@@ -392,6 +428,8 @@ export function useActivities() {
 		fetchMaterials,
 		createActivity,
 		updateActivity,
+		linkActivityDepartment,
+		unlinkActivityDepartment,
 		updateGuestActivity,
 		deleteActivity,
 		fetchDeletedActivities,

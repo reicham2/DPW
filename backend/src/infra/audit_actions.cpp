@@ -45,6 +45,8 @@ std::optional<AuditAction> audit_action(const std::string &method, const std::st
         {"/admin/activity-import/batches/:id/website-sync", {"Aktivitätsimport Website-Abgleich", "activity"}},
         {"/activities", {"Aktivität", "activity"}},
         {"/activities/:id", {"Aktivität", "activity"}},
+        {"/activities/:id/departments", {"Aktivitätsstufe verknüpfen", "activity"}},
+        {"/activities/:id/departments/:department", {"Aktivitätsstufe trennen", "activity"}},
         {"/activities/:id/evaluation", {"Aktivitätsauswertung", "activity"}},
         {"/activities/:id/evaluation/actuals", {"Tatsächliche Aktivitätswerte", "activity"}},
         {"/admin/locations", {"Ort", "location"}},

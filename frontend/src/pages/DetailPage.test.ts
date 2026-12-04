@@ -2144,6 +2144,37 @@ describe('DetailPage activity access', () => {
 		wrapper.unmount();
 	});
 
+	it('uses the selected department as the Event template context', async () => {
+		allowEditing();
+		user.value!.department = 'Pfadi';
+		config.WP_PUBLISHING_ENABLED = true;
+		config.PUBLIC_BASE_URL = 'https://example.test';
+		mocks.fetchActivity.mockResolvedValue(makeActivity({ departments: ['Pfadi', 'Wölfe'] }));
+		mocks.fetchForm.mockResolvedValue({ public_slug: 'form-1' });
+		mocks.fetchActivityTemplates.mockImplementation(async (_activityId: string, department?: string) =>
+			[makeEventTemplate({
+				id: `template-${department ?? 'default'}`,
+				department: department ?? 'Pfadi',
+				name: department ?? 'Standard',
+				title: '{{abteilung}}: {{titel}}',
+			})]);
+		const wrapper = shallowMount(DetailPage);
+		await flushPromises();
+		await wrapper.get('button[title="Als Event veröffentlichen"]').trigger('click');
+		await flushPromises();
+
+		expect(wrapper.findAll('#event-department-selector option').map(option => option.element.value))
+			.toEqual(['', 'Pfadi', 'Wölfe']);
+		expect(wrapper.get('.event-preview-input[placeholder="Event-Titel"]').element)
+			.toHaveProperty('value', 'Pfadi: Test activity');
+		await wrapper.get('#event-department-selector').setValue('Wölfe');
+		await flushPromises();
+		expect(mocks.fetchActivityTemplates).toHaveBeenLastCalledWith('activity-1', 'Wölfe');
+		expect(wrapper.get('.event-preview-input[placeholder="Event-Titel"]').element)
+			.toHaveProperty('value', 'Wölfe: Test activity');
+		wrapper.unmount();
+	});
+
 	it('leaves Event creation without a template when no default exists', async () => {
 		allowEditing();
 		config.WP_PUBLISHING_ENABLED = true;
@@ -2229,7 +2260,7 @@ describe('DetailPage activity access', () => {
 		wrapper.get('.event-preview-form .rich-editor').element.innerHTML = '<p>Bearbeiteter Inhalt</p>';
 		await wrapper.get('.modal-actions .btn-primary').trigger('click');
 		await flushPromises();
-		expect(mocks.publishEvent).toHaveBeenCalledWith('activity-1', 'Fertiger Titel', '<p>Bearbeiteter Inhalt</p>');
+		expect(mocks.publishEvent).toHaveBeenCalledWith('activity-1', 'Fertiger Titel', '<p>Bearbeiteter Inhalt</p>', null);
 		wrapper.unmount();
 	});
 

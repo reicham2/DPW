@@ -178,7 +178,7 @@ namespace
         a.date = "2027-09-25";
         a.start_time = "13:00";
         a.end_time = "16:00";
-        a.department = "Pfadi";
+        a.departments = {"Pfadi"};
         return a;
     }
 } // namespace
