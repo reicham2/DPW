@@ -102,14 +102,14 @@ async function submit() {
     <form v-else class="detail-form" @submit.prevent="submit">
 
       <!-- Titel -->
-      <div class="form-group">
+      <div class="form-group" data-tour="create-title">
         <label for="title">Titel</label>
         <input id="title" v-model="title" type="text" placeholder="Titel der Aktivität"
           autofocus />
       </div>
 
       <!-- Datum + Zeiten -->
-      <div class="form-row form-row--3">
+      <div class="form-row form-row--3" data-tour="create-datetime">
         <div class="form-group">
           <label for="date">Datum</label>
           <input id="date" v-model="date" type="date" />
@@ -125,7 +125,7 @@ async function submit() {
       </div>
 
       <!-- Stufe -->
-      <div class="form-group">
+      <div class="form-group" data-tour="create-dept">
         <label for="department">Stufe</label>
         <BadgeSelect
           kind="department"
@@ -137,7 +137,7 @@ async function submit() {
         />
       </div>
 
-      <div class="form-group">
+      <div class="form-group" data-tour="create-thread">
         <label for="guiding-thread">Roter Faden</label>
         <textarea id="guiding-thread" v-model="guiding_thread" rows="4"
           :disabled="!activityGuidingThreadSupported && !guiding_thread && !createdActivityId"
@@ -157,7 +157,7 @@ async function submit() {
         <button v-if="createdActivityId" type="button" class="btn-primary" @click="router.push(`/activities/${createdActivityId}`)">
           Zur erstellten Aktivität
         </button>
-        <button v-else type="submit" class="btn-primary" :disabled="submitting">
+        <button v-else type="submit" class="btn-primary" :disabled="submitting" data-tour="create-submit">
           {{ submitting ? 'Wird erstellt…' : 'Erstellen' }}
         </button>
       </div>

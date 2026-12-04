@@ -412,6 +412,7 @@ CREATE TABLE IF NOT EXISTS users (
     notify_channel_websocket BOOLEAN NOT NULL DEFAULT true,
     notify_channel_email BOOLEAN NOT NULL DEFAULT false,
     avatar_color  TEXT        NOT NULL DEFAULT '#4f8cff',
+    onboarding_pending BOOLEAN NOT NULL DEFAULT true,
     created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -927,6 +928,8 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_mail_own_activity BOOLEAN NOT 
 ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_mail_department BOOLEAN NOT NULL DEFAULT true;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_channel_websocket BOOLEAN NOT NULL DEFAULT true;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_channel_email BOOLEAN NOT NULL DEFAULT false;
+-- Guided onboarding tour: true until the user finishes or dismisses it; admins can set it again.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS onboarding_pending BOOLEAN NOT NULL DEFAULT true;
 
 ALTER TABLE activities ADD COLUMN IF NOT EXISTS material JSONB NOT NULL DEFAULT '[]';
 ALTER TABLE activities ADD COLUMN IF NOT EXISTS guiding_thread TEXT;

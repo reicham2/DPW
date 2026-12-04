@@ -211,6 +211,8 @@ int main()
                 { handle_patch_admin_user(res, req, db); })
          .del("/admin/users/:id", [&](auto *res, auto *req)
               { handle_delete_admin_user(res, req, db); })
+         .post("/admin/onboarding/assign", [&](auto *res, auto *req)
+               { handle_post_admin_onboarding_assign(res, req, db, wm); })
 
          // Permission management (admin only)
          .get("/admin/roles", [&](auto *res, auto *req)

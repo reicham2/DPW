@@ -3745,7 +3745,7 @@ function closeShareDialog() {
 			Zurück
 		</button>
 		<div class="header-right">
-			<div v-if="!isGuestEdit && activity && mode === 'view' && !showEvaluation" ref="activityActionsMenuRef" class="activity-actions-mobile">
+			<div v-if="!isGuestEdit && activity && mode === 'view' && !showEvaluation" ref="activityActionsMenuRef" class="activity-actions-mobile" data-tour="detail-actions-mobile">
 				<button
 					type="button"
 					class="activity-actions-mobile-toggle"
@@ -3831,7 +3831,7 @@ function closeShareDialog() {
 					</button>
 				</div>
 			</div>
-			<div v-if="!showEvaluation" class="activity-actions-desktop">
+			<div v-if="!showEvaluation" class="activity-actions-desktop" data-tour="detail-actions">
 				<router-link
 					v-if="activity && mode === 'view' && canForms"
 					:to="`/activities/${id}/forms`"
@@ -3913,6 +3913,7 @@ function closeShareDialog() {
 				class="btn-mail"
 				:disabled="!canOpenEvaluation"
 				:title="canOpenEvaluation ? 'Auswertung öffnen' : 'Auswertung ist erst am Aktivitätstag verfügbar'"
+				data-tour="detail-evaluation"
 				@click="openEvaluation"
 			>
 				<ClipboardList class="btn-icon" :size="16" aria-hidden="true" />
@@ -3934,6 +3935,7 @@ function closeShareDialog() {
 				:class="'btn-primary'"
 				:disabled="!canEdit"
 				:title="canEdit ? 'Aktivität bearbeiten' : 'Keine Berechtigung zum Bearbeiten'"
+				data-tour="detail-edit"
 				@click="enterEdit"
 			>
 				<Pencil class="btn-icon" :size="16" aria-hidden="true" />

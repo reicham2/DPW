@@ -13,6 +13,7 @@
         <button
           v-if="user"
           class="global-nav-burger"
+          data-tour="nav-burger"
           :class="{ 'global-nav-burger--open': mobileMenuOpen }"
           @click="mobileMenuOpen = !mobileMenuOpen"
           :aria-label="mobileMenuOpen ? 'Menü schliessen' : 'Menü öffnen'"
@@ -26,7 +27,7 @@
           <img src="/logo.png" alt="DPWeb" class="global-nav-logo-img" />
           <span class="global-nav-title">DPWeb</span>
         </router-link>
-        <div v-if="user" class="global-nav-links">
+        <div v-if="user" class="global-nav-links" data-tour="nav-links">
           <router-link to="/" class="global-nav-link" :class="{ 'global-nav-link--active': route.path === '/' || route.path.startsWith('/activities') }">Aktivitäten</router-link>
           <router-link to="/stats" class="global-nav-link" :class="{ 'global-nav-link--active': route.path === '/stats' }">Statistik</router-link>
           <router-link v-if="showIdeenkiste" to="/ideas" class="global-nav-link" :class="{ 'global-nav-link--active': route.path === '/ideas' }">Ideenkiste</router-link>
@@ -34,13 +35,13 @@
           <router-link v-if="showAdmin" to="/admin" class="global-nav-link" :class="{ 'global-nav-link--active': route.path === '/admin' }">Admin</router-link>
         </div>
         <div class="global-nav-right">
-          <span v-if="user" class="nav-connection" :class="isOnline ? 'nav-connection--online' : 'nav-connection--offline'">
+          <span v-if="user" class="nav-connection" data-tour="nav-status" :class="isOnline ? 'nav-connection--online' : 'nav-connection--offline'">
             {{ isOnline ? 'Online' : 'Offline' }}
           </span>
-          <a href="https://github.com/reicham2/DPW/wiki/Erste-Schritte" target="_blank" rel="noopener noreferrer" class="global-nav-help" title="Hilfe">
+          <a href="https://github.com/reicham2/DPW/wiki/Erste-Schritte" target="_blank" rel="noopener noreferrer" class="global-nav-help" title="Hilfe" data-tour="nav-help">
             <CircleHelp :size="20" aria-hidden="true" />
           </a>
-          <UserAvatar />
+          <UserAvatar data-tour="nav-avatar" />
         </div>
       </div>
     </nav>
@@ -113,6 +114,8 @@
       <MaintenanceBanner />
       <router-view />
       <BugReportButton v-if="config.GITHUB_BUG_REPORT_ENABLED" />
+      <!-- Loaded on demand: no tour code is fetched while no tour is pending or running. -->
+      <OnboardingTour v-if="onboardingUiNeeded" />
     </div>
     </template>
   </div>
@@ -120,7 +123,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch, defineAsyncComponent } from 'vue'
 import { CircleHelp } from 'lucide-vue-next'
 import { useRoute } from 'vue-router'
 import UserAvatar from './components/UserAvatar.vue'
@@ -128,6 +131,7 @@ import BugReportButton from './components/BugReportButton.vue'
 import MaintenanceBanner from './components/MaintenanceBanner.vue'
 import { user, authLoading, loginError, initAuth, login, isDebug, debugLogin } from './composables/useAuth'
 import { usePermissions } from './composables/usePermissions'
+import { useOnboarding } from './composables/useOnboarding'
 import { statsDisplayMode } from './composables/useUserPrefs'
 import { useMidataCounts } from './composables/useMidataCounts'
 import { useWebSocket, wsDisconnect, wsRegister } from './composables/useWebSocket'
@@ -143,6 +147,8 @@ import {
 } from './composables/useMaintenance'
 
 const route = useRoute()
+const OnboardingTour = defineAsyncComponent(() => import('./components/OnboardingTour.vue'))
+const { onboardingUiNeeded } = useOnboarding()
 // Admin tables (users, import preview, logs) use the full width of large screens.
 const isWideLayout = computed(() => route.path === '/admin')
 const { myPermissions, fetchMyPermissions, resetMyPermissions } = usePermissions()

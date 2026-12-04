@@ -290,7 +290,7 @@ function applyPreset(days: number) {
   </header>
 
   <main class="stats-page">
-    <section class="stats-toolbar">
+    <section class="stats-toolbar" data-tour="stats-toolbar">
       <div class="stats-toolbar__dates">
         <label class="stats-toolbar__field">
           <span>Von</span>

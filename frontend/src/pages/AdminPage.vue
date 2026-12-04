@@ -9,6 +9,7 @@ import RoleManager from '../components/RoleManager.vue'
 import LocationManager from '../components/LocationManager.vue'
 import MaterialManager from '../components/MaterialManager.vue'
 import SystemConfigManager from '../components/SystemConfigManager.vue'
+import OnboardingAssignPanel from '../components/OnboardingAssignPanel.vue'
 import AuditLogPanel from '../components/AuditLogPanel.vue'
 import CronJobsPanel from '../components/CronJobsPanel.vue'
 import ActivityImportManager from '../components/ActivityImportManager.vue'
@@ -475,7 +476,7 @@ onMounted(() => {
   </header>
 
   <!-- Tab navigation -->
-  <nav class="tab-bar">
+  <nav class="tab-bar" data-tour="admin-tabs">
     <button
       v-if="canManageUsers()"
       class="tab-btn"
@@ -755,7 +756,10 @@ onMounted(() => {
   </main>
 
   <main v-else-if="activeTab === 'system' && canSeePermissionsTab" class="main">
-    <SystemConfigManager v-if="systemTab === 'settings'" mode="settings" />
+    <template v-if="systemTab === 'settings'">
+      <SystemConfigManager mode="settings" />
+      <OnboardingAssignPanel />
+    </template>
 
     <SystemConfigManager v-else-if="systemTab === 'maintenance'" mode="maintenance" />
     <CronJobsPanel v-else-if="systemTab === 'jobs'" />

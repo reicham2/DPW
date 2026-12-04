@@ -253,7 +253,7 @@ const earlierCount = computed(() => {
   <header class="header">
     <h1>Aktivitäten</h1>
     <div class="header-right">
-      <router-link v-if="canCreateActivity" to="/activities/new" class="btn-primary">+ Neue Aktivität</router-link>
+      <router-link v-if="canCreateActivity" to="/activities/new" class="btn-primary" data-tour="new-activity">+ Neue Aktivität</router-link>
       <button v-else class="btn-primary" disabled title="Keine Schreibrechte">+ Neue Aktivität</button>
     </div>
   </header>
@@ -261,7 +261,7 @@ const earlierCount = computed(() => {
   <main class="main">
     <!-- Filter bar -->
     <div class="filter-bar">
-      <div class="filter-search">
+      <div class="filter-search" data-tour="activity-search">
         <span class="filter-search-icon"><Search :size="16" aria-hidden="true" /></span>
         <input
           v-model="search"
@@ -273,7 +273,7 @@ const earlierCount = computed(() => {
 
       <!-- Date range + my-activities row -->
       <div class="filter-row">
-        <div class="filter-dates">
+        <div class="filter-dates" data-tour="activity-dates">
           <label class="filter-date-label">
             Von
             <input v-model="dateFrom" type="date" class="filter-date-input" />
@@ -286,13 +286,14 @@ const earlierCount = computed(() => {
         </div>
         <button
           class="filter-tab"
+          data-tour="activity-mine"
           :class="{ 'filter-tab--active': onlyMine }"
           @click="onlyMine = !onlyMine"
         ><UserRound :size="16" aria-hidden="true" /> Meine Verantwortung</button>
       </div>
 
       <!-- Show department filter tabs if user can read multiple departments -->
-      <div v-if="canReadMultipleDepts" class="filter-tabs">
+      <div v-if="canReadMultipleDepts" class="filter-tabs" data-tour="activity-depts">
         <button
           class="filter-tab"
           :class="{ 'filter-tab--active': activedept === 'Alle' }"
@@ -320,11 +321,11 @@ const earlierCount = computed(() => {
         @click="loadEarlier"
       >⬆ Frühere Aktivitäten laden ({{ earlierCount }})</button>
 
-      <p v-if="filteredEntries.length === 0" class="filter-empty">
+      <p v-if="filteredEntries.length === 0" class="filter-empty" data-tour="activity-list">
         {{ activities.length > 0 ? 'Keine Aktivitäten für diese Filter.' : 'Noch keine Aktivitäten.' }}
       </p>
 
-      <ActivityList :entries="filteredEntries" />
+      <ActivityList :entries="filteredEntries" data-tour="activity-list" />
 
       <!-- Load later activities (bottom — future dates) -->
       <button

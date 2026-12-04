@@ -1,5 +1,6 @@
 #include "handlers/handler_deps.hpp"
 #include "infra/audit.hpp"
+#include "handlers/handlers.hpp"
 
 static nlohmann::json user_to_json(const UserRecord &u)
 {
@@ -22,6 +23,7 @@ static nlohmann::json user_to_json(const UserRecord &u)
     j["notify_channel_websocket"] = u.notify_channel_websocket;
     j["notify_channel_email"] = u.notify_channel_email;
     j["avatar_color"] = u.avatar_color;
+    j["onboarding_pending"] = u.onboarding_pending;
     j["created_at"] = u.created_at;
     j["updated_at"] = u.updated_at;
     return j;
@@ -604,6 +606,15 @@ void handle_patch_me(HttpRes *res, HttpReq *req, Database &db)
             notify_channel_email = j["notify_channel_email"].get<bool>();
         }
 
+        std::optional<bool> onboarding_pending;
+        if (j.contains("onboarding_pending")) {
+            if (!j["onboarding_pending"].is_boolean()) {
+                send_json(res, 400, R"({"error":"onboarding_pending muss ein Boolean sein"})");
+                return;
+            }
+            onboarding_pending = j["onboarding_pending"].get<bool>();
+        }
+
         std::optional<std::string> avatar_color;
         if (j.contains("avatar_color") && j["avatar_color"].is_string()) {
             std::string color = j["avatar_color"].get<std::string>();
@@ -628,7 +639,8 @@ void handle_patch_me(HttpRes *res, HttpReq *req, Database &db)
                 avatar_color,
                 notify_activity_reminder,
                 activity_reminder_hours,
-                proofreading_enabled
+                proofreading_enabled,
+                onboarding_pending
             );
             if (!user) {
                 send_json(res, 404, R"({"error":"Benutzer nicht gefunden"})");
@@ -638,5 +650,78 @@ void handle_patch_me(HttpRes *res, HttpReq *req, Database &db)
             send_json(res, 200, user_to_json(*user).dump());
         } catch (std::exception& e) {
             send_internal_error(res, "handler", e);
+        } });
+}
+
+// ---- POST /admin/onboarding/assign ------------------------------------------
+// Marks the guided onboarding tour as pending again, for all users or a selection.
+// Body: {"all": true} or {"user_ids": ["<uuid>", ...]}.
+
+void handle_post_admin_onboarding_assign(HttpRes *res, HttpReq *req, Database &db, WebSocketManager &wm)
+{
+    try
+    {
+        if (!require_admin(res, req, db))
+            return;
+    }
+    catch (std::exception &e)
+    {
+        send_internal_error(res, "onboarding assign", e);
+        return;
+    }
+
+    auto buf = std::make_shared<std::string>();
+    res->onAborted([] {});
+    res->onData([res, buf, &db, &wm](std::string_view chunk, bool last)
+                {
+        buf->append(chunk.data(), chunk.size());
+        if (!last) return;
+
+        auto j = nlohmann::json::parse(*buf, nullptr, false);
+        if (!j.is_object()) {
+            send_json(res, 400, R"({"error":"Ungültiges JSON-Format"})");
+            return;
+        }
+
+        bool all_users = false;
+        if (j.contains("all")) {
+            if (!j["all"].is_boolean()) {
+                send_json(res, 400, R"({"error":"all muss ein Boolean sein"})");
+                return;
+            }
+            all_users = j["all"].get<bool>();
+        }
+
+        std::vector<std::string> user_ids;
+        if (!all_users) {
+            if (!j.contains("user_ids") || !j["user_ids"].is_array() || j["user_ids"].empty()) {
+                send_json(res, 400, R"({"error":"Bitte mindestens einen Benutzer auswählen"})");
+                return;
+            }
+            if (j["user_ids"].size() > 5000) {
+                send_json(res, 400, R"({"error":"Zu viele Benutzer ausgewählt"})");
+                return;
+            }
+            for (const auto &id : j["user_ids"]) {
+                if (!id.is_string() || id.get<std::string>().empty() || id.get<std::string>().size() > 64) {
+                    send_json(res, 400, R"({"error":"Ungültige Benutzer-ID"})");
+                    return;
+                }
+                user_ids.push_back(id.get<std::string>());
+            }
+        }
+
+        try {
+            auto assigned = db.assign_onboarding(user_ids, all_users);
+            if (!all_users && assigned.empty()) {
+                send_json(res, 404, R"({"error":"Keine passenden Benutzer gefunden"})");
+                return;
+            }
+            audit_record_change(res, nullptr, {{"onboarding_pending", true}});
+            if (!assigned.empty())
+                wm.send_to_user_ids(assigned, nlohmann::json{{"event", "onboarding_assigned"}}.dump());
+            send_json(res, 200, nlohmann::json{{"assigned", assigned.size()}}.dump());
+        } catch (std::exception& e) {
+            send_internal_error(res, "onboarding assign", e);
         } });
 }

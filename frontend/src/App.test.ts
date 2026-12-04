@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
 	wsRegister: vi.fn(),
 	wsDisconnect: vi.fn(),
 	route: { path: '/', meta: {} },
+	onboardingUiNeeded: undefined as undefined | { value: boolean },
+	tourModuleLoaded: false,
 }));
 
 vi.mock('vue-router', () => ({
@@ -48,6 +50,15 @@ vi.mock('./composables/usePermissions', async () => {
 			resetMyPermissions: vi.fn(),
 		}),
 	};
+});
+
+vi.mock('./composables/useOnboarding', async () => {
+	const { ref } = await vi.importActual<typeof import('vue')>('vue');
+	return { useOnboarding: () => ({ onboardingUiNeeded: mocks.onboardingUiNeeded ??= ref(false) }) };
+});
+vi.mock('./components/OnboardingTour.vue', () => {
+	mocks.tourModuleLoaded = true;
+	return { default: { name: 'OnboardingTour', template: '<span class="tour-stub" />' } };
 });
 
 vi.mock('./composables/useMidataCounts', () => ({
@@ -237,5 +248,19 @@ describe('App authentication lifecycle', () => {
 		user.value = null;
 		await nextTick();
 		expect(mocks.wsDisconnect).toHaveBeenCalledOnce();
+	});
+});
+
+describe('App onboarding tour', () => {
+	it('loads the tour component only while the tour is needed', async () => {
+		user.value = { ...testUser, onboarding_pending: false };
+		const wrapper = shallowMount(App, { global: { stubs: ['router-link', 'router-view'] } });
+		await flushPromises();
+		expect(mocks.tourModuleLoaded).toBe(false);
+		mocks.onboardingUiNeeded!.value = true;
+		await flushPromises();
+		await nextTick();
+		expect(mocks.tourModuleLoaded).toBe(true);
+		wrapper.unmount();
 	});
 });

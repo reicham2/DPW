@@ -1,0 +1,112 @@
+import { describe, expect, it } from 'vitest';
+import type { MyPermissions } from '../types';
+import { buildTourChapters, tourSteps, type TourContext } from './onboardingSteps';
+
+function perms(overrides: Partial<MyPermissions> = {}): MyPermissions {
+	return {
+		role: 'Leiter',
+		activity_read_scope: 'same_dept',
+		activity_create_scope: 'own_dept',
+		activity_edit_scope: 'same_dept',
+		mail_send_scope: 'none',
+		mail_templates_scope: 'none',
+		form_scope: 'none',
+		form_templates_scope: 'none',
+		event_templates_scope: 'none',
+		event_publish_scope: 'none',
+		user_dept_scope: 'none',
+		user_role_scope: 'none',
+		locations_manage_scope: 'none',
+		materials_manage_scope: 'none',
+		ideenkiste_scope: 'none',
+		ideenkiste_add_scope: 'none',
+		ideenkiste_delete_scope: 'none',
+		dept_access: [],
+		...overrides,
+	} as MyPermissions;
+}
+
+function ctx(overrides: Partial<TourContext> = {}): TourContext {
+	return {
+		permissions: perms(),
+		readableDeptCount: 1,
+		writableDeptCount: 1,
+		wpPublishingEnabled: false,
+		publicBaseUrlConfigured: false,
+		isMobile: false,
+		sampleActivityId: 'a1',
+		...overrides,
+	};
+}
+
+const ids = (c: TourContext) => buildTourChapters(c).map((ch) => ch.id);
+const allText = (c: TourContext) =>
+	buildTourChapters(c)
+		.flatMap((ch) => ch.steps.map((s) => `${s.title} ${s.text}`))
+		.join('\n');
+
+describe('onboarding tour chapters', () => {
+	it('shows only chapters the user has access to and never an admin chapter', () => {
+		expect(ids(ctx())).toEqual(['welcome', 'find', 'create', 'detail', 'stats', 'profile']);
+		const full = ctx({
+			permissions: perms({
+				ideenkiste_scope: 'all',
+				mail_templates_scope: 'all',
+				user_role_scope: 'all',
+				user_dept_scope: 'all',
+			}),
+		});
+		expect(ids(full)).toEqual(['welcome', 'find', 'create', 'detail', 'stats', 'ideas', 'templates', 'profile']);
+		expect(allText(full)).not.toContain('Admin');
+	});
+
+	it('drops creating and editing without write access', () => {
+		const readOnly = ctx({ writableDeptCount: 0, permissions: perms({ activity_edit_scope: 'none' }) });
+		expect(ids(readOnly)).not.toContain('create');
+		const detail = buildTourChapters(readOnly).find((c) => c.id === 'detail')!;
+		expect(detail.steps.map((s) => s.id)).not.toContain('detail-edit');
+	});
+
+	it('lists only the activity actions the user can use', () => {
+		const none = allText(ctx());
+		expect(none).not.toContain('**Mail**');
+		expect(none).not.toContain('**Veröffentlichen**');
+		expect(none).not.toContain('**Teilen**');
+		const all = allText(
+			ctx({
+				wpPublishingEnabled: true,
+				publicBaseUrlConfigured: true,
+				permissions: perms({ mail_send_scope: 'own', form_scope: 'own', event_publish_scope: 'own' }),
+			}),
+		);
+		expect(all).toContain('**Mail**');
+		expect(all).toContain('**Formular**');
+		expect(all).toContain('**Veröffentlichen**');
+		expect(all).toContain('**Teilen**');
+	});
+
+	it('hides event templates when WordPress publishing is disabled', () => {
+		const c = ctx({ permissions: perms({ event_templates_scope: 'all', mail_templates_scope: 'all' }) });
+		expect(allText(c)).not.toContain('Event-Vorlagen');
+		expect(allText({ ...c, wpPublishingEnabled: true })).toContain('Event-Vorlagen');
+	});
+
+	it('shows the Stufen filter only with more than one readable Stufe', () => {
+		const stepIds = (c: TourContext) => tourSteps(buildTourChapters(c), 'find').map((s) => s.id);
+		expect(stepIds(ctx())).not.toContain('find-depts');
+		expect(stepIds(ctx({ readableDeptCount: 3 }))).toContain('find-depts');
+	});
+
+	it('explains the detail page in text when no activity exists', () => {
+		const detail = buildTourChapters(ctx({ sampleActivityId: null })).find((c) => c.id === 'detail')!;
+		expect(detail.steps).toHaveLength(1);
+		expect(detail.steps[0].route).toBe('/');
+		expect(detail.steps[0].targets).toBeUndefined();
+	});
+
+	it('flattens one chapter or the whole tour', () => {
+		const chapters = buildTourChapters(ctx());
+		expect(tourSteps(chapters, 'stats').every((s) => s.chapterId === 'stats')).toBe(true);
+		expect(tourSteps(chapters, null).length).toBe(chapters.reduce((n, c) => n + c.steps.length, 0));
+	});
+});
