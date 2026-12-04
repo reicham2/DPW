@@ -122,7 +122,8 @@ BEGIN
     PERFORM pg_temp.assert_true((SELECT count(*) = 0 FROM claim_activity_reminder_deliveries(starts_at)),
         'Deleted/cancelled activity must not retry deliveries');
     UPDATE activities SET deleted_at = NULL WHERE id = activity;
-    PERFORM pg_temp.assert_true(create_due_activity_reminders(starts_at) = 3, 'Restored future schedule is eligible');
+    PERFORM pg_temp.assert_true(create_due_activity_reminders(starts_at) = 4,
+        'Restored future schedule is eligible in both departments');
     DELETE FROM activities WHERE id = activity;
     PERFORM pg_temp.assert_true(NOT EXISTS (SELECT 1 FROM activity_reminders WHERE activity_id = activity),
         'Hard deletion must remove all ledger/outbox rows');
