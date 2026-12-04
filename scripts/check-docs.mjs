@@ -8,7 +8,6 @@ export const DOC_FILES = [
 	'README.md',
 	'docs/operations.md',
 	'AGENTS.md',
-	'CLAUDE.md',
 	'docs/development/coding-guidelines.md',
 	'docs/development/building-blocks.md',
 	'docs/development/documentation-guide.md',

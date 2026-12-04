@@ -429,8 +429,8 @@ diagnostics.
 
 All contributors, including AI agents, must follow [AGENTS.md](AGENTS.md) and the
 [development guides](docs/development/coding-guidelines.md) it links (coding
-recipe, reusable building blocks, documentation rules). Claude Code loads it via
-[CLAUDE.md](CLAUDE.md); Copilot also discovers [.github/copilot-instructions.md](.github/copilot-instructions.md);
+recipe, reusable building blocks, documentation rules). Copilot also discovers
+[.github/copilot-instructions.md](.github/copilot-instructions.md);
 the [PR template](.github/pull_request_template.md) requires a documentation-impact
 explanation, including why no change is warranted when appropriate.
 
