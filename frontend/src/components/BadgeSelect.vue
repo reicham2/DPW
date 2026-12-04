@@ -7,13 +7,21 @@
 			@click="toggle"
 			@keydown="onButtonKey"
 		>
-			<RoleBadge v-if="kind === 'role' && modelValue" :role="modelValue" />
+			<template v-if="multiple && Array.isArray(modelValue) && modelValue.length">
+				<span class="badge-select-values">
+					<template v-for="value in modelValue" :key="value">
+						<RoleBadge v-if="kind === 'role'" :role="value" />
+						<DepartmentBadge v-else :department="value" />
+					</template>
+				</span>
+			</template>
+			<RoleBadge v-else-if="kind === 'role' && modelValue" :role="modelValue" />
 			<DepartmentBadge v-else-if="kind === 'department' && modelValue" :department="modelValue" />
 			<span v-else class="badge-select-placeholder">{{ placeholderText }}</span>
 			<ChevronDown class="badge-select-caret" :size="12" aria-hidden="true" />
 		</button>
 
-		<ul v-if="open" class="badge-select-menu" role="listbox">
+		<ul v-if="open" class="badge-select-menu" role="listbox" :aria-multiselectable="multiple || undefined">
 			<li
 				v-if="allowEmpty"
 				class="badge-select-option"
@@ -31,7 +39,9 @@
 				class="badge-select-option"
 				:class="{ 'badge-select-option--focused': focusedIndex === idx + (allowEmpty ? 1 : 0) }"
 				role="option"
-				:aria-selected="modelValue === item.value"
+				:aria-selected="isSelected(item.value)"
+				:aria-disabled="item.disabled || undefined"
+				:class="{ 'badge-select-option--disabled': item.disabled }"
 				@click="select(item.value)"
 				@mouseenter="focusedIndex = idx + (allowEmpty ? 1 : 0)"
 			>
@@ -54,22 +64,24 @@ interface BadgeItem {
 
 const props = withDefaults(
 	defineProps<{
-		modelValue: string | null | undefined;
-		items: BadgeItem[];
+		modelValue: string | string[] | null | undefined;
+		items: (BadgeItem & { disabled?: boolean })[];
 		kind: 'role' | 'department';
 		disabled?: boolean;
 		allowEmpty?: boolean;
+		multiple?: boolean;
 		placeholder?: string;
 	}>(),
 	{
 		disabled: false,
 		allowEmpty: false,
+		multiple: false,
 		placeholder: '',
 	},
 );
 
 const emit = defineEmits<{
-	(e: 'update:modelValue', value: string | null): void;
+	(e: 'update:modelValue', value: string | string[] | null): void;
 }>();
 
 const open = ref(false);
@@ -90,12 +102,18 @@ function valueAt(i: number): string | null {
 }
 
 function currentIndex(): number {
-	if (props.modelValue == null || props.modelValue === '') {
+	if (props.modelValue == null || props.modelValue === '' || Array.isArray(props.modelValue)) {
 		return props.allowEmpty ? 0 : 0;
 	}
 	const i = props.items.findIndex((it) => it.value === props.modelValue);
 	if (i < 0) return 0;
 	return i + (props.allowEmpty ? 1 : 0);
+}
+
+function isSelected(value: string): boolean {
+	return Array.isArray(props.modelValue)
+		? props.modelValue.includes(value)
+		: props.modelValue === value;
 }
 
 function toggle() {
@@ -111,6 +129,20 @@ function close() {
 }
 
 function select(value: string | null) {
+	if (props.multiple) {
+		if (value === null) {
+			emit('update:modelValue', []);
+			return;
+		}
+		const item = props.items.find((candidate) => candidate.value === value);
+		if (item?.disabled) return;
+		const selected = Array.isArray(props.modelValue) ? [...props.modelValue] : [];
+		const index = selected.indexOf(value);
+		if (index >= 0) selected.splice(index, 1);
+		else selected.push(value);
+		emit('update:modelValue', selected);
+		return;
+	}
 	emit('update:modelValue', value);
 	close();
 }
@@ -185,6 +217,11 @@ onUnmounted(() => {
 	cursor: pointer;
 	transition: border-color 0.15s;
 }
+.badge-select-values {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
 .badge-select-button:hover:not(:disabled) {
 	border-color: var(--text-subtle);
 }
@@ -230,5 +267,9 @@ onUnmounted(() => {
 }
 .badge-select-option--focused {
 	background: var(--dropdown-hover);
+}
+.badge-select-option--disabled {
+	opacity: 0.6;
+	cursor: not-allowed;
 }
 </style>

@@ -7,6 +7,7 @@ import type { Activity } from '../types'
 import ErrorAlert from '../components/ErrorAlert.vue'
 import BadgeSelect from '../components/BadgeSelect.vue'
 import DepartmentBadge from '../components/DepartmentBadge.vue'
+import { activityDepartments } from '../utils/activityDepartments'
 
 const { departments, fetchDepartments, fetchMyPermissions, readableDepts } = usePermissions()
 const { activities, loading, error, fetchActivities } = useActivities()
@@ -57,8 +58,9 @@ const stageOptions = computed(() => {
   }
 
   for (const activity of pastActivities.value) {
-    const department = activity.department?.trim()
-    if (department && allowed.has(department)) uniqueStages.add(department)
+    for (const department of activityDepartments(activity)) {
+      if (department.trim() && allowed.has(department)) uniqueStages.add(department.trim())
+    }
   }
 
   return Array.from(uniqueStages).sort((a, b) => a.localeCompare(b, 'de'))
@@ -79,7 +81,7 @@ const filteredActivities = computed(() => {
   return pastActivities.value.filter((activity) => {
     if (from && activity.date < from) return false
     if (activity.date > to) return false
-    if (selectedStage.value && (activity.department ?? '') !== selectedStage.value) return false
+    if (selectedStage.value && !activityDepartments(activity).includes(selectedStage.value)) return false
     return true
   })
 })
@@ -139,9 +141,11 @@ function buildCountRows(entries: string[]): Array<{ label: string; value: number
 const departmentRows = computed(() => {
   const counts = new Map<string, number>()
   for (const activity of filteredActivities.value) {
-    const department = activity.department?.trim()
-    if (!department) continue
-    counts.set(department, (counts.get(department) ?? 0) + 1)
+    for (const department of activityDepartments(activity)) {
+      const name = department.trim()
+      if (!name) continue
+      counts.set(name, (counts.get(name) ?? 0) + 1)
+    }
   }
 
   return stageOptions.value.map((label) => ({

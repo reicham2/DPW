@@ -1,4 +1,5 @@
 #include "utils/templates.hpp"
+#include <algorithm>
 #include "utils/strings.hpp"
 #include "utils/activity_helpers.hpp"
 #include <map>
@@ -31,7 +32,9 @@ std::string replace_template_vars(const std::string &text, const Activity &act,
         }
         vars["verantwortlich"] = r;
     }
-    vars["abteilung"] = act.department.value_or("\xe2\x80\x94");
+    vars["abteilung"] = act.departments.size() == 1
+        ? act.departments.front()
+        : "\xe2\x80\x94";
     vars["ziel"] = act.goal;
     {
         std::string m;
@@ -175,8 +178,21 @@ ActivityInput parse_activity_input(const nlohmann::json &j)
             if (r.is_string())
                 input.responsible.push_back(r.get<std::string>());
     }
-    if (j.contains("department") && j["department"].is_string())
-        input.department = j["department"].get<std::string>();
+    if (j.contains("departments") && j["departments"].is_array())
+    {
+        for (const auto &department : j["departments"])
+        {
+            if (!department.is_string())
+                continue;
+            const auto name = department.get<std::string>();
+            if (!name.empty() && std::find(input.departments.begin(), input.departments.end(), name) == input.departments.end())
+                input.departments.push_back(name);
+        }
+    }
+    else if (j.contains("department") && j["department"].is_string())
+    {
+        input.departments.push_back(j["department"].get<std::string>());
+    }
     if (j.contains("bad_weather_info") && j["bad_weather_info"].is_string())
     {
         std::string bwi = j["bad_weather_info"].get<std::string>();
@@ -270,4 +286,28 @@ ActivityInput parse_activity_input(const nlohmann::json &j)
         }
     }
     return input;
+}
+
+bool valid_activity_department_input(const nlohmann::json &j)
+{
+    if (j.contains("department") && !j["department"].is_null() && !j["department"].is_string())
+        return false;
+    if (!j.contains("departments"))
+        return true;
+    if (!j["departments"].is_array())
+        return false;
+
+    std::vector<std::string> departments;
+    for (const auto &department : j["departments"])
+    {
+        if (!department.is_string() || department.get<std::string>().empty())
+            return false;
+        const auto name = department.get<std::string>();
+        if (std::find(departments.begin(), departments.end(), name) != departments.end())
+            return false;
+        departments.push_back(name);
+    }
+    if (j.contains("department") && j["department"].is_string())
+        return departments.size() == 1 && departments.front() == j["department"].get<std::string>();
+    return true;
 }

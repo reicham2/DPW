@@ -463,7 +463,7 @@ private:
     LocationRecord row_to_location(PGresult *res, int row);
     MaterialNameRecord row_to_material_name(PGresult *res, int row);
     void attach_programs(std::vector<Activity> &activities);
-    void attach_linked_departments(std::vector<Activity> &activities);
+    void attach_departments(std::vector<Activity> &activities);
     void attach_programs_single(Activity &a);
     std::string copy_program_image_references(const std::string &description,
                                               const std::optional<std::string> &activity_id,

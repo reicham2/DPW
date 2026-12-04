@@ -16,6 +16,9 @@ bool can_create_dept(const RolePermission &perm, const UserRecord &user,
 bool can_create_activity(const RolePermission &perm, const UserRecord &user,
                          const std::vector<RoleDeptAccess> &dept_access,
                          const std::optional<std::string> &department);
+bool can_create_activity_in_departments(const RolePermission &perm, const UserRecord &user,
+                                        const std::vector<RoleDeptAccess> &dept_access,
+                                        const std::vector<std::string> &departments);
 bool can_read_dept(const RolePermission &perm, const UserRecord &user,
                    const std::vector<RoleDeptAccess> &dept_access,
                    const std::string &dept);

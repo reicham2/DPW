@@ -1,6 +1,7 @@
 import { ref } from 'vue';
 import { apiFetch } from './useApi';
 import { wsAddGlobalHandler } from './useWebSocket';
+import { activityDepartments } from '../utils/activityDepartments';
 import type {
 	DepartmentRecord,
 	LocationRecord,
@@ -229,12 +230,9 @@ function canReadActivity(
 	if (p.activity_read_scope === 'all') return true;
 	// Mirrors the backend: responsible users always see their activity, even in another Stufe.
 	if (userId && activity.responsible?.includes(userId)) return true;
-	const activityDepartments = [
-		...(activity.department ? [activity.department] : []),
-		...(activity.linked_departments ?? []),
-	];
-	if (activityDepartments.some((dept) => canReadDept(dept, userDept))) return true;
-	return activityDepartments.length === 0 && p.activity_read_scope !== 'none';
+	const departments = activityDepartments(activity);
+	if (departments.some((dept) => canReadDept(dept, userDept))) return true;
+	return departments.length === 0 && p.activity_read_scope !== 'none';
 }
 
 function canManageUsers(): boolean {
@@ -259,9 +257,8 @@ function canForms(
 	if (p.form_scope === 'all') return true;
 	if (
 		p.form_scope === 'same_dept' &&
-		activity.department &&
 		userDept &&
-		activity.department === userDept
+		activityDepartments(activity).includes(userDept)
 	)
 		return true;
 	if (p.form_scope === 'own' && userId && activity.responsible.includes(userId))

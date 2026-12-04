@@ -331,6 +331,51 @@ DROP TRIGGER IF EXISTS trg_activity_reminder_revision ON activities;
 CREATE TRIGGER trg_activity_reminder_revision BEFORE UPDATE OR DELETE ON activities
     FOR EACH ROW EXECUTE FUNCTION revise_activity_reminders();
 
+CREATE OR REPLACE FUNCTION remove_activity_reminders_for_membership(
+    target_activity_id UUID, affected_department TEXT)
+RETURNS VOID LANGUAGE plpgsql AS $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM activities
+        WHERE id = target_activity_id AND department = affected_department) THEN
+        RETURN;
+    END IF;
+    DELETE FROM activity_reminders r
+    WHERE r.activity_id = target_activity_id
+      AND (EXISTS (SELECT 1 FROM notifications n
+               WHERE n.id = r.notification_id
+                 AND n.category = 'activity_reminder'
+                 AND n.payload->>'activity_id' = target_activity_id::text
+                 AND n.payload->>'department' = affected_department)
+           OR EXISTS (SELECT 1 FROM users u
+               WHERE u.id = r.user_id AND u.department = affected_department));
+    DELETE FROM notifications
+        WHERE category = 'activity_reminder'
+          AND payload->>'activity_id' = target_activity_id::text
+          AND payload->>'department' = affected_department;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION revise_activity_reminders_for_department_link()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        PERFORM remove_activity_reminders_for_membership(OLD.activity_id, OLD.department);
+        RETURN OLD;
+    END IF;
+    IF TG_OP = 'UPDATE' THEN
+        IF (OLD.activity_id, OLD.department) IS DISTINCT FROM (NEW.activity_id, NEW.department) THEN
+            PERFORM remove_activity_reminders_for_membership(OLD.activity_id, OLD.department);
+        END IF;
+        RETURN NEW;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS trg_activity_department_link_reminder_revision ON activity_department_links;
+CREATE TRIGGER trg_activity_department_link_reminder_revision
+    AFTER UPDATE OR DELETE ON activity_department_links
+    FOR EACH ROW EXECUTE FUNCTION revise_activity_reminders_for_department_link();
+
 CREATE OR REPLACE FUNCTION create_due_activity_reminders(
     check_at TIMESTAMPTZ DEFAULT NOW(), public_base_url TEXT DEFAULT '')
 RETURNS INTEGER LANGUAGE plpgsql AS $$
@@ -352,7 +397,9 @@ BEGIN
     FOR activity IN
         SELECT a.*, activity_reminder_start(a.date, a.start_time) AS starts_at
         FROM activities a
-        WHERE a.deleted_at IS NULL AND a.department IS NOT NULL
+        WHERE a.deleted_at IS NULL
+          AND (a.department IS NOT NULL OR EXISTS (
+              SELECT 1 FROM activity_department_links l WHERE l.activity_id = a.id))
           AND activity_reminder_start(a.date, a.start_time) > check_at
           AND activity_reminder_start(a.date, a.start_time) - INTERVAL '48 hours' <= check_at
         ORDER BY a.id
@@ -361,14 +408,25 @@ BEGIN
         activity_link := rtrim(public_base_url, '/') || '/activities/' || activity.id;
         FOR recipient IN
             SELECT u.* FROM users u
-            WHERE u.department = activity.department AND u.notify_activity_reminder
+            WHERE u.notify_activity_reminder
               AND activity.starts_at - make_interval(hours => u.activity_reminder_hours) <= check_at
               AND EXISTS (
-                  SELECT 1 FROM role_permissions p WHERE p.role = u.role AND (
-                      u.role = 'admin' OR p.activity_read_scope IN ('all', 'same_dept')
-                      OR EXISTS (SELECT 1 FROM role_dept_access d
-                          WHERE d.role = u.role AND d.department = activity.department AND d.can_read)
-                  )
+                  SELECT 1
+                  FROM (
+                      SELECT activity.department AS department
+                      WHERE activity.department IS NOT NULL
+                      UNION
+                      SELECT l.department FROM activity_department_links l
+                      WHERE l.activity_id = activity.id
+                  ) membership
+                  WHERE membership.department = u.department
+                    AND EXISTS (
+                        SELECT 1 FROM role_permissions p WHERE p.role = u.role AND (
+                            u.role = 'admin' OR p.activity_read_scope IN ('all', 'same_dept')
+                            OR EXISTS (SELECT 1 FROM role_dept_access d
+                                WHERE d.role = u.role AND d.department = membership.department AND d.can_read)
+                        )
+                    )
               )
             ORDER BY u.id
             FOR SHARE OF u
@@ -388,7 +446,7 @@ BEGIN
                     'activity_time', activity.start_time || '-' || activity.end_time,
                     'activity_start_at', activity.starts_at, 'reminder_revision', activity.reminder_revision,
                     'reminder_hours', recipient.activity_reminder_hours,
-                    'department', activity.department, 'location', activity.location,
+                    'department', recipient.department, 'location', activity.location,
                     'notification_recipient_name', recipient.display_name,
                     'notification_recipient_email', recipient.email,
                     'activity_url', activity_link, 'triggered_by_name', 'Server'),
@@ -1004,15 +1062,24 @@ RETURNS SETOF notifications LANGUAGE SQL AS $$
         SELECT r.activity_id, r.revision, r.user_id
         FROM activity_reminders r
         JOIN activities a ON a.id = r.activity_id AND a.reminder_revision = r.revision
-        JOIN users u ON u.id = r.user_id AND u.department = a.department
+        JOIN users u ON u.id = r.user_id
         JOIN notifications n ON n.id = r.notification_id
         WHERE NOT r.browser_delivered AND r.next_attempt_at <= check_at
           AND a.deleted_at IS NULL AND activity_reminder_start(a.date, a.start_time) > check_at
           AND u.notify_activity_reminder AND u.notify_channel_websocket AND NOT n.is_read
-          AND EXISTS (SELECT 1 FROM role_permissions p WHERE p.role = u.role AND (
-              u.role = 'admin' OR p.activity_read_scope IN ('all', 'same_dept')
-              OR EXISTS (SELECT 1 FROM role_dept_access d
-                  WHERE d.role = u.role AND d.department = a.department AND d.can_read)))
+          AND EXISTS (
+              SELECT 1
+              FROM (
+                  SELECT a.department AS department WHERE a.department IS NOT NULL
+                  UNION
+                  SELECT l.department FROM activity_department_links l WHERE l.activity_id = a.id
+              ) membership
+              WHERE membership.department = u.department
+                AND EXISTS (SELECT 1 FROM role_permissions p WHERE p.role = u.role AND (
+                    u.role = 'admin' OR p.activity_read_scope IN ('all', 'same_dept')
+                    OR EXISTS (SELECT 1 FROM role_dept_access d
+                        WHERE d.role = u.role AND d.department = membership.department AND d.can_read)))
+          )
         ORDER BY r.next_attempt_at, r.activity_id, r.user_id
         LIMIT 20 FOR UPDATE OF r SKIP LOCKED
     ), claimed AS (

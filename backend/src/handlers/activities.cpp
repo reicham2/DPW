@@ -3,6 +3,7 @@
 #include "infra/audit.hpp"
 #include "handlers/program_images.hpp"
 #include "utils/program_images.hpp"
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <limits>
@@ -34,6 +35,16 @@ static bool validate_guiding_thread(HttpRes *res, const nlohmann::json &j)
         return false;
     }
     return true;
+}
+
+static bool activity_departments_exist(Database &db, const std::vector<std::string> &departments)
+{
+    const auto available = db.list_departments();
+    return std::all_of(departments.begin(), departments.end(), [&](const std::string &department) {
+        return std::any_of(available.begin(), available.end(), [&](const DepartmentRecord &entry) {
+            return entry.name == department;
+        });
+    });
 }
 
 static size_t utf8_character_count(const std::string &value)
@@ -521,7 +532,12 @@ void handle_get_activity_midata_children_count(HttpRes *res, HttpReq *req, Datab
             return;
         }
 
-        if (!activity->department)
+        std::optional<std::string> department_context;
+        if (activity->departments.size() == 1)
+            department_context = activity->departments.front();
+        else
+            department_context = access->user.department;
+        if (!department_context)
         {
             send_json(res, 200, nlohmann::json{{"configured", false}, {"children_count", nullptr}}.dump());
             return;
@@ -531,7 +547,7 @@ void handle_get_activity_midata_children_count(HttpRes *res, HttpReq *req, Datab
         std::optional<std::string> group_id = std::nullopt;
         for (const auto &dept : departments)
         {
-            if (dept.name == *activity->department)
+            if (dept.name == *department_context)
             {
                 group_id = dept.midata_group_id;
                 break;
@@ -1301,16 +1317,25 @@ void handle_post_activity(HttpRes *res, HttpReq *req, Database &db, WebSocketMan
         }
 
         if (!validate_guiding_thread(res, j)) return;
+        if (!valid_activity_department_input(j)) {
+            send_json(res, 400, R"({"error":"Stufen müssen als eindeutige Textliste angegeben werden"})");
+            return;
+        }
         ActivityInput input = parse_activity_input(j);
+        std::sort(input.departments.begin(), input.departments.end());
         std::string notification_graph_token = j.value("notification_access_token", "");
         if (input.title.empty() || input.date.empty() || input.start_time.empty() || input.end_time.empty()) {
             send_json(res, 400, R"({"error":"Titel, Datum, Startzeit und Endzeit sind erforderlich"})");
             return;
         }
 
-        // Check create permission for the target department.
-        if (!can_create_activity(access->permission, access->user, access->dept_access, input.department)) {
-            send_json(res, 403, R"({"error":"Keine Schreibberechtigung für diese Stufe"})");
+        if (!activity_departments_exist(db, input.departments)) {
+            send_json(res, 404, R"({"error":"Stufe nicht gefunden"})");
+            return;
+        }
+        if (!can_create_activity_in_departments(access->permission, access->user,
+                                                access->dept_access, input.departments)) {
+            send_json(res, 403, R"({"error":"Keine Schreibberechtigung für alle ausgewählten Stufen"})");
             return;
         }
 
@@ -1500,7 +1525,7 @@ void handle_patch_activity(HttpRes *res, HttpReq *req, Database &db, WebSocketMa
     }
 
     std::string id{req->getParameter(0)};
-    std::optional<std::string> current_department;
+    std::vector<std::string> current_departments;
 
     // Permission check: user needs activity edit permission for this activity.
     auto current_user = resolve_user(db, claims);
@@ -1518,7 +1543,7 @@ void handle_patch_activity(HttpRes *res, HttpReq *req, Database &db, WebSocketMa
         }
         auto perm = db.get_role_permission(current_user->role);
         bool allowed = perm && can_edit_activity(*perm, *current_user, *activity, claims.email);
-        current_department = activity->department;
+        current_departments = activity->departments;
         if (!allowed)
         {
             send_json(res, 403, R"({"error":"Keine Berechtigung"})");
@@ -1528,7 +1553,7 @@ void handle_patch_activity(HttpRes *res, HttpReq *req, Database &db, WebSocketMa
 
     auto buf = std::make_shared<std::string>();
     res->onAborted([] {});
-    res->onData([res, buf, id, &db, &wm, current_user, current_department](std::string_view chunk, bool last)
+    res->onData([res, buf, id, &db, &wm, current_user, current_departments](std::string_view chunk, bool last)
                 {
         buf->append(chunk.data(), chunk.size());
         if (!last) return;
@@ -1540,19 +1565,43 @@ void handle_patch_activity(HttpRes *res, HttpReq *req, Database &db, WebSocketMa
         }
 
         if (!validate_guiding_thread(res, j)) return;
+        if (!valid_activity_department_input(j)) {
+            send_json(res, 400, R"({"error":"Stufen müssen als eindeutige Textliste angegeben werden"})");
+            return;
+        }
         ActivityInput input = parse_activity_input(j);
+        if (!j.contains("departments") && !j.contains("department"))
+            input.departments = current_departments;
+        std::sort(input.departments.begin(), input.departments.end());
         std::string notification_graph_token = j.value("notification_access_token", "");
         if (input.title.empty() || input.date.empty() || input.start_time.empty() || input.end_time.empty()) {
             send_json(res, 400, R"({"error":"Titel, Datum, Startzeit und Endzeit sind erforderlich"})");
             return;
         }
 
-        if (current_user && input.department != current_department) {
+        if (!activity_departments_exist(db, input.departments)) {
+            send_json(res, 404, R"({"error":"Stufe nicht gefunden"})");
+            return;
+        }
+        if (current_user) {
             auto perm = db.get_role_permission(current_user->role);
             auto dept_access = db.list_role_dept_access(current_user->role);
-            if (!input.department || !perm || !can_create_dept(*perm, *current_user, dept_access, *input.department)) {
-                send_json(res, 403, R"({"error":"Keine Schreibberechtigung für diese Stufe"})");
+            if (!perm) {
+                send_json(res, 403, R"({"error":"Keine Berechtigung"})");
                 return;
+            }
+            std::vector<std::string> changed_departments;
+            for (const auto &department : current_departments)
+                if (!std::binary_search(input.departments.begin(), input.departments.end(), department))
+                    changed_departments.push_back(department);
+            for (const auto &department : input.departments)
+                if (!std::binary_search(current_departments.begin(), current_departments.end(), department))
+                    changed_departments.push_back(department);
+            for (const auto &department : changed_departments) {
+                if (!can_create_activity(*perm, *current_user, dept_access, department)) {
+                    send_json(res, 403, R"({"error":"Keine Schreibberechtigung für alle geänderten Stufen"})");
+                    return;
+                }
             }
         }
 
@@ -1789,12 +1838,6 @@ static void set_activity_department_link(HttpRes *res, Database &db, WebSocketMa
             send_json(res, 403, R"({"error":"Keine Berechtigung zum Bearbeiten der Aktivität"})");
             return;
         }
-        if (activity->department && *activity->department == department)
-        {
-            send_json(res, 409, R"({"error":"Die Hauptstufe kann nicht separat verknüpft oder getrennt werden"})");
-            return;
-        }
-
         auto departments = db.list_departments();
         if (std::none_of(departments.begin(), departments.end(),
                          [&](const DepartmentRecord &entry) { return entry.name == department; }))
@@ -1819,7 +1862,7 @@ static void set_activity_department_link(HttpRes *res, Database &db, WebSocketMa
 
         Activity &previous = updated->first;
         Activity &current = updated->second;
-        if (previous.linked_departments != current.linked_departments)
+        if (previous.departments != current.departments)
         {
             audit_record_change(res, to_json(previous), to_json(current));
             wm.broadcast_activity_updated(previous, current);

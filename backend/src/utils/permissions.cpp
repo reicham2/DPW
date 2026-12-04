@@ -38,6 +38,17 @@ bool can_create_activity(const RolePermission &perm, const UserRecord &user,
     return can_create_dept(perm, user, dept_access, *department);
 }
 
+bool can_create_activity_in_departments(const RolePermission &perm, const UserRecord &user,
+                                        const std::vector<RoleDeptAccess> &dept_access,
+                                        const std::vector<std::string> &departments)
+{
+    if (departments.empty())
+        return can_create_activity(perm, user, dept_access, std::nullopt);
+    return std::all_of(departments.begin(), departments.end(), [&](const std::string &department) {
+        return can_create_activity(perm, user, dept_access, department);
+    });
+}
+
 bool can_read_dept(const RolePermission &perm, const UserRecord &user,
                    const std::vector<RoleDeptAccess> &dept_access,
                    const std::string &dept)
@@ -113,23 +124,14 @@ bool can_read_activity(const RolePermission &perm, const UserRecord &user,
         return true;
     if (perm.activity_read_scope == "all")
         return true;
-    if (activity.department)
-    {
-        const std::string &dept = *activity.department;
-        if (perm.activity_read_scope == "same_dept" && user.department && *user.department == dept)
-            return true;
-        if (has_dept_access(dept_access, dept, false))
-            return true;
-    }
-    for (const auto &dept : activity.linked_departments)
+    for (const auto &dept : activity.departments)
     {
         if (perm.activity_read_scope == "same_dept" && user.department && *user.department == dept)
             return true;
         if (has_dept_access(dept_access, dept, false))
             return true;
     }
-    return !activity.department && activity.linked_departments.empty() &&
-           perm.activity_read_scope != "none";
+    return activity.departments.empty() && perm.activity_read_scope != "none";
 }
 
 bool can_edit_activity(const RolePermission &perm, const UserRecord &user,
@@ -141,11 +143,10 @@ bool can_edit_activity(const RolePermission &perm, const UserRecord &user,
         return true;
     if (perm.activity_edit_scope == "same_dept")
     {
-        if (activity.department && user.department && *activity.department == *user.department)
-            return true;
-        for (const auto &dept : activity.linked_departments)
-            if (user.department && dept == *user.department)
-                return true;
+        if (user.department)
+            for (const auto &dept : activity.departments)
+                if (dept == *user.department)
+                    return true;
         return is_activity_responsible(activity, user, email);
     }
     if (perm.activity_edit_scope == "own")
@@ -170,7 +171,8 @@ bool can_publish_event(const RolePermission &perm, const UserRecord &user,
     if (perm.event_publish_scope == "all")
         return true;
     if (perm.event_publish_scope == "own_dept")
-        return (activity.department && user.department && *activity.department == *user.department) ||
+        return (user.department &&
+                std::find(activity.departments.begin(), activity.departments.end(), *user.department) != activity.departments.end()) ||
                is_activity_responsible(activity, user, email);
     if (perm.event_publish_scope == "own")
         return is_activity_responsible(activity, user, email);
@@ -207,8 +209,8 @@ bool can_manage_activity_form(const RolePermission &perm, const UserRecord &user
         return true;
     if (perm.form_scope == "all")
         return true;
-    if (perm.form_scope == "same_dept" && activity.department && user.department &&
-        *activity.department == *user.department)
+    if (perm.form_scope == "same_dept" && user.department &&
+        std::find(activity.departments.begin(), activity.departments.end(), *user.department) != activity.departments.end())
         return true;
     if (perm.form_scope == "own" && is_activity_responsible(activity, user, email))
         return true;

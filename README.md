@@ -150,11 +150,11 @@ bereits ausgestellte Links behalten ihr Ablaufdatum. Ein neuer Link ersetzt den
 bisherigen. Details zu Zugriff, Widerruf und Sicherheit stehen in der
 [Betriebsreferenz](docs/operations.md#aktivitäten-extern-bearbeiten).
 
-Aktivitätsbearbeiter können in der Aktivitätsansicht eine Aktivität mit weiteren
-Stufen verknüpfen; alle Stufen sehen dabei denselben Datensatz. Die Verknüpfung
-vergibt keine zusätzlichen Rollenrechte. Details zu Zugriff und
-stufenspezifischen Funktionen stehen in der
-[Betriebsreferenz](docs/operations.md#aktivitäten-stufenübergreifend-verknüpfen).
+Aktivitätsbearbeiter können im Bearbeitungsmodus mehrere gleichberechtigte
+Stufen auswählen; alle sehen denselben Datensatz und erhalten dadurch keine
+zusätzlichen Rollenrechte. Für stufenspezifische Aktionen lässt sich **Nicht trennen**
+oder eine Stufe wählen. Details zu Zugriff und Kontextwahl stehen in
+der [Betriebsreferenz](docs/operations.md#aktivitäten-stufenübergreifend-verknüpfen).
 
 ## Bilder in Programmpunkten
 

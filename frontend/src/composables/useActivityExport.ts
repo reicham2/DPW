@@ -18,6 +18,7 @@ import { useUserResolver } from './useUserResolver';
 import { ref } from 'vue';
 import { apiFetch, formatApiError } from './useApi';
 import { PROGRAM_IMAGE_TYPES, programImageId, sanitizeProgramDescription } from '../utils/programImages';
+import { activityDepartments } from '../utils/activityDepartments';
 
 function formatDate(d: string): string {
 	return new Date(d + 'T00:00:00').toLocaleDateString('de-DE', {
@@ -272,7 +273,8 @@ export function useActivityExport() {
 				['Zeit:', `${activity.start_time} – ${activity.end_time}`],
 				['Ort:', activity.location || '—'],
 			];
-			if (activity.department) metaRows.push(['Stufe:', activity.department]);
+			const departments = activityDepartments(activity);
+			if (departments.length) metaRows.push(['Stufen:', departments.join(', ')]);
 			metaRows.push(['Verantwortlich:', activity.responsible.map(r => resolveResponsibleName(r)).join(', ') || '—']);
 			if (
 				activity.planned_participants_estimate !== null &&

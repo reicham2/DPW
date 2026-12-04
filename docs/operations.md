@@ -848,18 +848,23 @@ steht in [.env.example](../.env.example), die Aufloesung in
 
 ### Aktivitäten stufenübergreifend verknüpfen
 
-In der Aktivitätsansicht können Bearbeiter eine Aktivität mit weiteren Stufen
-verknüpfen oder die Verknüpfung wieder entfernen. Es bleibt ein gemeinsamer
-Datensatz, keine Kopie; Änderungen an Aktivität und Programm gelten daher für
-alle verknüpften Stufen. Die Hauptstufe bleibt erhalten und wird weiterhin für
-stufenspezifische Funktionen wie Vorlagen, Importe, Erinnerungen und
-Statistik-Zuordnung verwendet.
+Im Bearbeitungsmodus können Aktivitäten mehreren gleichberechtigten Stufen
+zugeordnet werden. Es bleibt ein gemeinsamer Datensatz, keine Kopie; Änderungen
+an Aktivität und Programm gelten für alle Stufen. Es gibt keine Haupt- oder
+Nebenstufe. Pro ausgewählter Stufe gelten dieselben vorhandenen Rollen- und
+Stufenzugriffe wie bei einer Aktivität, die nur dieser Stufe zugeordnet ist.
+Bearbeiter dürfen Zuordnungen nur ändern, wenn sie die Aktivität bearbeiten
+dürfen und in jeder hinzugefügten oder entfernten Stufe Aktivitäten erstellen
+beziehungsweise schreiben dürfen. Die Zuordnung selbst erweitert keine Lese-
+oder Schreibrechte.
 
-Verknüpfen oder Trennen darf nur, wer die Aktivität bearbeiten und in der
-Zielstufe Aktivitäten erstellen beziehungsweise schreiben darf. Die Verknüpfung
-verleiht selbst keine Les- oder Schreibrechte: Die vorhandenen Rollen- und
-Stufenzugriffe gelten weiter. Öffentliche Lese- und Gast-Editierlinks bleiben
-davon getrennt; sie zeigen keine Liste der intern verknüpften Stufen.
+Für stufenspezifische Aktionen wie Vorlagen oder Event-Veröffentlichung kann
+**Nicht trennen** oder eine einzelne zugeordnete Stufe gewählt werden. Ohne
+Einzelauswahl verwendet die Aktion die primäre Stufe der angemeldeten Person
+für Vorlagen und sonstigen erforderlichen Stufenkontext. Erinnerungen erreichen
+berechtigte Personen ihrer jeweiligen Stufe; Auswertungen zählen eine Aktivität
+bei jeder zugeordneten Stufe. Öffentliche Lese- und Gast-Editierlinks bleiben
+von internen Berechtigungen getrennt.
 
 ### Aktivitäten extern teilen
 

@@ -38,8 +38,7 @@ struct Activity
     std::optional<std::string> guiding_thread;
     std::string location;
     std::vector<std::string> responsible;
-    std::optional<std::string> department;
-    std::vector<std::string> linked_departments;
+    std::vector<std::string> departments;
     std::vector<MaterialItem> material;
     std::vector<std::string> tn_material;
     std::optional<std::string> siko_text;
@@ -61,7 +60,7 @@ struct ActivityInput
     bool guiding_thread_present{false}; // Older clients omit the field; preserve its stored value.
     std::string location;
     std::vector<std::string> responsible;
-    std::optional<std::string> department;
+    std::vector<std::string> departments;
     std::vector<MaterialItem> material;
     std::vector<std::string> tn_material;
     std::optional<std::string> siko_text;

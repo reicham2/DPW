@@ -11,6 +11,8 @@ $$;
 DO $$
 DECLARE
     activity UUID;
+    linked_activity UUID;
+    linked_revision BIGINT;
     user24 UUID;
     user2 UUID;
     user48 UUID;
@@ -51,6 +53,8 @@ BEGIN
     INSERT INTO activities(title, date, start_time, end_time, goal, location, department)
         VALUES ('Reminder activity', '2027-01-16', '14:00', '16:00', '', 'Wald', 'Reminder test')
         RETURNING id INTO activity;
+    INSERT INTO activity_department_links(activity_id, department)
+        VALUES (activity, 'Reminder other');
 
     PERFORM pg_temp.assert_true(activity_reminder_start('2027-01-16', '14:00') = starts_at,
         'Winter activity time must be Europe/Zurich, independent of DB timezone');
@@ -68,8 +72,8 @@ BEGIN
         '48h recipient at exact boundary');
     PERFORM pg_temp.assert_true(create_due_activity_reminders(starts_at - INTERVAL '24 hours 1 second') = 0,
         '24h user must not receive early');
-    PERFORM pg_temp.assert_true(create_due_activity_reminders(starts_at - INTERVAL '24 hours', 'https://dpw.example.test') = 1,
-        '24h recipient at exact boundary');
+    PERFORM pg_temp.assert_true(create_due_activity_reminders(starts_at - INTERVAL '24 hours', 'https://dpw.example.test') = 2,
+        '24h recipients in every associated department at exact boundary');
     SELECT id INTO first_note FROM notifications WHERE user_id = user24 AND category = 'activity_reminder';
     PERFORM pg_temp.assert_true((SELECT link = 'https://dpw.example.test/activities/' || activity
         AND payload->>'reminder_hours' = '24' AND payload->>'activity_date_display' = '16.01.2027'
@@ -80,7 +84,10 @@ BEGIN
     PERFORM pg_temp.assert_true(create_due_activity_reminders(starts_at - INTERVAL '2 hours') = 1,
         '2h recipient at exact boundary');
     PERFORM pg_temp.assert_true(NOT EXISTS (SELECT 1 FROM notifications
-        WHERE user_id IN (opted_out, other_dept, no_access)), 'Preference, department and read-access eligibility');
+        WHERE user_id IN (opted_out, no_access)), 'Preference and read-access eligibility');
+    PERFORM pg_temp.assert_true(EXISTS (SELECT 1 FROM notifications
+        WHERE user_id = other_dept AND payload->>'department' = 'Reminder other'),
+        'Cross-department reminder retains the recipient department for revalidation');
     PERFORM pg_temp.assert_true(create_due_activity_reminders(starts_at - INTERVAL '1 hour') = 0,
         'Repeated job/restart must not duplicate');
     UPDATE users SET activity_reminder_hours = 48 WHERE id = user24;
@@ -92,14 +99,14 @@ BEGIN
 
     UPDATE users SET notify_channel_websocket = false WHERE id = user48;
     SELECT count(*) INTO claimed FROM claim_activity_reminder_deliveries(starts_at - INTERVAL '1 hour');
-    PERFORM pg_temp.assert_true(claimed = 1, 'Browser delivery must honor channel toggle');
+    PERFORM pg_temp.assert_true(claimed = 2, 'Browser delivery rechecks all current activity departments and channel toggles');
     PERFORM pg_temp.assert_true((SELECT count(*) = 0 FROM claim_activity_reminder_deliveries(starts_at - INTERVAL '59 minutes')),
         'An active lease must prevent retry/overlap');
-    PERFORM pg_temp.assert_true((SELECT count(*) = 1 FROM claim_activity_reminder_deliveries(starts_at - INTERVAL '55 minutes')),
+    PERFORM pg_temp.assert_true((SELECT count(*) = 2 FROM claim_activity_reminder_deliveries(starts_at - INTERVAL '55 minutes')),
         'Crash/failure lease must retry after five minutes');
     UPDATE activity_reminders SET browser_delivered = true WHERE user_id = user2;
-    PERFORM pg_temp.assert_true((SELECT count(*) = 0 FROM claim_activity_reminder_deliveries(starts_at - INTERVAL '45 minutes')),
-        'Successful delivery must not retry');
+    PERFORM pg_temp.assert_true((SELECT count(*) = 1 FROM claim_activity_reminder_deliveries(starts_at - INTERVAL '45 minutes')),
+        'Successful delivery must not retry while other department recipients remain pending');
 
     UPDATE activities SET title = 'Edited title', end_time = '17:00' WHERE id = activity;
     PERFORM pg_temp.assert_true((SELECT reminder_revision = 0 FROM activities WHERE id = activity),
@@ -107,7 +114,7 @@ BEGIN
     UPDATE activities SET start_time = '15:00' WHERE id = activity;
     PERFORM pg_temp.assert_true(NOT EXISTS (SELECT 1 FROM notifications WHERE payload->>'activity_id' = activity::text),
         'Rescheduling must retract stale in-app reminders');
-    PERFORM pg_temp.assert_true(create_due_activity_reminders(starts_at - INTERVAL '1 hour') = 3,
+    PERFORM pg_temp.assert_true(create_due_activity_reminders(starts_at - INTERVAL '1 hour') = 4,
         'Changed schedule permits a fresh reminder');
     UPDATE activities SET deleted_at = starts_at - INTERVAL '30 minutes' WHERE id = activity;
     PERFORM pg_temp.assert_true(create_due_activity_reminders(starts_at) = 0,
@@ -121,6 +128,28 @@ BEGIN
         'Hard deletion must remove all ledger/outbox rows');
     PERFORM pg_temp.assert_true(NOT EXISTS (SELECT 1 FROM notifications WHERE payload->>'activity_id' = activity::text),
         'Hard deletion must retract in-app reminders');
+
+    INSERT INTO activities(title, date, start_time, end_time, goal, location, department)
+        VALUES ('Linked reminder', '2027-01-18', '14:00', '16:00', '', '', NULL)
+        RETURNING id INTO linked_activity;
+    INSERT INTO activity_department_links(activity_id, department)
+        VALUES (linked_activity, 'Reminder other'), (linked_activity, 'Reminder test');
+    SELECT reminder_revision INTO linked_revision FROM activities WHERE id = linked_activity;
+    PERFORM pg_temp.assert_true(create_due_activity_reminders('2027-01-17 13:00:00+00') = 2,
+        'An activity creates reminders for all associated departments');
+    DELETE FROM activity_department_links
+        WHERE activity_id = linked_activity AND department = 'Reminder other';
+    PERFORM pg_temp.assert_true((SELECT reminder_revision = linked_revision FROM activities WHERE id = linked_activity),
+        'Changing department membership does not alter the activity schedule revision');
+    PERFORM pg_temp.assert_true(NOT EXISTS (SELECT 1 FROM notifications
+        WHERE payload->>'activity_id' = linked_activity::text AND payload->>'department' = 'Reminder other'),
+        'Changing department membership retracts stale reminders');
+    PERFORM pg_temp.assert_true(EXISTS (SELECT 1 FROM notifications
+        WHERE payload->>'activity_id' = linked_activity::text AND payload->>'department' = 'Reminder test'),
+        'Unchanged departments retain their valid reminders');
+    PERFORM pg_temp.assert_true((SELECT count(*) = 1 FROM activity_reminders
+        WHERE activity_id = linked_activity),
+        'Removing a department clears only its reminder ledger entries');
 
     INSERT INTO activities(title, date, start_time, end_time, goal, location, department)
         VALUES ('Late creation', '2027-01-16', '14:00', '16:00', '', '', 'Reminder test')

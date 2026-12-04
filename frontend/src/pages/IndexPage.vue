@@ -9,6 +9,7 @@ import type { Activity, Department, MaterialItem } from '../types'
 import ErrorAlert from '../components/ErrorAlert.vue'
 import { Search, X, UserRound } from 'lucide-vue-next'
 import { useUserResolver } from '../composables/useUserResolver'
+import { activityDepartments } from '../utils/activityDepartments'
 
 const { resolveResponsibleName } = useUserResolver()
 
@@ -18,7 +19,7 @@ const DEPARTMENTS = computed<Department[]>(() => readableDepts(user.value?.depar
 const { activities, loading, error, fetchActivities } = useActivities()
 
 function belongsToDepartment(activity: Activity, department: string): boolean {
-  return activity.department === department || (activity.linked_departments ?? []).includes(department)
+  return activityDepartments(activity).includes(department)
 }
 
 const ACTIVITY_DEPT_FILTER_KEY_PREFIX = 'dpw_activities_dept_filter'
