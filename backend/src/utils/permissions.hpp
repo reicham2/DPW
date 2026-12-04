@@ -29,6 +29,10 @@ bool can_read_activity(const RolePermission &perm, const UserRecord &user,
                        const Activity &activity);
 bool can_edit_activity(const RolePermission &perm, const UserRecord &user,
                        const Activity &activity, const std::string &email);
+bool can_link_activity_department(const RolePermission &perm, const UserRecord &user,
+                                  const std::vector<RoleDeptAccess> &dept_access,
+                                  const Activity &activity, const std::string &email,
+                                  const std::string &department);
 bool can_publish_event(const RolePermission &perm, const UserRecord &user,
                        const Activity &activity, const std::string &email);
 // Position of a role in the ordered role list (0 = most privileged), -1 if unknown.

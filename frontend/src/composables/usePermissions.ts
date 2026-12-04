@@ -229,22 +229,12 @@ function canReadActivity(
 	if (p.activity_read_scope === 'all') return true;
 	// Mirrors the backend: responsible users always see their activity, even in another Stufe.
 	if (userId && activity.responsible?.includes(userId)) return true;
-	if (
-		p.activity_read_scope === 'same_dept' &&
-		activity.department &&
-		userDept &&
-		activity.department === userDept
-	) {
-		return true;
-	}
-	if (activity.department) {
-		return (
-			p.dept_access?.some(
-				(d) => d.department === activity.department && d.can_read,
-			) ?? false
-		);
-	}
-	return p.activity_read_scope !== 'none';
+	const activityDepartments = [
+		...(activity.department ? [activity.department] : []),
+		...(activity.linked_departments ?? []),
+	];
+	if (activityDepartments.some((dept) => canReadDept(dept, userDept))) return true;
+	return activityDepartments.length === 0 && p.activity_read_scope !== 'none';
 }
 
 function canManageUsers(): boolean {

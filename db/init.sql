@@ -208,6 +208,16 @@ ALTER TABLE activities ADD COLUMN IF NOT EXISTS actual_participants INTEGER CHEC
 ALTER TABLE activities ADD COLUMN IF NOT EXISTS actual_start_time TEXT CHECK (actual_start_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$');
 ALTER TABLE activities ADD COLUMN IF NOT EXISTS actual_end_time TEXT CHECK (actual_end_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$');
 
+CREATE TABLE IF NOT EXISTS activity_department_links (
+    activity_id UUID NOT NULL REFERENCES activities(id) ON DELETE CASCADE,
+    department TEXT NOT NULL REFERENCES departments(name) ON UPDATE CASCADE ON DELETE CASCADE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (activity_id, department)
+);
+
+CREATE INDEX IF NOT EXISTS idx_activity_department_links_department
+    ON activity_department_links (department, activity_id);
+
 CREATE TABLE IF NOT EXISTS activity_feedback (
     activity_id UUID NOT NULL REFERENCES activities(id) ON DELETE CASCADE,
     author_id UUID NOT NULL,

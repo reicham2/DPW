@@ -228,11 +228,55 @@ void Database::attach_programs(std::vector<Activity> &activities)
     PQclear(res);
 }
 
+void Database::attach_linked_departments(std::vector<Activity> &activities)
+{
+    if (activities.empty())
+        return;
+
+    std::string arr = "{";
+    for (size_t i = 0; i < activities.size(); ++i)
+    {
+        if (i)
+            arr += ",";
+        arr += activities[i].id;
+    }
+    arr += "}";
+    const char *params[1] = {arr.c_str()};
+    PGresult *res = PQexecParams(conn_,
+                                 "SELECT activity_id::text, department "
+                                 "FROM activity_department_links "
+                                 "WHERE activity_id = ANY($1::uuid[]) "
+                                 "ORDER BY activity_id, department",
+                                 1, nullptr, params, nullptr, nullptr, 0);
+    if (PQresultStatus(res) != PGRES_TUPLES_OK)
+    {
+        std::string err = PQresultErrorMessage(res);
+        PQclear(res);
+        throw std::runtime_error("attach activity departments: " + err);
+    }
+    for (int i = 0; i < PQntuples(res); ++i)
+    {
+        std::string activity_id = PQgetvalue(res, i, 0);
+        std::string department = PQgetvalue(res, i, 1);
+        for (auto &activity : activities)
+        {
+            if (activity.id == activity_id)
+            {
+                activity.linked_departments.push_back(department);
+                break;
+            }
+        }
+    }
+    PQclear(res);
+}
+
 void Database::attach_programs_single(Activity &a)
 {
     std::vector<Activity> tmp = {a};
     attach_programs(tmp);
+    attach_linked_departments(tmp);
     a.programs = std::move(tmp[0].programs);
+    a.linked_departments = std::move(tmp[0].linked_departments);
 }
 
 // ---- Transaction helpers ----------------------------------------------------
@@ -302,6 +346,7 @@ std::vector<Activity> Database::list_activities()
         out.push_back(row_to_activity(res, i));
     PQclear(res);
     attach_programs(out);
+    attach_linked_departments(out);
     return out;
 }
 
@@ -713,6 +758,23 @@ std::optional<std::pair<Activity, Activity>> Database::update_activity(
         Activity a = row_to_activity(r, 0);
         PQclear(r);
 
+        if (effective_input.department)
+        {
+            const char *link_params[2] = {id.c_str(), effective_input.department->c_str()};
+            PGresult *unlink_primary = PQexecParams(
+                conn_,
+                "DELETE FROM activity_department_links "
+                "WHERE activity_id = $1::uuid AND department = $2",
+                2, nullptr, link_params, nullptr, nullptr, 0);
+            if (PQresultStatus(unlink_primary) != PGRES_COMMAND_OK)
+            {
+                std::string err = PQresultErrorMessage(unlink_primary);
+                PQclear(unlink_primary);
+                throw std::runtime_error("update_activity remove duplicate department link: " + err);
+            }
+            PQclear(unlink_primary);
+        }
+
         // Replace programs
         const char *del_params[1] = {id.c_str()};
         PGresult *del = PQexecParams(conn_,
@@ -728,6 +790,93 @@ std::optional<std::pair<Activity, Activity>> Database::update_activity(
         attach_programs_single(a);
         exec_or_throw(conn_, "COMMIT", "update_activity COMMIT");
         return std::make_pair(std::move(previous), std::move(a));
+    }
+    catch (...)
+    {
+        PQexec(conn_, "ROLLBACK");
+        throw;
+    }
+}
+
+std::optional<std::pair<Activity, Activity>> Database::set_activity_department_link(
+    const std::string &id, const std::string &department, bool linked)
+{
+    ensure_connected();
+    exec_or_throw(conn_, "BEGIN", "set_activity_department_link BEGIN");
+    try
+    {
+        const char *select_params[1] = {id.c_str()};
+        PGresult *previous_result = PQexecParams(
+            conn_,
+            "SELECT id, title, date::text, start_time, end_time, goal, guiding_thread, location, responsible, "
+            "       department, material, tn_material, siko_text, bad_weather_info, "
+            "       planned_participants_estimate, created_at, updated_at "
+            "FROM activities WHERE id = $1 AND deleted_at IS NULL FOR UPDATE",
+            1, nullptr, select_params, nullptr, nullptr, 0);
+        if (PQresultStatus(previous_result) != PGRES_TUPLES_OK)
+        {
+            std::string err = PQresultErrorMessage(previous_result);
+            PQclear(previous_result);
+            throw std::runtime_error("set_activity_department_link previous state: " + err);
+        }
+        if (PQntuples(previous_result) == 0)
+        {
+            PQclear(previous_result);
+            exec_or_throw(conn_, "ROLLBACK", "set_activity_department_link ROLLBACK");
+            return std::nullopt;
+        }
+
+        Activity previous = row_to_activity(previous_result, 0);
+        PQclear(previous_result);
+        attach_programs_single(previous);
+
+        bool changed = false;
+        if (!previous.department || *previous.department != department)
+        {
+            const char *params[2] = {id.c_str(), department.c_str()};
+            PGresult *result = linked
+                ? PQexecParams(conn_,
+                               "INSERT INTO activity_department_links (activity_id, department) "
+                               "VALUES ($1::uuid, $2) ON CONFLICT DO NOTHING",
+                               2, nullptr, params, nullptr, nullptr, 0)
+                : PQexecParams(conn_,
+                               "DELETE FROM activity_department_links "
+                               "WHERE activity_id = $1::uuid AND department = $2",
+                               2, nullptr, params, nullptr, nullptr, 0);
+            if (PQresultStatus(result) != PGRES_COMMAND_OK)
+            {
+                std::string err = PQresultErrorMessage(result);
+                PQclear(result);
+                throw std::runtime_error("set_activity_department_link mutation: " + err);
+            }
+            const char *affected = PQcmdTuples(result);
+            changed = affected && affected[0] != '\0' && affected[0] != '0';
+            PQclear(result);
+        }
+
+        Activity current = previous;
+        if (changed)
+        {
+            const char *params[1] = {id.c_str()};
+            PGresult *updated_result = PQexecParams(
+                conn_, "UPDATE activities SET updated_at = NOW() WHERE id = $1::uuid",
+                1, nullptr, params, nullptr, nullptr, 0);
+            if (PQresultStatus(updated_result) != PGRES_COMMAND_OK)
+            {
+                std::string err = PQresultErrorMessage(updated_result);
+                PQclear(updated_result);
+                throw std::runtime_error("set_activity_department_link updated_at: " + err);
+            }
+            PQclear(updated_result);
+
+            auto updated = get_activity_by_id(id);
+            if (!updated)
+                throw std::runtime_error("set_activity_department_link activity disappeared");
+            current = std::move(*updated);
+        }
+
+        exec_or_throw(conn_, "COMMIT", "set_activity_department_link COMMIT");
+        return std::make_pair(std::move(previous), std::move(current));
     }
     catch (...)
     {

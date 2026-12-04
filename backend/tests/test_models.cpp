@@ -30,12 +30,15 @@ TEST(program_to_json_empty_responsible)
 TEST(activity_to_json_fields)
 {
     Activity a = make_activity();
+    a.linked_departments = {"Wölfe"};
     auto j = to_json(a);
     ASSERT_STR_EQ(j["id"].get<std::string>(), "act-1");
     ASSERT_STR_EQ(j["title"].get<std::string>(), "Pfadilager");
     ASSERT_STR_EQ(j["date"].get<std::string>(), "2026-07-15");
     ASSERT_STR_EQ(j["guiding_thread"].get<std::string>(), "Eine gemeinsame Geschichte");
     ASSERT_STR_EQ(j["department"].get<std::string>(), "Pfadi");
+    ASSERT_EQ((int)j["linked_departments"].size(), 1);
+    ASSERT_STR_EQ(j["linked_departments"][0].get<std::string>(), "Wölfe");
     ASSERT_EQ((int)j["responsible"].size(), 2);
     ASSERT_EQ((int)j["programs"].size(), 1);
     ASSERT_EQ((int)j["material"].size(), 2);

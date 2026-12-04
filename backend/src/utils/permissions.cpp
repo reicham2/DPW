@@ -113,12 +113,23 @@ bool can_read_activity(const RolePermission &perm, const UserRecord &user,
         return true;
     if (perm.activity_read_scope == "all")
         return true;
-    if (!activity.department)
-        return perm.activity_read_scope != "none";
-    const std::string &dept = *activity.department;
-    if (perm.activity_read_scope == "same_dept" && user.department && *user.department == dept)
-        return true;
-    return has_dept_access(dept_access, dept, false);
+    if (activity.department)
+    {
+        const std::string &dept = *activity.department;
+        if (perm.activity_read_scope == "same_dept" && user.department && *user.department == dept)
+            return true;
+        if (has_dept_access(dept_access, dept, false))
+            return true;
+    }
+    for (const auto &dept : activity.linked_departments)
+    {
+        if (perm.activity_read_scope == "same_dept" && user.department && *user.department == dept)
+            return true;
+        if (has_dept_access(dept_access, dept, false))
+            return true;
+    }
+    return !activity.department && activity.linked_departments.empty() &&
+           perm.activity_read_scope != "none";
 }
 
 bool can_edit_activity(const RolePermission &perm, const UserRecord &user,
@@ -129,11 +140,26 @@ bool can_edit_activity(const RolePermission &perm, const UserRecord &user,
     if (perm.activity_edit_scope == "all")
         return true;
     if (perm.activity_edit_scope == "same_dept")
-        return (activity.department && user.department && *activity.department == *user.department) ||
-               is_activity_responsible(activity, user, email);
+    {
+        if (activity.department && user.department && *activity.department == *user.department)
+            return true;
+        for (const auto &dept : activity.linked_departments)
+            if (user.department && dept == *user.department)
+                return true;
+        return is_activity_responsible(activity, user, email);
+    }
     if (perm.activity_edit_scope == "own")
         return is_activity_responsible(activity, user, email);
     return false;
+}
+
+bool can_link_activity_department(const RolePermission &perm, const UserRecord &user,
+                                  const std::vector<RoleDeptAccess> &dept_access,
+                                  const Activity &activity, const std::string &email,
+                                  const std::string &department)
+{
+    return can_edit_activity(perm, user, activity, email) &&
+           can_create_activity(perm, user, dept_access, std::optional<std::string>(department));
 }
 
 bool can_publish_event(const RolePermission &perm, const UserRecord &user,

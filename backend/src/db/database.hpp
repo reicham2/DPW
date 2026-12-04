@@ -41,6 +41,8 @@ public:
         const std::string &id, const ActivityInput &input,
         const std::optional<std::string> &expected_updated_at = std::nullopt,
         bool preserve_non_guest_fields = false, bool *conflict = nullptr);
+    std::optional<std::pair<Activity, Activity>> set_activity_department_link(
+        const std::string &id, const std::string &department, bool linked);
     std::optional<ActivityEvaluation> get_activity_evaluation(const std::string &activity_id);
     bool save_activity_actuals(const std::string &activity_id, const std::optional<int> &actual_participants,
                                const std::optional<std::string> &actual_start_time,
@@ -461,6 +463,7 @@ private:
     LocationRecord row_to_location(PGresult *res, int row);
     MaterialNameRecord row_to_material_name(PGresult *res, int row);
     void attach_programs(std::vector<Activity> &activities);
+    void attach_linked_departments(std::vector<Activity> &activities);
     void attach_programs_single(Activity &a);
     std::string copy_program_image_references(const std::string &description,
                                               const std::optional<std::string> &activity_id,

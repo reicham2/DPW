@@ -62,6 +62,8 @@ const {
 	fetchLocations,
 	fetchMaterials,
 	updateActivity,
+	linkActivityDepartment,
+	unlinkActivityDepartment,
 	updateGuestActivity,
 	deleteActivity,
 	fetchAttachments,
@@ -89,6 +91,8 @@ const { exportToWord, error: exportError } = useActivityExport();
 const { resolveResponsibleName } = useUserResolver();
 
 const activity = ref<Activity | null>(null);
+const selectedLinkedDepartment = ref<Department | ''>('');
+const linkingDepartment = ref(false);
 const showEvaluation = ref(false);
 const todayLocalDate = ref(localCalendarDate());
 let todayLocalDateTimer: number | null = null;
@@ -755,7 +759,11 @@ function canEditByScope(scope: 'none' | 'own' | 'same_dept' | 'all') {
 	};
 	if (scope === 'all') return true;
 	if (scope === 'same_dept') {
-		return (!!activity.value.department && activity.value.department === user.value.department) || isOwnResponsible();
+		const activityDepartments = [
+			...(activity.value.department ? [activity.value.department] : []),
+			...(activity.value.linked_departments ?? []),
+		];
+		return activityDepartments.includes(user.value.department ?? '') || isOwnResponsible();
 	}
 	if (scope === 'own') {
 		return isOwnResponsible();
@@ -773,6 +781,46 @@ const canDelete = computed(() => {
 	const scope = myPermissions.value?.activity_edit_scope ?? 'none';
 	return canEditByScope(scope);
 });
+
+const writableDepartments = computed(() => writableDepts(user.value?.department));
+
+const linkableDepartments = computed(() => {
+	if (!activity.value) return [];
+	return writableDepartments.value
+		.filter((department) =>
+			department !== activity.value?.department &&
+			!(activity.value?.linked_departments ?? []).includes(department),
+		);
+});
+
+function canManageDepartmentLink(department: Department): boolean {
+	return writableDepartments.value.includes(department);
+}
+
+async function addLinkedDepartment(): Promise<void> {
+	if (!activity.value || !selectedLinkedDepartment.value || linkingDepartment.value) return;
+	linkingDepartment.value = true;
+	try {
+		const updated = await linkActivityDepartment(activity.value.id, selectedLinkedDepartment.value);
+		if (updated) {
+			activity.value = updated;
+			selectedLinkedDepartment.value = '';
+		}
+	} finally {
+		linkingDepartment.value = false;
+	}
+}
+
+async function removeLinkedDepartment(department: Department): Promise<void> {
+	if (!activity.value || linkingDepartment.value || !canManageDepartmentLink(department)) return;
+	linkingDepartment.value = true;
+	try {
+		const updated = await unlinkActivityDepartment(activity.value.id, department);
+		if (updated) activity.value = updated;
+	} finally {
+		linkingDepartment.value = false;
+	}
+}
 
 const canMail = computed(() => {
 	if (!user.value || !activity.value) return false;
@@ -4158,11 +4206,56 @@ function closeShareDialog() {
 								<span class="detail-value"><ResponsibleAvatars :names="activity.responsible" /></span>
 							</div>
 							<div class="detail-field">
-								<span class="detail-label">Stufe</span>
-								<span class="detail-value">
-									<DepartmentBadge v-if="activity.department" :department="activity.department" />
-									<template v-else>—</template>
-								</span>
+								<span class="detail-label">Stufen</span>
+								<div class="activity-department-list">
+									<span v-if="activity.department" class="activity-department-item">
+										<DepartmentBadge :department="activity.department" />
+									</span>
+									<span
+										v-for="department in activity.linked_departments ?? []"
+										:key="department"
+										class="activity-department-item"
+									>
+										<DepartmentBadge :department="department" />
+										<button
+											v-if="canEdit && !isGuestEdit && canManageDepartmentLink(department)"
+											type="button"
+											class="btn-remove-sm"
+											:aria-label="`Verknüpfung mit ${department} entfernen`"
+											:title="`Verknüpfung mit ${department} entfernen`"
+											:disabled="linkingDepartment"
+											@click="removeLinkedDepartment(department)"
+										>
+											<X :size="14" aria-hidden="true" />
+										</button>
+									</span>
+									<span
+										v-if="!activity.department && !(activity.linked_departments?.length)"
+										class="detail-value"
+									>—</span>
+								</div>
+								<div v-if="canEdit && !isGuestEdit && linkableDepartments.length" class="activity-department-controls">
+									<label class="sr-only" for="activity-department-link">Weitere Stufe verknüpfen</label>
+									<select
+										id="activity-department-link"
+										v-model="selectedLinkedDepartment"
+										class="form-input"
+										:disabled="linkingDepartment"
+									>
+										<option value="">Weitere Stufe verknüpfen…</option>
+										<option v-for="department in linkableDepartments" :key="department" :value="department">
+											{{ department }}
+										</option>
+									</select>
+									<button
+										type="button"
+										class="btn-add"
+										:disabled="linkingDepartment || !selectedLinkedDepartment"
+										@click="addLinkedDepartment"
+									>
+										{{ linkingDepartment ? 'Wird verknüpft…' : 'Verknüpfen' }}
+									</button>
+								</div>
 							</div>
 						</div>
 					</div>

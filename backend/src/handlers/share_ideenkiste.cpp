@@ -510,7 +510,9 @@ void handle_get_shared_activity(HttpRes *res, HttpReq *req, Database &db)
             p.responsible = resolve_ids_to_display_names(p.responsible, all_users);
         for (auto &m : activity->material)
             m.responsible = resolve_ids_to_display_names(m.responsible, all_users);
-        send_json(res, 200, to_json(*activity).dump());
+        auto shared_activity = to_json(*activity);
+        shared_activity.erase("linked_departments");
+        send_json(res, 200, shared_activity.dump());
     }
     catch (std::exception &e)
     {
@@ -663,8 +665,10 @@ void handle_get_guest_edit_activity(HttpRes *res, HttpReq *req, Database &db)
             send_guest_json(res, 404, R"({"error":"Gastlink ungültig oder abgelaufen"})");
             return;
         }
+        auto guest_activity = to_json(*activity);
+        guest_activity.erase("linked_departments");
         send_guest_json(res, 200, nlohmann::json{
-            {"activity", to_json(*activity)},
+            {"activity", std::move(guest_activity)},
             {"expires_at", link->expires_at}}.dump());
     }
     catch (const std::exception &error)

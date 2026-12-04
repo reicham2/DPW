@@ -315,6 +315,16 @@ TEST(can_read_activity_via_dept_access)
     ASSERT_TRUE(can_read_activity(p, u, access, a));
 }
 
+TEST(can_read_activity_via_linked_department)
+{
+    auto u = make_user("Mitglied", "Wölfe");
+    auto p = make_perm("same_dept");
+    Activity a = make_activity();
+    a.department = "Pfadi";
+    a.linked_departments = {"Wölfe"};
+    ASSERT_TRUE(can_read_activity(p, u, {}, a));
+}
+
 TEST(can_edit_activity_own_responsible)
 {
     auto u = make_user();
@@ -632,6 +642,35 @@ TEST(can_edit_activity_same_dept_scope_by_department_match)
     a.department = "Pfadi";
     a.responsible = {"Jemand Anders"};
     ASSERT_TRUE(can_edit_activity(p, u, a, "user@example.com"));
+}
+
+TEST(can_edit_activity_same_dept_scope_via_linked_department)
+{
+    auto u = make_user("Mitglied", "Wölfe");
+    u.display_name = "Nicht Verantwortlich";
+    auto p = make_perm("none", "none", "same_dept");
+    Activity a = make_activity();
+    a.department = "Pfadi";
+    a.linked_departments = {"Wölfe"};
+    a.responsible = {"Jemand Anders"};
+    ASSERT_TRUE(can_edit_activity(p, u, a, "user@example.com"));
+}
+
+TEST(can_link_activity_department_requires_edit_and_target_write_access)
+{
+    auto u = make_user("Mitglied", "Pfadi");
+    auto p = make_perm("none", "none", "own");
+    Activity a = make_activity();
+    a.department = "Pfadi";
+    a.responsible = {u.id};
+    std::vector<RoleDeptAccess> access = {{"Mitglied", "Wölfe", true, true}};
+
+    ASSERT_TRUE(can_link_activity_department(p, u, access, a, u.email, "Wölfe"));
+    access[0].can_write = false;
+    ASSERT_FALSE(can_link_activity_department(p, u, access, a, u.email, "Wölfe"));
+    access[0].can_write = true;
+    a.responsible.clear();
+    ASSERT_FALSE(can_link_activity_department(p, u, access, a, u.email, "Wölfe"));
 }
 
 TEST(can_edit_activity_own_scope_false_when_not_responsible)

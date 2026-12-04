@@ -33,6 +33,7 @@ export interface Activity {
 	location: string;
 	responsible: string[];
 	department: Department | null;
+	linked_departments?: Department[];
 	material: MaterialItem[];
 	tn_material: string[];
 	siko_text: string | null;

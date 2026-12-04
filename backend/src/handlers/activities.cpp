@@ -13,7 +13,7 @@ static std::string activity_read_cache_scope(const TokenClaims &claims, const Ac
 {
     std::string scope = cache_user_scope(claims, access.user) + ":read:" + access.permission.activity_read_scope;
     // Older cache entries do not contain all fields in the current activity JSON.
-    scope += ":activity-json-v2";
+    scope += ":activity-json-v3";
     std::vector<std::string> readable_departments;
     for (const auto &entry : access.dept_access)
     {
@@ -1754,6 +1754,120 @@ void handle_patch_activity(HttpRes *res, HttpReq *req, Database &db, WebSocketMa
         } catch (std::exception& e) {
             send_internal_error(res, "handler", e);
         } });
+}
+
+static void set_activity_department_link(HttpRes *res, Database &db, WebSocketManager &wm,
+                                         const TokenClaims &claims, const std::string &id,
+                                         const std::string &department, bool linked)
+{
+    if (department.empty())
+    {
+        send_json(res, 400, R"({"error":"Stufe ist erforderlich"})");
+        return;
+    }
+
+    try
+    {
+        auto current_user = resolve_user(db, claims);
+        if (!current_user)
+        {
+            send_json(res, 403, R"({"error":"Keine Berechtigung"})");
+            return;
+        }
+
+        auto activity = db.get_activity_by_id(id);
+        if (!activity)
+        {
+            send_json(res, 404, R"({"error":"Aktivität nicht gefunden"})");
+            return;
+        }
+
+        auto permission = db.get_role_permission(current_user->role);
+        const auto dept_access = db.list_role_dept_access(current_user->role);
+        if (!permission)
+        {
+            send_json(res, 403, R"({"error":"Keine Berechtigung zum Bearbeiten der Aktivität"})");
+            return;
+        }
+        if (activity->department && *activity->department == department)
+        {
+            send_json(res, 409, R"({"error":"Die Hauptstufe kann nicht separat verknüpft oder getrennt werden"})");
+            return;
+        }
+
+        auto departments = db.list_departments();
+        if (std::none_of(departments.begin(), departments.end(),
+                         [&](const DepartmentRecord &entry) { return entry.name == department; }))
+        {
+            send_json(res, 404, R"({"error":"Stufe nicht gefunden"})");
+            return;
+        }
+
+        if (!can_link_activity_department(*permission, *current_user, dept_access,
+                                          *activity, claims.email, department))
+        {
+            send_json(res, 403, R"({"error":"Aktivität oder Stufe darf nicht bearbeitet werden"})");
+            return;
+        }
+
+        auto updated = db.set_activity_department_link(id, department, linked);
+        if (!updated)
+        {
+            send_json(res, 404, R"({"error":"Aktivität nicht gefunden"})");
+            return;
+        }
+
+        Activity &previous = updated->first;
+        Activity &current = updated->second;
+        if (previous.linked_departments != current.linked_departments)
+        {
+            audit_record_change(res, to_json(previous), to_json(current));
+            wm.broadcast_activity_updated(previous, current);
+            cache_bump_version(db, "activities");
+            cache_bump_version(db, "activity");
+        }
+        send_json(res, 200, to_json(current).dump());
+    }
+    catch (std::exception &e)
+    {
+        send_internal_error(res, "activity department link", e);
+    }
+}
+
+void handle_post_activity_department_link(HttpRes *res, HttpReq *req, Database &db,
+                                          WebSocketManager &wm)
+{
+    TokenClaims claims;
+    if (!require_auth(res, req, claims))
+        return;
+    const std::string id{req->getParameter(0)};
+    auto body = std::make_shared<std::string>();
+    res->onAborted([] {});
+    res->onData([res, body, id, &db, &wm, claims](std::string_view chunk, bool last)
+                {
+        body->append(chunk.data(), chunk.size());
+        if (!last)
+            return;
+        auto json = nlohmann::json::parse(*body, nullptr, false);
+        if (!json.is_object() || !json.contains("department") || !json["department"].is_string())
+        {
+            send_json(res, 400, R"({"error":"Stufe muss als Text angegeben werden"})");
+            return;
+        }
+        set_activity_department_link(res, db, wm, claims, id,
+                                     json["department"].get<std::string>(), true);
+    });
+}
+
+void handle_delete_activity_department_link(HttpRes *res, HttpReq *req, Database &db,
+                                            WebSocketManager &wm)
+{
+    TokenClaims claims;
+    if (!require_auth(res, req, claims))
+        return;
+    set_activity_department_link(res, db, wm, claims,
+                                 std::string{req->getParameter(0)},
+                                 std::string{req->getParameter(1)}, false);
 }
 
 // ---- DELETE /activities/:id -------------------------------------------------
