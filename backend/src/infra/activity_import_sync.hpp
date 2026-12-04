@@ -12,7 +12,8 @@ class ActivityImportSync
 public:
     explicit ActivityImportSync(std::string job_conn_str);
 
-    // Starts a run for the batch unless one is already running; returns whether it started.
+    // Starts a run for the batch. If one is already running, the batch runs once more
+    // after it (so new work such as an undo is not missed) and this returns false.
     bool start(const std::string &batch_id);
 
 private:
@@ -20,6 +21,7 @@ private:
     {
         std::mutex mutex;
         std::set<std::string> running;
+        std::set<std::string> rerun;
     };
     std::string job_conn_str_;
     std::shared_ptr<State> state_;

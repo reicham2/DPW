@@ -418,10 +418,13 @@ Bei einem Neustart unterbrochene Läufe werden nicht automatisch fortgesetzt.
 
 **Verlauf & Rückgängig** listet die letzten 20 Importe. Innerhalb von 14 Tagen
 löscht **Rückgängig** alle noch vorhandenen Aktivitäten des Imports endgültig
-(ohne Papierkorb), auch inzwischen bearbeitete oder in den Papierkorb verschobene;
-die Bestätigung nennt deren Anzahl. Veröffentlichte Website-Events dieser
-Aktivitäten werden im Hintergrund von WordPress gelöscht; nicht löschbare Events
-bleiben vermerkt und können mit **Erneut versuchen** nochmals entfernt werden.
+(ohne Papierkorb), auch inzwischen bearbeitete oder in den Papierkorb verschobene,
+mit allem, was an ihnen hängt (u. a. Anmeldeformulare mit Antworten, Programm,
+Anhänge, Event-Veröffentlichungen, Mailverlauf und Entwürfe); die Bestätigung nennt
+deren Anzahl. Veröffentlichte Website-Events dieser Aktivitäten werden im
+Hintergrund von WordPress gelöscht, auch solche, die ein noch laufender
+Veröffentlichungs-Abgleich erst nach dem Rückgängigmachen erstellt; nicht löschbare
+Events bleiben vermerkt und können mit **Erneut versuchen** nochmals entfernt werden.
 Importe ohne neue Aktivität werden nicht im Verlauf gespeichert.
 
 Endpunkte: `GET`/`PUT /admin/activity-import/config`,

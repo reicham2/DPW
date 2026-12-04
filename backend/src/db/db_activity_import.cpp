@@ -407,7 +407,13 @@ Database::ActivityImportUndoResult Database::undo_activity_import(const std::str
         }
 
         // Remember the website events of these activities; they are removed in the background.
+        // Lock the publications first so a running website sync cannot store a new event ID
+        // after it was collected here; it then finds the publication gone and removes the event.
         const char *wp_params[1] = {batch_id.c_str()};
+        PQclear(query_or_throw(conn_,
+                               "SELECT 1 FROM event_publications p JOIN activities a ON a.id = p.activity_id "
+                               "WHERE a.import_batch_id = $1::uuid FOR UPDATE OF p",
+                               1, wp_params, "undo_activity_import lock publications"));
         PQclear(query_or_throw(conn_,
                                "UPDATE activity_import_batches b SET wp_pending_deletions = "
                                "  b.wp_pending_deletions || ARRAY(SELECT p.wp_event_id FROM event_publications p "
@@ -493,6 +499,16 @@ void Database::remove_activity_import_pending_deletion(const std::string &batch_
                            "UPDATE activity_import_batches SET wp_pending_deletions = array_remove(wp_pending_deletions, $2) "
                            "WHERE id::text = $1",
                            2, params, "remove_activity_import_pending_deletion"));
+}
+
+void Database::add_activity_import_pending_deletion(const std::string &batch_id, const std::string &wp_event_id)
+{
+    ensure_connected();
+    const char *params[2] = {batch_id.c_str(), wp_event_id.c_str()};
+    PQclear(query_or_throw(conn_,
+                           "UPDATE activity_import_batches SET wp_pending_deletions = "
+                           "  array_append(array_remove(wp_pending_deletions, $2), $2) WHERE id::text = $1",
+                           2, params, "add_activity_import_pending_deletion"));
 }
 
 void Database::mark_activity_import_website_sync(const std::string &batch_id, bool finished)

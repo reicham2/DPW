@@ -190,6 +190,7 @@ public:
                                                              const std::string &published_by,
                                                              const std::string &title,
                                                              const std::string &body_html);
+    // Returns false when no publication of the activity exists (anymore).
     bool update_event_publication_wp_id(const std::string &activity_id, const std::string &wp_event_id);
     bool delete_event_publication(const std::string &activity_id);
 
@@ -401,6 +402,7 @@ public:
     std::vector<ActivityImportPendingEvent> list_activity_import_pending_events(const std::string &batch_id);
     std::vector<std::string> list_activity_import_pending_deletions(const std::string &batch_id);
     void remove_activity_import_pending_deletion(const std::string &batch_id, const std::string &wp_event_id);
+    void add_activity_import_pending_deletion(const std::string &batch_id, const std::string &wp_event_id);
     void mark_activity_import_website_sync(const std::string &batch_id, bool finished);
     bool activity_import_batch_exists(const std::string &batch_id);
     std::vector<ActivityImportBatch> list_activity_import_batches(int limit, int undo_days);

@@ -35,16 +35,26 @@ namespace
                 continue;
             }
             auto wp = wp_create_event(event.title, event.body_html, *time, event.location, event.department, db);
+            if (!wp)
+            {
+                ++create_failed;
+                continue;
+            }
             // The post exists even when WordPress dropped the time fields: keep its ID so a
             // retry does not create a duplicate, and report the missing time separately.
-            if (wp && db.update_event_publication_wp_id(event.activity_id, wp->wp_event_id))
+            if (db.update_event_publication_wp_id(event.activity_id, wp->wp_event_id))
             {
                 ++created;
                 if (!wp->time_saved)
                     ++time_missing;
             }
+            else if (wp_delete_event(wp->wp_event_id, db))
+                ++deleted; // the import was undone while this event was being created
             else
-                ++create_failed;
+            {
+                db.add_activity_import_pending_deletion(batch_id, wp->wp_event_id);
+                ++delete_failed;
+            }
         }
         db.mark_activity_import_website_sync(batch_id, true);
         std::printf("[activity-import] website sync %s: %d created (%d failed, %d without EventON time), "
@@ -63,29 +73,40 @@ bool ActivityImportSync::start(const std::string &batch_id)
     {
         std::lock_guard<std::mutex> lock(state_->mutex);
         if (!state_->running.insert(batch_id).second)
+        {
+            state_->rerun.insert(batch_id);
             return false;
+        }
     }
     std::thread([conn_str = job_conn_str_, batch_id, state = state_]
                 {
-        try
+        for (;;)
         {
-            run_batch(conn_str, batch_id);
-        }
-        catch (const std::exception &e)
-        {
-            std::fprintf(stderr, "[activity-import] website sync %s failed: %s\n", batch_id.c_str(), e.what());
             try
             {
-                Database db(conn_str, false);
-                db.mark_activity_import_website_sync(batch_id, true);
+                run_batch(conn_str, batch_id);
             }
-            catch (const std::exception &)
+            catch (const std::exception &e)
             {
-                // The status times out after an hour; a retry starts a new run.
+                std::fprintf(stderr, "[activity-import] website sync %s failed: %s\n", batch_id.c_str(), e.what());
+                try
+                {
+                    Database db(conn_str, false);
+                    db.mark_activity_import_website_sync(batch_id, true);
+                }
+                catch (const std::exception &)
+                {
+                    // The status times out after an hour; a retry starts a new run.
+                }
             }
-        }
-        std::lock_guard<std::mutex> lock(state->mutex);
-        state->running.erase(batch_id); })
+            // A start() during this run (e.g. an undo right after the import) runs the batch again.
+            std::lock_guard<std::mutex> lock(state->mutex);
+            if (state->rerun.erase(batch_id) == 0)
+            {
+                state->running.erase(batch_id);
+                return;
+            }
+        } })
         .detach();
     return true;
 }
