@@ -28,6 +28,8 @@
         <div class="onboarding-shade" :style="{ top: rect.top + 'px', left: '0px', width: rect.left + 'px', height: rect.height + 'px' }" />
         <div class="onboarding-shade" :style="{ top: rect.top + 'px', left: rect.left + rect.width + 'px', right: '0px', height: rect.height + 'px' }" />
         <div class="onboarding-ring" :style="{ top: rect.top + 'px', left: rect.left + 'px', width: rect.width + 'px', height: rect.height + 'px' }" />
+        <!-- Only click steps let the user interact with the highlighted element. -->
+        <div v-if="!waitingForClick" class="onboarding-blocker" :style="{ top: rect.top + 'px', left: rect.left + 'px', width: rect.width + 'px', height: rect.height + 'px' }" />
       </template>
       <div v-else class="onboarding-shade" :style="{ inset: '0px' }" />
 
@@ -333,6 +335,11 @@ onUnmounted(() => {
   position: fixed;
   background: var(--modal-backdrop);
   pointer-events: auto;
+}
+.onboarding-blocker {
+  position: fixed;
+  pointer-events: auto;
+  cursor: default;
 }
 .onboarding-ring {
   position: fixed;
