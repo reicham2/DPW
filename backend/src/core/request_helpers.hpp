@@ -15,7 +15,10 @@ std::string auth_token_from_header(HttpRes *res, const std::string &auth_header)
 
 TokenClaims validate_token(const std::string &token);
 std::optional<UserRecord> resolve_user(Database &db, const TokenClaims &claims);
+// Logs the exception and answers 500 with a generic message; never send e.what() to clients.
 void send_internal_error(HttpRes *res, const char *context, const std::exception &e);
+// Logs why a token was rejected and answers 401 "Nicht autorisiert" without the detail.
+void send_unauthorized(HttpRes *res, const std::exception &e);
 
 struct ActivityAccess
 {

@@ -1121,7 +1121,7 @@ void handle_put_role_permission(HttpRes *res, HttpReq *req, Database &db)
     }
     catch (std::exception &e)
     {
-        send_json(res, 401, nlohmann::json{{"error", e.what()}}.dump());
+        send_unauthorized(res, e);
         return;
     }
     auto current_user = resolve_user(db, claims);

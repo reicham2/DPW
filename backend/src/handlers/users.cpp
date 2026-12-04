@@ -262,7 +262,7 @@ void handle_patch_admin_user(HttpRes *res, HttpReq *req, Database &db)
     }
     catch (std::exception &e)
     {
-        send_json(res, 401, nlohmann::json{{"error", e.what()}}.dump());
+        send_unauthorized(res, e);
         return;
     }
 
@@ -398,7 +398,7 @@ void handle_delete_admin_user(HttpRes *res, HttpReq *req, Database &db)
     }
     catch (std::exception &e)
     {
-        send_json(res, 401, nlohmann::json{{"error", e.what()}}.dump());
+        send_unauthorized(res, e);
         return;
     }
 
@@ -483,7 +483,7 @@ void handle_patch_me(HttpRes *res, HttpReq *req, Database &db)
     }
     catch (std::exception &e)
     {
-        send_json(res, 401, nlohmann::json{{"error", e.what()}}.dump());
+        send_unauthorized(res, e);
         return;
     }
 

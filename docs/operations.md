@@ -769,6 +769,9 @@ steht in [.env.example](../.env.example), die Aufloesung in
 - Das Backend prüft unter anderem die Gültigkeitsdauer und die Signatur der
   Microsoft-ID-Tokens. Signaturschlüssel werden pro Tenant zwischengespeichert;
   fehlgeschlagene oder ungültige Antworten werden nicht übernommen.
+- Abgelehnte Tokens beantwortet das Backend nur mit **Nicht autorisiert**; der
+  Grund (z. B. abgelaufen, falscher Tenant oder Client) steht im Backend-Log als
+  `[auth] token rejected: …` (`make logs-backend` bzw. `docker compose logs backend`).
 - Interne Aktivitätszugriffe und Echtzeitmeldungen berücksichtigen den lokalen
   Benutzer und seine Rollen- und Stufenberechtigungen.
 

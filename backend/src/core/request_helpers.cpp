@@ -48,7 +48,7 @@ bool require_auth(HttpRes *res, HttpReq *req, TokenClaims &out_claims)
     }
     catch (std::exception &e)
     {
-        send_json(res, 401, nlohmann::json{{"error", e.what()}}.dump());
+        send_unauthorized(res, e);
         return false;
     }
     try
@@ -106,6 +106,12 @@ std::optional<ActivityAccess> require_activity_access(HttpRes *res, Database &db
         send_internal_error(res, "activity access", e);
         return std::nullopt;
     }
+}
+
+void send_unauthorized(HttpRes *res, const std::exception &e)
+{
+    fprintf(stderr, "[auth] token rejected: %s\n", e.what());
+    send_json(res, 401, R"({"error":"Nicht autorisiert"})");
 }
 
 void send_internal_error(HttpRes *res, const char *context, const std::exception &e)

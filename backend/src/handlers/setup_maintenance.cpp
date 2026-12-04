@@ -748,7 +748,7 @@ void handle_put_admin_maintenance(HttpRes *res, HttpReq *req, Database &db, WebS
         }
         catch (std::exception &e)
         {
-            send_json(res, 401, nlohmann::json{{"error", e.what()}}.dump());
+            send_unauthorized(res, e);
             return;
         }
         auto user = resolve_user(db, claims);
