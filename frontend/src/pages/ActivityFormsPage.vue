@@ -166,7 +166,7 @@
 			</template>
 
 			<!-- Delete confirmation modal -->
-			<div v-if="showDeleteModal" class="modal-overlay" @click.self="showDeleteModal = false">
+			<div v-if="showDeleteModal" class="modal-backdrop" @click.self="showDeleteModal = false">
 				<div class="modal">
 					<h3 class="modal-title">Formular löschen?</h3>
 					<p class="modal-desc">
@@ -746,27 +746,7 @@ function formatDate(iso: string): string {
 .icon-btn:hover { background: var(--bg-hover); }
 
 /* Modal */
-.modal-overlay {
-	position: fixed;
-	inset: 0;
-	background: rgba(0,0,0,0.4);
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	z-index: 100;
-}
 
-.modal {
-	background: var(--modal-bg);
-	border-radius: 0.5rem;
-	padding: 1.5rem;
-	min-width: 300px;
-	max-width: 420px;
-	box-shadow: 0 4px 24px rgba(0,0,0,0.15);
-}
 
-.modal-title { font-size: 1rem; font-weight: 700; color: var(--text-primary); margin: 0 0 0.5rem; }
-.modal-desc { font-size: 0.875rem; color: var(--text-muted); margin: 0 0 1.25rem; }
-.modal-actions { display: flex; justify-content: flex-end; gap: 0.75rem; }
 
 </style>

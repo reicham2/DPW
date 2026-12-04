@@ -871,7 +871,7 @@ onMounted(() => {
 
         <ErrorAlert :error="saveError" />
 
-        <div class="modal-actions">
+        <div class="modal-actions modal-actions--split">
           <button type="button" class="btn-cancel" @click="closeEdit">Abbrechen</button>
           <button type="submit" class="btn-primary" :disabled="saving">
             {{ saving ? 'Speichern...' : 'Speichern' }}
@@ -890,7 +890,7 @@ onMounted(() => {
 
       <ErrorAlert :error="saveError" />
 
-      <div class="modal-actions">
+      <div class="modal-actions modal-actions--split">
         <button type="button" class="btn-cancel" @click="closeDeleteConfirm">Abbrechen</button>
         <button type="button" class="btn-danger" :disabled="saving || deleteTarget.id === currentUser?.id" @click="deleteUser">
           {{ saving ? 'Löschen...' : 'Löschen' }}
@@ -1140,41 +1140,6 @@ onMounted(() => {
 .btn-delete:disabled { opacity: 0.45; cursor: default; }
 
 /* Modal */
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(0,0,0,0.35);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 100;
-}
-.modal {
-  background: var(--modal-bg);
-  border-radius: 16px;
-  padding: 32px;
-  width: 100%;
-  max-width: 420px;
-  box-shadow: 0 8px 40px rgba(0,0,0,0.18);
-}
-.modal--danger { border: 2px solid var(--error-border); }
-.modal-title {
-  font-size: 1.15rem;
-  font-weight: 700;
-  margin: 0 0 4px;
-  color: var(--text-primary);
-}
-.modal-title--danger { color: var(--error-color); }
-.modal-email {
-  font-size: 0.85rem;
-  color: var(--text-muted);
-  margin: 0 0 20px;
-}
-.modal-warning {
-  font-size: 0.88rem;
-  color: var(--text-muted);
-  margin: 0 0 16px;
-}
 .modal-form {
   display: flex;
   flex-direction: column;
@@ -1208,13 +1173,6 @@ onMounted(() => {
   padding: 8px 12px;
   border-radius: 6px;
 }
-.modal-actions {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-  margin-top: 4px;
-}
 .modal-actions-right {
   display: flex;
   gap: 10px;
@@ -1231,17 +1189,6 @@ onMounted(() => {
 }
 .btn-danger:hover:not(:disabled) { background: var(--btn-danger-bg-hover); }
 .btn-danger:disabled { opacity: 0.4; cursor: default; }
-.btn-cancel {
-  padding: 9px 20px;
-  border-radius: 8px;
-  border: 1.5px solid var(--border-strong);
-  background: var(--btn-secondary-bg);
-  font-size: 0.9rem;
-  cursor: pointer;
-  color: var(--text-secondary);
-  transition: background 0.12s;
-}
-.btn-cancel:hover { background: var(--bg-hover); }
 .btn-primary {
   padding: 9px 20px;
   background: var(--btn-primary-bg);

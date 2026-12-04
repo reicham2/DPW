@@ -3885,6 +3885,9 @@ img[data-program-image-error] {
 	max-width: 420px;
 	box-shadow: 0 8px 40px rgba(0, 0, 0, 0.18);
 }
+.modal--wide {
+	max-width: 500px;
+}
 .modal--danger {
 	border: 2px solid var(--error-border);
 }
@@ -3902,6 +3905,12 @@ img[data-program-image-error] {
 }
 .modal-title--info {
 	color: var(--accent);
+}
+.modal-desc {
+	font-size: 0.88rem;
+	line-height: 1.5;
+	color: var(--text-muted);
+	margin: 0 0 18px;
 }
 .modal-email {
 	font-size: 0.85rem;
@@ -3939,6 +3948,15 @@ img[data-program-image-error] {
 	outline: none;
 	border-color: var(--focus-border);
 	box-shadow: var(--focus-ring);
+}
+
+.modal-actions--split {
+	justify-content: space-between;
+}
+@media (max-width: 599px) {
+	.modal {
+		padding: 22px 18px;
+	}
 }
 
 .modal-actions--equal > button {

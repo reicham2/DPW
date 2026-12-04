@@ -156,7 +156,7 @@ async function confirmDelete() {
 
     <!-- Delete confirmation modal -->
     <div v-if="deleteTarget" class="modal-backdrop" @click.self="deleteTarget = null">
-      <div class="modal">
+      <div class="modal modal--wide">
         <h2 class="modal-title">Ort löschen</h2>
         <p class="modal-desc">
           «<strong>{{ deleteTarget.name }}</strong>» wirklich löschen?
@@ -336,44 +336,10 @@ async function confirmDelete() {
   padding: 12px 0;
 }
 
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.4);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 100;
-}
 
-.modal {
-  background: var(--modal-bg);
-  border-radius: 16px;
-  padding: 28px 32px;
-  width: 100%;
-  max-width: 500px;
-  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.2);
-}
 
-.modal-title {
-  font-size: 1.1rem;
-  font-weight: 700;
-  color: var(--text-primary);
-  margin: 0 0 6px;
-}
 
-.modal-desc {
-  font-size: 0.9rem;
-  color: var(--text-muted);
-  margin: 0 0 18px;
-  line-height: 1.5;
-}
 
-.modal-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-}
 
 .btn-danger {
   padding: 8px 18px;
@@ -408,9 +374,6 @@ async function confirmDelete() {
   .item-actions button {
     flex: 1;
     min-height: 38px;
-  }
-  .modal {
-    padding: 22px 18px;
   }
 }
 </style>
