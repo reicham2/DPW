@@ -133,7 +133,6 @@ inline nlohmann::json to_json(const Activity &a)
     j["planned_participants_estimate"] = a.planned_participants_estimate
                                              ? nlohmann::json(*a.planned_participants_estimate)
                                              : nlohmann::json(nullptr);
-
     nlohmann::json progs = nlohmann::json::array();
     for (const auto &p : a.programs)
         progs.push_back(program_to_json(p));

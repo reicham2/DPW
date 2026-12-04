@@ -1,4 +1,5 @@
 #include "handlers/handler_deps.hpp"
+#include "infra/notification_delivery.hpp"
 #include "infra/audit.hpp"
 
 #include <algorithm>
@@ -411,31 +412,13 @@ static nlohmann::json event_template_to_json(const EventTemplate &t)
 {
     return {
         {"id", t.id},
+        {"name", t.name},
         {"department", t.department},
         {"title", t.title},
         {"body", t.body},
+        {"is_default", t.is_default},
         {"created_at", t.created_at},
         {"updated_at", t.updated_at}};
-}
-
-// Parse "YYYY-MM-DD" date + "HH:MM" time into a Unix timestamp (Europe/Zurich assumed UTC+1/+2).
-// Falls back to UTC if parsing fails.
-static long parse_datetime_unix(const std::string &date_str, const std::string &time_str)
-{
-    struct tm t{};
-    // Parse date
-    if (sscanf(date_str.c_str(), "%d-%d-%d", &t.tm_year, &t.tm_mon, &t.tm_mday) == 3)
-    {
-        t.tm_year -= 1900;
-        t.tm_mon -= 1;
-    }
-    // Parse time
-    if (time_str.size() >= 5)
-        sscanf(time_str.c_str(), "%d:%d", &t.tm_hour, &t.tm_min);
-    t.tm_isdst = -1;
-    // Use mktime (local time) — container should have TZ=Europe/Zurich
-    time_t result = mktime(&t);
-    return static_cast<long>(result);
 }
 
 static nlohmann::json event_publication_to_json(const EventPublication &p)
@@ -458,38 +441,71 @@ void handle_get_event_templates(HttpRes *res, HttpReq *req, Database &db)
     if (!require_auth(res, req, claims))
         return;
 
-    auto current_user = resolve_user(db, claims);
-    if (!current_user)
+    try
     {
-        send_json(res, 401, R"({"error":"Benutzer nicht gefunden"})");
-        return;
-    }
-
-    auto perm = db.get_role_permission(current_user->role);
-    if (!is_admin(*current_user) && (!perm || perm->event_templates_scope == "none"))
-    {
-        send_json(res, 403, R"({"error":"Keine Berechtigung"})");
-        return;
-    }
-
-    auto templates = db.list_event_templates();
-
-    // Filter by own department if scope is own_dept
-    if (!is_admin(*current_user) && perm && perm->event_templates_scope == "own_dept")
-    {
-        std::vector<EventTemplate> filtered;
-        for (auto &t : templates)
+        auto current_user = resolve_user(db, claims);
+        if (!current_user)
         {
-            if (current_user->department && t.department == *current_user->department)
-                filtered.push_back(std::move(t));
+            send_json(res, 401, R"({"error":"Benutzer nicht gefunden"})");
+            return;
         }
-        templates = std::move(filtered);
-    }
 
-    nlohmann::json arr = nlohmann::json::array();
-    for (const auto &t : templates)
-        arr.push_back(event_template_to_json(t));
-    send_json(res, 200, arr.dump());
+        auto perm = db.get_role_permission(current_user->role);
+        if (!is_admin(*current_user) && (!perm || perm->event_templates_scope == "none"))
+        {
+            send_json(res, 403, R"({"error":"Keine Berechtigung"})");
+            return;
+        }
+
+        nlohmann::json arr = nlohmann::json::array();
+        for (const auto &tpl : db.list_event_templates())
+        {
+            if (can_manage_department_scope(*current_user, perm ? perm->event_templates_scope : "none", tpl.department))
+                arr.push_back(event_template_to_json(tpl));
+        }
+        send_json(res, 200, arr.dump());
+    }
+    catch (const std::exception &e)
+    {
+        send_internal_error(res, "event templates", e);
+    }
+}
+
+void handle_get_event_template_context(HttpRes *res, HttpReq *req, Database &db)
+{
+    TokenClaims claims;
+    if (!require_auth(res, req, claims)) return;
+    try
+    {
+        const auto current_user = resolve_user(db, claims);
+        if (!current_user)
+        {
+            send_json(res, 403, R"({"error":"Keine Berechtigung"})");
+            return;
+        }
+        const auto activity = db.get_activity_by_id(std::string{req->getParameter(0)});
+        if (!activity)
+        {
+            send_json(res, 404, R"({"error":"Aktivität nicht gefunden"})");
+            return;
+        }
+        const auto permission = db.get_role_permission(current_user->role);
+        if (!is_admin(*current_user) &&
+            (!permission || !can_publish_event(*permission, *current_user, *activity, claims.email)))
+        {
+            send_json(res, 403, R"({"error":"Keine Berechtigung für diese Aktivität"})");
+            return;
+        }
+        nlohmann::json templates = nlohmann::json::array();
+        if (activity->department)
+            for (const auto &tpl : db.list_event_templates(*activity->department))
+                templates.push_back(event_template_to_json(tpl));
+        send_json(res, 200, nlohmann::json{{"templates", templates}}.dump());
+    }
+    catch (const std::exception &e)
+    {
+        send_internal_error(res, "event template context", e);
+    }
 }
 
 // ---- GET /event-templates/:department ---------------------------------------
@@ -500,42 +516,110 @@ void handle_get_event_template(HttpRes *res, HttpReq *req, Database &db)
     if (!require_auth(res, req, claims))
         return;
 
-    auto current_user = resolve_user(db, claims);
-    if (!current_user)
+    try
     {
-        send_json(res, 401, R"({"error":"Benutzer nicht gefunden"})");
-        return;
-    }
+        auto current_user = resolve_user(db, claims);
+        if (!current_user)
+        {
+            send_json(res, 401, R"({"error":"Benutzer nicht gefunden"})");
+            return;
+        }
 
-    std::string department = url_decode(std::string{req->getParameter(0)});
+        std::string department = url_decode(std::string{req->getParameter(0)});
 
-    auto perm = db.get_role_permission(current_user->role);
-    bool can_templates = perm && perm->event_templates_scope != "none";
-    bool can_publish = perm && perm->event_publish_scope != "none";
-    if (!is_admin(*current_user) && !can_templates && !can_publish)
-    {
-        send_json(res, 403, R"({"error":"Keine Berechtigung"})");
-        return;
-    }
-    if (!is_admin(*current_user) && !can_publish && perm->event_templates_scope == "own_dept")
-    {
-        if (!current_user->department || *current_user->department != department)
+        auto perm = db.get_role_permission(current_user->role);
+        bool can_templates = perm && perm->event_templates_scope != "none";
+        bool can_publish = perm && perm->event_publish_scope != "none";
+        if (!is_admin(*current_user) && !can_templates && !can_publish)
         {
             send_json(res, 403, R"({"error":"Keine Berechtigung"})");
             return;
         }
-    }
+        if (!is_admin(*current_user) && !can_publish &&
+            !can_manage_department_scope(*current_user, perm->event_templates_scope, department))
+        {
+            send_json(res, 403, R"({"error":"Keine Berechtigung"})");
+            return;
+        }
 
-    auto tpl = db.get_event_template_by_department(department);
-    if (!tpl)
-    {
-        send_json(res, 404, R"({"error":"Vorlage nicht gefunden"})");
-        return;
+        auto tpl = db.get_event_template_by_department(department);
+        if (!tpl)
+        {
+            send_json(res, 404, R"({"error":"Vorlage nicht gefunden"})");
+            return;
+        }
+        send_json(res, 200, event_template_to_json(*tpl).dump());
     }
-    send_json(res, 200, event_template_to_json(*tpl).dump());
+    catch (const std::exception &e)
+    {
+        send_internal_error(res, "event template", e);
+    }
 }
 
-// ---- PUT /event-templates/:department ---------------------------------------
+static bool valid_event_template_input(const nlohmann::json &j, bool creating = false)
+{
+    if (!j.is_object()) return false;
+    for (const auto *key : {"name", "department", "title", "body"})
+        if (j.contains(key) && !j[key].is_string()) return false;
+    if (j.contains("is_default") && !j["is_default"].is_boolean()) return false;
+    if (j.contains("name") && trim_ascii(j["name"].get<std::string>()).empty()) return false;
+    return !creating || (j.contains("name") && j.contains("department") &&
+                         !trim_ascii(j["department"].get<std::string>()).empty());
+}
+
+void handle_post_event_template(HttpRes *res, HttpReq *req, Database &db, WebSocketManager &wm)
+{
+    TokenClaims claims;
+    if (!require_auth(res, req, claims)) return;
+    auto buf = std::make_shared<std::string>();
+    res->onAborted([] {});
+    res->onData([res, buf, claims, &db, &wm](std::string_view chunk, bool last)
+    {
+        buf->append(chunk.data(), chunk.size());
+        if (!last) return;
+        const auto j = nlohmann::json::parse(*buf, nullptr, false);
+        if (!valid_event_template_input(j, true))
+        {
+            send_json(res, 400, R"({"error":"Name, Stufe oder Vorlagenfelder ungültig"})");
+            return;
+        }
+        try
+        {
+            const auto current_user = resolve_user(db, claims);
+            const auto permission = current_user ? db.get_role_permission(current_user->role) : std::nullopt;
+            const std::string department = j["department"].get<std::string>();
+            if (!current_user || !can_manage_department_scope(*current_user,
+                    permission ? permission->event_templates_scope : "none", department))
+            {
+                send_json(res, 403, R"({"error":"Keine Berechtigung"})");
+                return;
+            }
+            const auto departments = db.list_departments();
+            if (std::none_of(departments.begin(), departments.end(),
+                             [&](const auto &dept) { return dept.name == department; }))
+            {
+                send_json(res, 400, R"({"error":"Stufe nicht gefunden"})");
+                return;
+            }
+            const auto tpl = db.create_event_template(trim_ascii(j["name"].get<std::string>()),
+                department, j.value("title", ""), j.value("body", ""), j.value("is_default", false));
+            if (!tpl)
+            {
+                send_json(res, 500, R"({"error":"Datenbankfehler"})");
+                return;
+            }
+            wm.broadcast_template_update(TemplateKind::Event, department,
+                nlohmann::json{{"event", "event_template_updated"}, {"template", event_template_to_json(*tpl)}}.dump());
+            send_json(res, 201, event_template_to_json(*tpl).dump());
+        }
+        catch (const std::exception &e)
+        {
+            send_internal_error(res, "create event template", e);
+        }
+    });
+}
+
+// UUID updates patch only supplied fields; department PUT remains compatible.
 
 void handle_put_event_template(HttpRes *res, HttpReq *req, Database &db, WebSocketManager &wm)
 {
@@ -543,7 +627,9 @@ void handle_put_event_template(HttpRes *res, HttpReq *req, Database &db, WebSock
     if (!require_auth(res, req, claims))
         return;
 
-    std::string department = url_decode(std::string{req->getParameter(0)});
+    const std::string target = url_decode(std::string{req->getParameter(0)});
+    std::optional<EventTemplate> existing;
+    std::string department = target;
 
     try
     {
@@ -554,6 +640,16 @@ void handle_put_event_template(HttpRes *res, HttpReq *req, Database &db, WebSock
             return;
         }
         auto perm = db.get_role_permission(current_user->role);
+        if (is_uuid_path_segment(target))
+        {
+            existing = db.get_event_template_by_id(target);
+            if (!existing)
+            {
+                send_json(res, 404, R"({"error":"Vorlage nicht gefunden"})");
+                return;
+            }
+            department = existing->department;
+        }
         if (!can_manage_department_scope(*current_user, perm ? perm->event_templates_scope : "none", department))
         {
             send_json(res, 403, R"({"error":"Keine Berechtigung"})");
@@ -567,24 +663,31 @@ void handle_put_event_template(HttpRes *res, HttpReq *req, Database &db, WebSock
     }
     auto buf = std::make_shared<std::string>();
     res->onAborted([] {});
-    res->onData([res, buf, department, &db, &wm](std::string_view chunk, bool last)
+    res->onData([res, buf, target, existing, department, &db, &wm](std::string_view chunk, bool last)
                 {
         buf->append(chunk.data(), chunk.size());
         if (!last) return;
 
         auto j = nlohmann::json::parse(*buf, nullptr, false);
-        if (j.is_discarded()) {
-            send_json(res, 400, R"({"error":"Ungültiges JSON-Format"})");
+        if (!valid_event_template_input(j)) {
+            send_json(res, 400, R"({"error":"Ungültige Vorlagenfelder"})");
+            return;
+        }
+        if (existing && j.contains("department") && j["department"] != department) {
+            send_json(res, 400, R"({"error":"Die Stufe einer Vorlage kann nicht geändert werden"})");
             return;
         }
 
-        std::string title = j.value("title", "");
-        std::string body  = j.value("body", "");
-
         try {
-            auto tpl = db.upsert_event_template(department, title, body);
+            auto tpl = existing
+                ? db.update_event_template(target,
+                    j.contains("name") ? std::make_optional(trim_ascii(j["name"].get<std::string>())) : std::nullopt,
+                    j.contains("title") ? std::make_optional(j["title"].get<std::string>()) : std::nullopt,
+                    j.contains("body") ? std::make_optional(j["body"].get<std::string>()) : std::nullopt,
+                    j.contains("is_default") ? std::make_optional(j["is_default"].get<bool>()) : std::nullopt)
+                : db.upsert_event_template(department, j.value("title", ""), j.value("body", ""));
             if (!tpl) {
-                send_json(res, 500, R"({"error":"Datenbankfehler"})");
+                send_json(res, 404, R"({"error":"Vorlage nicht gefunden"})");
                 return;
             }
             nlohmann::json msg = {{"event", "event_template_updated"}, {"template", event_template_to_json(*tpl)}};
@@ -593,6 +696,52 @@ void handle_put_event_template(HttpRes *res, HttpReq *req, Database &db, WebSock
         } catch (std::exception& e) {
             send_internal_error(res, "handler", e);
         } });
+}
+
+void handle_delete_event_template(HttpRes *res, HttpReq *req, Database &db, WebSocketManager &wm)
+{
+    TokenClaims claims;
+    if (!require_auth(res, req, claims)) return;
+    const std::string id{req->getParameter(0)};
+    if (!is_uuid_path_segment(id))
+    {
+        send_json(res, 400, R"({"error":"Ungültige Vorlagen-ID"})");
+        return;
+    }
+    try
+    {
+        const auto current_user = resolve_user(db, claims);
+        if (!current_user)
+        {
+            send_json(res, 403, R"({"error":"Keine Berechtigung"})");
+            return;
+        }
+        const auto tpl = db.get_event_template_by_id(id);
+        if (!tpl)
+        {
+            send_json(res, 404, R"({"error":"Vorlage nicht gefunden"})");
+            return;
+        }
+        const auto permission = db.get_role_permission(current_user->role);
+        if (!can_manage_department_scope(*current_user,
+                permission ? permission->event_templates_scope : "none", tpl->department))
+        {
+            send_json(res, 403, R"({"error":"Keine Berechtigung"})");
+            return;
+        }
+        if (!db.delete_event_template(id))
+        {
+            send_json(res, 404, R"({"error":"Vorlage nicht gefunden"})");
+            return;
+        }
+        wm.broadcast_template_update(TemplateKind::Event, tpl->department,
+            nlohmann::json{{"event", "event_template_deleted"}, {"id", id}, {"department", tpl->department}}.dump());
+        send_json(res, 204, "");
+    }
+    catch (const std::exception &e)
+    {
+        send_internal_error(res, "delete event template", e);
+    }
 }
 
 // ---- GET /activities/:id/event-publication -----------------------------------
@@ -638,7 +787,7 @@ void handle_put_event_publication(HttpRes *res, HttpReq *req, Database &db)
     }
     catch (std::exception &e)
     {
-        send_json(res, 401, nlohmann::json{{"error", e.what()}}.dump());
+        send_unauthorized(res, e);
         return;
     }
 
@@ -707,27 +856,28 @@ void handle_put_event_publication(HttpRes *res, HttpReq *req, Database &db)
             // ── WordPress / EventON sync ──────────────────────────────
             if (wp_configured(db)) {
                 auto activity = db.get_activity_by_id(activity_id);
-                long start_ts = 0, end_ts = 0;
-                std::string location, department;
-                if (activity) {
-                    start_ts = parse_datetime_unix(activity->date, activity->start_time);
-                    end_ts   = parse_datetime_unix(activity->date, activity->end_time);
-                    location = activity->location;
-                    department = activity->department.value_or("");
-                }
+                auto time = activity ? eventon_time_window(activity->date, activity->start_time, activity->end_time)
+                                     : std::nullopt;
+                std::string location = activity ? activity->location : "";
+                std::string department = activity ? activity->department.value_or("") : "";
 
-                if (!pub->wp_event_id.empty()) {
-                    auto wp = wp_update_event(pub->wp_event_id, title, body_html, start_ts, end_ts, location, department, db);
-                    if (!wp)
-                    {
+                if (!time) {
+                    audit_mark_uncertain(res);
+                    fprintf(stderr, "[wp_client] activity=%s has no valid date/time; website not updated\n",
+                            activity_id.c_str());
+                } else if (!pub->wp_event_id.empty()) {
+                    auto wp = wp_update_event(pub->wp_event_id, title, body_html, *time, location, department, db);
+                    if (!wp || !wp->time_saved)
                         audit_mark_uncertain(res);
+                    if (!wp)
                         fprintf(stderr, "[wp_client] update failed for wp_event_id=%s\n", pub->wp_event_id.c_str());
-                    }
                 } else {
-                    auto wp = wp_create_event(title, body_html, start_ts, end_ts, location, department, db);
+                    auto wp = wp_create_event(title, body_html, *time, location, department, db);
                     if (wp) {
                         db.update_event_publication_wp_id(activity_id, wp->wp_event_id);
                         pub->wp_event_id = wp->wp_event_id;
+                        if (!wp->time_saved)
+                            audit_mark_uncertain(res);
                     } else {
                         audit_mark_uncertain(res);
                         fprintf(stderr, "[wp_client] create failed for activity=%s\n", activity_id.c_str());
@@ -817,7 +967,7 @@ void handle_post_send_mail(HttpRes *res, HttpReq *req, Database &db, WebSocketMa
     }
     catch (std::exception &e)
     {
-        send_json(res, 401, nlohmann::json{{"error", e.what()}}.dump());
+        send_unauthorized(res, e);
         return;
     }
 
@@ -925,63 +1075,43 @@ void handle_post_send_mail(HttpRes *res, HttpReq *req, Database &db, WebSocketMa
                             bool is_same_department = activity->department && u.department && *activity->department == *u.department;
 
                             if (is_own_activity && u.notify_mail_own_activity) {
-                                auto note = db.create_notification(
-                                    u.id,
-                                    "mail_own_activity",
-                                    "Mail für deine Aktivität versendet",
-                                    "Mail zu \"" + activity->title + "\" wurde am " + date_short + " versendet. Empfänger: " + recipients_text + (cc_emails.empty() ? "" : ("; CC: " + cc_text)),
-                                    link,
-                                    payload
-                                );
-                                if (note) {
-                                    if (u.notify_channel_websocket) {
-                                        nlohmann::json ws_msg = {{"event", "notification"}, {"notification", notification_to_json(*note)}};
-                                        wm.send_to_user_ids({u.id}, ws_msg.dump());
-                                        deliver_web_push_for_user(db, u, *note);
-                                    }
-                                    if (u.notify_channel_email && !u.email.empty()) {
-                                        std::string subj = "[DPWeb] Mail für deine Aktivität: " + activity->title;
-                                        std::string body = "<p><strong>" + current_user->display_name + "</strong> hat eine Mail für deine Aktivität versendet.</p>"
-                                            "<p><strong>Aktivität:</strong> <a href=\"" + link + "\">" + activity->title + "</a><br/>"
-                                            "<strong>Datum:</strong> " + date_short + "<br/>"
-                                            "<strong>Ausgelöst von:</strong> " + current_user->display_name + " (" + current_user->email + ")</p>"
-                                            "<p><strong>Empfänger:</strong> " + recipients_text + (cc_emails.empty() ? "" : ("<br/><strong>CC:</strong> " + cc_text)) + "</p>"
-                                            "<p><strong>Betreff:</strong> " + subject + "</p>"
-                                            "<hr/>" + body_html +
-                                            "<p>Die Aktivität ist direkt im Titel verlinkt.</p>";
-                                        db.send_mail(graph_token, current_user->email, {u.email}, {}, subj, body);
-                                    }
-                                }
+                                NotificationContent content{
+                                    .category = "mail_own_activity",
+                                    .title = "Mail für deine Aktivität versendet",
+                                    .message = "Mail zu \"" + activity->title + "\" wurde am " + date_short + " versendet. Empfänger: " + recipients_text + (cc_emails.empty() ? "" : ("; CC: " + cc_text)),
+                                    .link = link,
+                                    .payload = payload,
+                                    .mail_subject = "[DPWeb] Mail für deine Aktivität: " + activity->title,
+                                    .mail_body_html = "<p><strong>" + current_user->display_name + "</strong> hat eine Mail für deine Aktivität versendet.</p>"
+                                        "<p><strong>Aktivität:</strong> <a href=\"" + link + "\">" + activity->title + "</a><br/>"
+                                        "<strong>Datum:</strong> " + date_short + "<br/>"
+                                        "<strong>Ausgelöst von:</strong> " + current_user->display_name + " (" + current_user->email + ")</p>"
+                                        "<p><strong>Empfänger:</strong> " + recipients_text + (cc_emails.empty() ? "" : ("<br/><strong>CC:</strong> " + cc_text)) + "</p>"
+                                        "<p><strong>Betreff:</strong> " + subject + "</p>"
+                                        "<hr/>" + body_html +
+                                        "<p>Die Aktivität ist direkt im Titel verlinkt.</p>",
+                                };
+                                deliver_notification(db, wm, u, content, {current_user->email, graph_token});
                             }
 
                             else if (is_same_department && u.notify_mail_department) {
-                                auto note = db.create_notification(
-                                    u.id,
-                                    "mail_department",
-                                    "Mail in deiner Stufe versendet",
-                                    "Mail zu \"" + activity->title + "\" in deiner Stufe wurde am " + date_short + " versendet. Empfänger: " + recipients_text + (cc_emails.empty() ? "" : ("; CC: " + cc_text)),
-                                    link,
-                                    payload
-                                );
-                                if (note) {
-                                    if (u.notify_channel_websocket) {
-                                        nlohmann::json ws_msg = {{"event", "notification"}, {"notification", notification_to_json(*note)}};
-                                        wm.send_to_user_ids({u.id}, ws_msg.dump());
-                                        deliver_web_push_for_user(db, u, *note);
-                                    }
-                                    if (u.notify_channel_email && !u.email.empty()) {
-                                        std::string subj = "[DPWeb] Mail in deiner Stufe: " + activity->title;
-                                        std::string body = "<p><strong>" + current_user->display_name + "</strong> hat eine Mail in deiner Stufe versendet.</p>"
-                                            "<p><strong>Aktivität:</strong> <a href=\"" + link + "\">" + activity->title + "</a><br/>"
-                                            "<strong>Datum:</strong> " + date_short + "<br/>"
-                                            "<strong>Ausgelöst von:</strong> " + current_user->display_name + " (" + current_user->email + ")</p>"
-                                            "<p><strong>Empfänger:</strong> " + recipients_text + (cc_emails.empty() ? "" : ("<br/><strong>CC:</strong> " + cc_text)) + "</p>"
-                                            "<p><strong>Betreff:</strong> " + subject + "</p>"
-                                            "<hr/>" + body_html +
-                                            "<p>Die Aktivität ist direkt im Titel verlinkt.</p>";
-                                        db.send_mail(graph_token, current_user->email, {u.email}, {}, subj, body);
-                                    }
-                                }
+                                NotificationContent content{
+                                    .category = "mail_department",
+                                    .title = "Mail in deiner Stufe versendet",
+                                    .message = "Mail zu \"" + activity->title + "\" in deiner Stufe wurde am " + date_short + " versendet. Empfänger: " + recipients_text + (cc_emails.empty() ? "" : ("; CC: " + cc_text)),
+                                    .link = link,
+                                    .payload = payload,
+                                    .mail_subject = "[DPWeb] Mail in deiner Stufe: " + activity->title,
+                                    .mail_body_html = "<p><strong>" + current_user->display_name + "</strong> hat eine Mail in deiner Stufe versendet.</p>"
+                                        "<p><strong>Aktivität:</strong> <a href=\"" + link + "\">" + activity->title + "</a><br/>"
+                                        "<strong>Datum:</strong> " + date_short + "<br/>"
+                                        "<strong>Ausgelöst von:</strong> " + current_user->display_name + " (" + current_user->email + ")</p>"
+                                        "<p><strong>Empfänger:</strong> " + recipients_text + (cc_emails.empty() ? "" : ("<br/><strong>CC:</strong> " + cc_text)) + "</p>"
+                                        "<p><strong>Betreff:</strong> " + subject + "</p>"
+                                        "<hr/>" + body_html +
+                                        "<p>Die Aktivität ist direkt im Titel verlinkt.</p>",
+                                };
+                                deliver_notification(db, wm, u, content, {current_user->email, graph_token});
                             }
                         }
                     }
@@ -1437,7 +1567,7 @@ void handle_post_bug_report(HttpRes *res, HttpReq *req, Database &db)
     }
     catch (std::exception &e)
     {
-        send_json(res, 401, nlohmann::json{{"error", e.what()}}.dump());
+        send_unauthorized(res, e);
         return;
     }
 

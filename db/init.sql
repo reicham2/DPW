@@ -187,6 +187,9 @@ CREATE TABLE IF NOT EXISTS activities (
     siko_text        TEXT,
     bad_weather_info TEXT,
     planned_participants_estimate INTEGER CHECK (planned_participants_estimate >= 0),
+    actual_participants INTEGER CHECK (actual_participants >= 0),
+    actual_start_time TEXT CHECK (actual_start_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
+    actual_end_time TEXT CHECK (actual_end_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
     midata_children_value INTEGER,
     midata_children_recorded_at TIMESTAMPTZ,
     weather_location TEXT,
@@ -201,6 +204,31 @@ CREATE TABLE IF NOT EXISTS activities (
 ALTER TABLE activities ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
 ALTER TABLE activities ADD COLUMN IF NOT EXISTS deleted_by UUID;
 ALTER TABLE activities ADD COLUMN IF NOT EXISTS tn_material JSONB NOT NULL DEFAULT '[]';
+ALTER TABLE activities ADD COLUMN IF NOT EXISTS actual_participants INTEGER CHECK (actual_participants >= 0);
+ALTER TABLE activities ADD COLUMN IF NOT EXISTS actual_start_time TEXT CHECK (actual_start_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$');
+ALTER TABLE activities ADD COLUMN IF NOT EXISTS actual_end_time TEXT CHECK (actual_end_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$');
+
+CREATE TABLE IF NOT EXISTS activity_feedback (
+    activity_id UUID NOT NULL REFERENCES activities(id) ON DELETE CASCADE,
+    author_id UUID NOT NULL,
+    author_name TEXT NOT NULL,
+    positive TEXT NOT NULL DEFAULT '',
+    improvements TEXT NOT NULL DEFAULT '',
+    action_items TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (activity_id, author_id),
+    CHECK (char_length(positive) <= 4000),
+    CHECK (char_length(improvements) <= 4000),
+    CHECK (char_length(action_items) <= 4000),
+    CHECK (char_length(notes) <= 4000)
+);
+
+CREATE INDEX IF NOT EXISTS idx_activity_feedback_activity
+    ON activity_feedback (activity_id, created_at);
+
+ALTER TABLE activity_feedback ADD COLUMN IF NOT EXISTS rating SMALLINT CHECK (rating BETWEEN 0 AND 10);
 
 CREATE TABLE IF NOT EXISTS programs (
     id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -373,6 +401,7 @@ CREATE TABLE IF NOT EXISTS users (
     role          TEXT        NOT NULL DEFAULT 'Mitglied' REFERENCES roles(name) ON UPDATE CASCADE,
     time_display_mode TEXT    NOT NULL DEFAULT 'minutes'
         CHECK (time_display_mode IN ('minutes', 'clock')),
+    proofreading_enabled BOOLEAN NOT NULL DEFAULT true,
     notify_material_assigned BOOLEAN NOT NULL DEFAULT true,
     notify_activity_assigned BOOLEAN NOT NULL DEFAULT true,
     notify_activity_reminder BOOLEAN NOT NULL DEFAULT true,
@@ -393,6 +422,13 @@ CREATE TRIGGER trg_users_updated_at
     FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
 
 CREATE INDEX IF NOT EXISTS idx_users_microsoft_oid ON users (microsoft_oid);
+
+CREATE TABLE IF NOT EXISTS proofreading_dictionary (
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    word TEXT NOT NULL CHECK (char_length(word) BETWEEN 1 AND 100 AND octet_length(word) <= 256),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (user_id, word)
+);
 
 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_color TEXT NOT NULL DEFAULT '#4f8cff';
 
@@ -459,25 +495,47 @@ WHERE NOT EXISTS (
     SELECT 1 FROM mail_templates WHERE department = 'Allgemein' AND is_default = TRUE
 );
 
--- Event templates (one per department, for WordPress event publishing)
+-- Named Event templates with an optional default per department.
 CREATE TABLE IF NOT EXISTS event_templates (
     id          UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    name        TEXT        NOT NULL DEFAULT 'Standard',
     department  TEXT        NOT NULL UNIQUE REFERENCES departments(name) ON UPDATE CASCADE ON DELETE CASCADE,
     title       TEXT        NOT NULL DEFAULT '',
     body        TEXT        NOT NULL DEFAULT '',
+    is_default  BOOLEAN     NOT NULL DEFAULT FALSE,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 DROP TRIGGER IF EXISTS trg_event_templates_updated_at ON event_templates;
+ALTER TABLE event_templates ADD COLUMN IF NOT EXISTS name TEXT NOT NULL DEFAULT 'Standard';
+ALTER TABLE event_templates ADD COLUMN IF NOT EXISTS is_default BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- The old uniqueness constraint also marks a fresh installation. Seed only once,
+-- so later restarts do not recreate deleted templates or a deliberately unset default.
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'event_templates_department_key'
+          AND conrelid = 'event_templates'::regclass
+    ) THEN
+        INSERT INTO event_templates (department, title, body)
+        VALUES ('Allgemein', '', '')
+        ON CONFLICT (department) DO NOTHING;
+        UPDATE event_templates SET is_default = TRUE;
+        ALTER TABLE event_templates DROP CONSTRAINT event_templates_department_key;
+    END IF;
+END;
+$$;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_event_templates_default
+    ON event_templates (department) WHERE is_default = TRUE;
+CREATE INDEX IF NOT EXISTS idx_event_templates_department ON event_templates(department);
+
 CREATE TRIGGER trg_event_templates_updated_at
     BEFORE UPDATE ON event_templates
     FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
-
--- Seed default (empty) event template for default department
-INSERT INTO event_templates (department, title, body) VALUES
-    ('Allgemein', '', '')
-ON CONFLICT (department) DO NOTHING;
 
 -- Event publications (tracks which activities have been published to WordPress)
 CREATE TABLE IF NOT EXISTS event_publications (
@@ -614,6 +672,19 @@ CREATE TABLE IF NOT EXISTS activity_share_links (
 
 CREATE INDEX IF NOT EXISTS idx_activity_share_links_token ON activity_share_links (share_token);
 CREATE INDEX IF NOT EXISTS idx_activity_share_links_activity ON activity_share_links (activity_id);
+
+-- Scoped external guest editing links are independent of public read-only shares.
+CREATE TABLE IF NOT EXISTS activity_guest_edit_links (
+    id            UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    activity_id   UUID        NOT NULL UNIQUE REFERENCES activities(id) ON DELETE CASCADE,
+    token_hash    TEXT        NOT NULL UNIQUE,
+    expires_at    TIMESTAMPTZ NOT NULL,
+    created_by    UUID        REFERENCES users(id) ON DELETE SET NULL,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_activity_guest_edit_links_expiry
+    ON activity_guest_edit_links (expires_at);
 
 CREATE INDEX IF NOT EXISTS idx_attachments_activity_id ON attachments (activity_id);
 
@@ -846,6 +917,7 @@ EXCEPTION
 END $$;
 
 ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_material_assigned BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS proofreading_enabled BOOLEAN NOT NULL DEFAULT true;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_activity_assigned BOOLEAN NOT NULL DEFAULT true;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_activity_reminder BOOLEAN NOT NULL DEFAULT true;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS activity_reminder_hours INTEGER NOT NULL DEFAULT 24
@@ -936,3 +1008,118 @@ CREATE TRIGGER trg_ideenkiste_updated_at
     FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
 
 CREATE INDEX IF NOT EXISTS idx_ideenkiste_department ON ideenkiste (department);
+
+-- ── Activity import from the annual Excel date list ─────────────────────────
+-- Seed defaults only when the import tables are created for the first time, so
+-- later restarts never recreate legend codes, types or mappings an admin removed.
+DROP TABLE IF EXISTS pg_temp.activity_import_seed_state;
+CREATE TEMP TABLE activity_import_seed_state AS
+SELECT to_regclass('public.activity_import_types') IS NULL AS fresh;
+
+CREATE TABLE IF NOT EXISTS activity_import_legend (
+    code       TEXT        PRIMARY KEY CHECK (code <> '' AND length(code) <= 20),
+    label      TEXT        NOT NULL DEFAULT '',
+    sort_order INTEGER     NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS activity_import_types (
+    id         UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    name       TEXT        NOT NULL CHECK (name <> ''),
+    pattern    TEXT        NOT NULL CHECK (pattern <> ''),
+    start_time TEXT        NOT NULL CHECK (start_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
+    end_time   TEXT        NOT NULL CHECK (end_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
+    enabled    BOOLEAN     NOT NULL DEFAULT TRUE,
+    sort_order INTEGER     NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS activity_import_department_codes (
+    department TEXT NOT NULL REFERENCES departments(name) ON UPDATE CASCADE ON DELETE CASCADE,
+    code       TEXT NOT NULL REFERENCES activity_import_legend(code) ON UPDATE CASCADE ON DELETE CASCADE,
+    PRIMARY KEY (department, code)
+);
+
+-- Own activity types of a Stufe. A Stufe without rows here uses activity_import_types.
+CREATE TABLE IF NOT EXISTS activity_import_department_types (
+    id         UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    department TEXT        NOT NULL REFERENCES departments(name) ON UPDATE CASCADE ON DELETE CASCADE,
+    name       TEXT        NOT NULL CHECK (name <> ''),
+    pattern    TEXT        NOT NULL CHECK (pattern <> ''),
+    start_time TEXT        NOT NULL CHECK (start_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
+    end_time   TEXT        NOT NULL CHECK (end_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
+    enabled    BOOLEAN     NOT NULL DEFAULT TRUE,
+    sort_order INTEGER     NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_activity_import_department_types_department
+    ON activity_import_department_types (department, sort_order);
+
+CREATE TABLE IF NOT EXISTS activity_import_batches (
+    id              UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    file_name       TEXT        NOT NULL DEFAULT '',
+    created_by      UUID        REFERENCES users(id) ON DELETE SET NULL,
+    created_by_name TEXT        NOT NULL DEFAULT '',
+    activity_count  INTEGER     NOT NULL DEFAULT 0 CHECK (activity_count >= 0),
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    undone_at       TIMESTAMPTZ,
+    undone_by_name  TEXT,
+    undone_count    INTEGER     CHECK (undone_count >= 0),
+    -- Website (WordPress/EventON) publication of the imported activities
+    publish_events      BOOLEAN     NOT NULL DEFAULT FALSE,
+    wp_sync_started_at  TIMESTAMPTZ,
+    wp_sync_finished_at TIMESTAMPTZ,
+    -- Website events of undone imports that still have to be removed
+    wp_pending_deletions TEXT[]     NOT NULL DEFAULT '{}'
+);
+
+CREATE INDEX IF NOT EXISTS idx_activity_import_batches_created_at
+    ON activity_import_batches (created_at DESC);
+
+ALTER TABLE activities ADD COLUMN IF NOT EXISTS import_batch_id UUID
+    REFERENCES activity_import_batches(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_activities_import_batch
+    ON activities (import_batch_id) WHERE import_batch_id IS NOT NULL;
+
+DROP TRIGGER IF EXISTS trg_activity_import_legend_updated_at ON activity_import_legend;
+CREATE TRIGGER trg_activity_import_legend_updated_at
+    BEFORE UPDATE ON activity_import_legend
+    FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
+
+DROP TRIGGER IF EXISTS trg_activity_import_types_updated_at ON activity_import_types;
+CREATE TRIGGER trg_activity_import_types_updated_at
+    BEFORE UPDATE ON activity_import_types
+    FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
+
+DO $$
+BEGIN
+    IF (SELECT fresh FROM activity_import_seed_state LIMIT 1) THEN
+        INSERT INTO activity_import_legend (code, label, sort_order) VALUES
+            ('PI', 'Pios', 0), ('P', 'Pfader', 1), ('W', 'Wölfli', 2), ('B', 'Biber', 3),
+            ('PIL', 'Pioleiter', 4), ('PL', 'Pfadileiter', 5), ('WL', 'Wölflileiter', 6),
+            ('BL', 'Biberleiter', 7), ('AL', 'Abteilungsleiter', 8), ('StL', 'Stufenleiter', 9),
+            ('L', 'Leiter', 10), ('ER', 'Elternrat', 11), ('E', 'Eltern', 12),
+            ('Präs', 'Präses', 13), ('APV', 'Alt Pfader Verein', 14)
+        ON CONFLICT (code) DO NOTHING;
+
+        INSERT INTO activity_import_types (name, pattern, start_time, end_time, sort_order) VALUES
+            ('Schnuppertag', 'Schnupper', '13:00', '16:00', 0),
+            ('Plauschabig', 'Plauschabend', '18:00', '21:00', 1),
+            ('Aktivität', 'Aktivität', '13:00', '16:00', 2);
+
+        INSERT INTO activity_import_department_codes (department, code)
+        SELECT d.name, c.code
+        FROM departments d
+        JOIN (VALUES
+            ('pfadi', 'P'), ('pfadi', 'PI'), ('pfadistufe', 'P'), ('pfadistufe', 'PI'),
+            ('wölfli', 'W'), ('wölfe', 'W'), ('wolfsstufe', 'W'),
+            ('biber', 'B'), ('biberstufe', 'B')
+        ) AS c(department_key, code) ON lower(d.name) = c.department_key
+        ON CONFLICT DO NOTHING;
+    END IF;
+END;
+$$;
+
+DROP TABLE pg_temp.activity_import_seed_state;

@@ -608,20 +608,14 @@ std::optional<Activity> Database::create_activity(const ActivityInput &input)
 
 // ---- update_activity --------------------------------------------------------
 
-std::optional<std::pair<Activity, Activity>> Database::update_activity(const std::string &id, const ActivityInput &input)
+std::optional<std::pair<Activity, Activity>> Database::update_activity(
+    const std::string &id, const ActivityInput &input,
+    const std::optional<std::string> &expected_updated_at,
+    bool preserve_non_guest_fields, bool *conflict)
 {
     ensure_connected();
-
-    std::string mat_json = Database::format_material_items_param(input.material);
-    std::string tn_mat_json = Database::format_material_param(input.tn_material);
-    std::string resp_json = Database::format_material_param(input.responsible);
-    std::string dept_str = input.department ? *input.department : "";
-    std::string bwi_str = input.bad_weather_info ? *input.bad_weather_info : "";
-    std::string siko_str = input.siko_text ? *input.siko_text : "";
-    std::string ppe_str = input.planned_participants_estimate ? std::to_string(*input.planned_participants_estimate) : "";
-    const char *dept_param = input.department ? dept_str.c_str() : nullptr;
-    const char *siko_param = input.siko_text ? siko_str.c_str() : nullptr;
-    const char *ppe_param = input.planned_participants_estimate ? ppe_str.c_str() : nullptr;
+    if (conflict)
+        *conflict = false;
 
     exec_or_throw(conn_, "BEGIN", "update_activity BEGIN");
 
@@ -640,6 +634,7 @@ std::optional<std::pair<Activity, Activity>> Database::update_activity(const std
             PQclear(previous_result);
             throw std::runtime_error("update_activity previous state: " + err);
         }
+
         if (PQntuples(previous_result) == 0)
         {
             PQclear(previous_result);
@@ -650,11 +645,44 @@ std::optional<std::pair<Activity, Activity>> Database::update_activity(const std
         PQclear(previous_result);
         attach_programs_single(previous);
 
-        const auto &guiding_thread = input.guiding_thread_present ? input.guiding_thread : previous.guiding_thread;
+        if (expected_updated_at && *expected_updated_at != previous.updated_at)
+        {
+            if (conflict)
+                *conflict = true;
+            PQexec(conn_, "ROLLBACK");
+            return std::nullopt;
+        }
+
+        ActivityInput effective_input = input;
+        if (preserve_non_guest_fields)
+        {
+            effective_input.title = previous.title;
+            effective_input.date = previous.date;
+            effective_input.start_time = previous.start_time;
+            effective_input.end_time = previous.end_time;
+            effective_input.location = previous.location;
+            effective_input.responsible = previous.responsible;
+            effective_input.department = previous.department;
+            effective_input.planned_participants_estimate = previous.planned_participants_estimate;
+        }
+
+        std::string mat_json = Database::format_material_items_param(effective_input.material);
+        std::string tn_mat_json = Database::format_material_param(effective_input.tn_material);
+        std::string resp_json = Database::format_material_param(effective_input.responsible);
+        std::string dept_str = effective_input.department ? *effective_input.department : "";
+        std::string bwi_str = effective_input.bad_weather_info ? *effective_input.bad_weather_info : "";
+        std::string siko_str = effective_input.siko_text ? *effective_input.siko_text : "";
+        std::string ppe_str = effective_input.planned_participants_estimate
+            ? std::to_string(*effective_input.planned_participants_estimate) : "";
+        const char *dept_param = effective_input.department ? dept_str.c_str() : nullptr;
+        const char *siko_param = effective_input.siko_text ? siko_str.c_str() : nullptr;
+        const char *ppe_param = effective_input.planned_participants_estimate ? ppe_str.c_str() : nullptr;
+        const auto &guiding_thread = effective_input.guiding_thread_present
+            ? effective_input.guiding_thread : previous.guiding_thread;
         const char *p[15] = {
-            input.title.c_str(), input.date.c_str(),
-            input.start_time.c_str(), input.end_time.c_str(),
-            input.goal.c_str(), input.location.c_str(),
+            effective_input.title.c_str(), effective_input.date.c_str(),
+            effective_input.start_time.c_str(), effective_input.end_time.c_str(),
+            effective_input.goal.c_str(), effective_input.location.c_str(),
             resp_json.c_str(),
             dept_param,
             mat_json.c_str(),
@@ -693,13 +721,174 @@ std::optional<std::pair<Activity, Activity>> Database::update_activity(const std
         PQclear(del);
 
         std::map<std::string, std::string> image_copies;
-        insert_programs(conn_, a.id, input.programs, Database::format_material_param,
+        insert_programs(conn_, a.id, effective_input.programs, Database::format_material_param,
             [&](const std::string &description) {
                 return copy_program_image_references(description, a.id, std::nullopt, image_copies);
             });
         attach_programs_single(a);
         exec_or_throw(conn_, "COMMIT", "update_activity COMMIT");
         return std::make_pair(std::move(previous), std::move(a));
+    }
+    catch (...)
+    {
+        PQexec(conn_, "ROLLBACK");
+        throw;
+    }
+}
+
+std::optional<ActivityEvaluation> Database::get_activity_evaluation(const std::string &activity_id)
+{
+    ensure_connected();
+    const char *activity_params[1] = {activity_id.c_str()};
+    PGresult *activity_result = PQexecParams(conn_,
+        "SELECT actual_participants, actual_start_time, actual_end_time FROM activities WHERE id=$1 AND deleted_at IS NULL",
+        1, nullptr, activity_params, nullptr, nullptr, 0);
+    if (PQresultStatus(activity_result) != PGRES_TUPLES_OK)
+    {
+        std::string err = PQresultErrorMessage(activity_result);
+        PQclear(activity_result);
+        throw std::runtime_error("get_activity_evaluation activity: " + err);
+    }
+    if (PQntuples(activity_result) == 0)
+    {
+        PQclear(activity_result);
+        return std::nullopt;
+    }
+
+    ActivityEvaluation evaluation;
+    if (!PQgetisnull(activity_result, 0, 0))
+        evaluation.actual_participants = std::atoi(PQgetvalue(activity_result, 0, 0));
+    if (!PQgetisnull(activity_result, 0, 1))
+        evaluation.actual_start_time = PQgetvalue(activity_result, 0, 1);
+    if (!PQgetisnull(activity_result, 0, 2))
+        evaluation.actual_end_time = PQgetvalue(activity_result, 0, 2);
+    PQclear(activity_result);
+
+    PGresult *feedback_result = PQexecParams(conn_,
+        "SELECT author_id::text, author_name, positive, improvements, action_items, notes, "
+        "       created_at::text, updated_at::text, rating "
+        "FROM activity_feedback WHERE activity_id=$1 ORDER BY created_at, author_name",
+        1, nullptr, activity_params, nullptr, nullptr, 0);
+    if (PQresultStatus(feedback_result) != PGRES_TUPLES_OK)
+    {
+        std::string err = PQresultErrorMessage(feedback_result);
+        PQclear(feedback_result);
+        throw std::runtime_error("get_activity_evaluation feedback: " + err);
+    }
+    for (int i = 0; i < PQntuples(feedback_result); ++i)
+    {
+        ActivityFeedback entry;
+        entry.author_id = PQgetvalue(feedback_result, i, 0);
+        entry.author_name = PQgetvalue(feedback_result, i, 1);
+        entry.positive = PQgetvalue(feedback_result, i, 2);
+        entry.improvements = PQgetvalue(feedback_result, i, 3);
+        entry.action_items = PQgetvalue(feedback_result, i, 4);
+        entry.notes = PQgetvalue(feedback_result, i, 5);
+        entry.created_at = PQgetvalue(feedback_result, i, 6);
+        entry.updated_at = PQgetvalue(feedback_result, i, 7);
+        if (!PQgetisnull(feedback_result, i, 8))
+            entry.rating = std::atoi(PQgetvalue(feedback_result, i, 8));
+        evaluation.feedback.push_back(std::move(entry));
+    }
+    PQclear(feedback_result);
+    return evaluation;
+}
+
+bool Database::save_activity_actuals(const std::string &activity_id, const std::optional<int> &actual_participants,
+                                     const std::optional<std::string> &actual_start_time,
+                                     const std::optional<std::string> &actual_end_time)
+{
+    ensure_connected();
+    std::string participants = actual_participants ? std::to_string(*actual_participants) : "";
+    const char *params[4] = {activity_id.c_str(),
+                             actual_participants ? participants.c_str() : nullptr,
+                             actual_start_time ? actual_start_time->c_str() : nullptr,
+                             actual_end_time ? actual_end_time->c_str() : nullptr};
+    PGresult *result = PQexecParams(conn_,
+        "UPDATE activities SET actual_participants=$2::int, actual_start_time=$3::text, "
+        "actual_end_time=$4::text WHERE id=$1 AND deleted_at IS NULL RETURNING id",
+        4, nullptr, params, nullptr, nullptr, 0);
+    if (PQresultStatus(result) != PGRES_TUPLES_OK)
+    {
+        std::string err = PQresultErrorMessage(result);
+        PQclear(result);
+        throw std::runtime_error("save_activity_actuals: " + err);
+    }
+    bool updated = PQntuples(result) > 0;
+    PQclear(result);
+    return updated;
+}
+
+bool Database::save_activity_feedback(const std::string &activity_id, const std::string &author_id,
+                                      const std::string &author_name, const std::optional<int> &rating,
+                                      const std::string &positive, const std::string &improvements,
+                                      const std::string &action_items, const std::string &notes)
+{
+    ensure_connected();
+    exec_or_throw(conn_, "BEGIN", "save_activity_feedback BEGIN");
+    try
+    {
+        const char *activity_params[1] = {activity_id.c_str()};
+        PGresult *activity_result = PQexecParams(conn_,
+            "SELECT id FROM activities WHERE id=$1 AND deleted_at IS NULL FOR SHARE",
+            1, nullptr, activity_params, nullptr, nullptr, 0);
+        if (PQresultStatus(activity_result) != PGRES_TUPLES_OK)
+        {
+            std::string err = PQresultErrorMessage(activity_result);
+            PQclear(activity_result);
+            throw std::runtime_error("save_activity_feedback activity: " + err);
+        }
+        bool activity_exists = PQntuples(activity_result) > 0;
+        PQclear(activity_result);
+        if (!activity_exists)
+        {
+            exec_or_throw(conn_, "ROLLBACK", "save_activity_feedback missing activity");
+            return false;
+        }
+
+        const bool has_feedback = rating.has_value() || !positive.empty() || !improvements.empty() ||
+                                  !action_items.empty() || !notes.empty();
+        if (has_feedback)
+        {
+            std::string rating_text = rating ? std::to_string(*rating) : "";
+            const char *feedback_params[8] = {
+                activity_id.c_str(), author_id.c_str(), author_name.c_str(),
+                positive.c_str(), improvements.c_str(), action_items.c_str(), notes.c_str(),
+                rating ? rating_text.c_str() : nullptr};
+            PGresult *feedback_result = PQexecParams(conn_,
+                "INSERT INTO activity_feedback "
+                "(activity_id, author_id, author_name, positive, improvements, action_items, notes, rating) "
+                "VALUES ($1, $2, $3, $4, $5, $6, $7, $8::smallint) "
+                "ON CONFLICT (activity_id, author_id) DO UPDATE SET "
+                "author_name=EXCLUDED.author_name, positive=EXCLUDED.positive, "
+                "improvements=EXCLUDED.improvements, action_items=EXCLUDED.action_items, "
+                "notes=EXCLUDED.notes, rating=EXCLUDED.rating, updated_at=NOW()",
+                8, nullptr, feedback_params, nullptr, nullptr, 0);
+            if (PQresultStatus(feedback_result) != PGRES_COMMAND_OK)
+            {
+                std::string err = PQresultErrorMessage(feedback_result);
+                PQclear(feedback_result);
+                throw std::runtime_error("save_activity_feedback feedback: " + err);
+            }
+            PQclear(feedback_result);
+        }
+        else
+        {
+            const char *feedback_params[2] = {activity_id.c_str(), author_id.c_str()};
+            PGresult *feedback_result = PQexecParams(conn_,
+                "DELETE FROM activity_feedback WHERE activity_id=$1 AND author_id=$2",
+                2, nullptr, feedback_params, nullptr, nullptr, 0);
+            if (PQresultStatus(feedback_result) != PGRES_COMMAND_OK)
+            {
+                std::string err = PQresultErrorMessage(feedback_result);
+                PQclear(feedback_result);
+                throw std::runtime_error("save_activity_feedback clear feedback: " + err);
+            }
+            PQclear(feedback_result);
+        }
+
+        exec_or_throw(conn_, "COMMIT", "save_activity_feedback COMMIT");
+        return true;
     }
     catch (...)
     {

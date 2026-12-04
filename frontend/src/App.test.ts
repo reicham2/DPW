@@ -108,6 +108,7 @@ const testUser: User = {
 	department: null,
 	role: 'admin',
 	time_display_mode: 'minutes',
+	proofreading_enabled: true,
 	notify_material_assigned: true,
 	notify_activity_assigned: true,
 	notify_activity_reminder: true,
@@ -130,6 +131,7 @@ describe('App authentication lifecycle', () => {
 		maintenanceActive.value = false;
 		config.MIDATA_ENABLED = false;
 		mocks.route.path = '/';
+		mocks.route.meta = {};
 		vi.clearAllMocks();
 	});
 
@@ -167,6 +169,17 @@ describe('App authentication lifecycle', () => {
 		await nextTick();
 		expect(wrapper.find('.app-footer').exists()).toBe(false);
 		expect(wrapper.find('.auth-legal-links').exists()).toBe(false);
+	});
+
+	it('renders the public guest editor inside the shared app content container', async () => {
+		mocks.route.path = '/guest-edit';
+		mocks.route.meta = { public: true };
+		wrapper = shallowMount(App, { global: { stubs: ['router-link', 'router-view'] } });
+		await flushPromises();
+
+		expect(wrapper.find('.app').exists()).toBe(true);
+		expect(wrapper.find('.app > router-view-stub').exists()).toBe(true);
+		expect(wrapper.find('.global-nav').exists()).toBe(false);
 	});
 
 	it('keeps an existing admin session in the app when maintenance starts', async () => {

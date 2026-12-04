@@ -6,9 +6,17 @@
 
 std::optional<AuditAction> audit_action(const std::string &method, const std::string &route)
 {
+    // Guest edits authenticate with scoped link tokens in their handlers.
+    if (route.rfind("/guest-edit/", 0) == 0)
+        return std::nullopt;
+
     // Public submissions and routine notification traffic are not journaled.
     if (route.rfind("/notifications", 0) == 0 || route.rfind("/push/", 0) == 0 ||
         route == "/forms/:slug/submit")
+        return std::nullopt;
+
+    // The import preview only reads; the import itself is journaled below.
+    if (route == "/admin/activity-import/preview")
         return std::nullopt;
 
     static const std::unordered_map<std::string, AuditAction> actions = {
@@ -30,8 +38,14 @@ std::optional<AuditAction> audit_action(const std::string &method, const std::st
         {"/admin/reset-azure-auth", {"Anmeldekonfiguration zurücksetzen", "system"}},
         {"/admin/activities/:id/restore", {"Aktivität wiederherstellen", "activity"}},
         {"/admin/activities/:id/trash", {"Aktivität endgültig löschen", "activity"}},
+        {"/admin/activity-import/config", {"Importeinstellungen", "system"}},
+        {"/admin/activity-import", {"Aktivitätsimport", "activity"}},
+        {"/admin/activity-import/batches/:id/undo", {"Aktivitätsimport rückgängig", "activity"}},
+        {"/admin/activity-import/batches/:id/website-sync", {"Aktivitätsimport Website-Abgleich", "activity"}},
         {"/activities", {"Aktivität", "activity"}},
         {"/activities/:id", {"Aktivität", "activity"}},
+        {"/activities/:id/evaluation", {"Aktivitätsauswertung", "activity"}},
+        {"/activities/:id/evaluation/actuals", {"Tatsächliche Aktivitätswerte", "activity"}},
         {"/admin/locations", {"Ort", "location"}},
         {"/admin/locations/:id", {"Ort", "location"}},
         {"/admin/materials", {"Materialverantwortliche", "material"}},
@@ -44,6 +58,8 @@ std::optional<AuditAction> audit_action(const std::string &method, const std::st
         {"/activities/:id/weather-location", {"Wetterort", "activity"}},
         {"/mail-templates/:department", {"Mailvorlage", "template"}},
         {"/event-templates/:department", {"Eventvorlage", "template"}},
+        {"/event-templates", {"Eventvorlage", "template"}},
+        {"/event-templates/:id", {"Eventvorlage", "template"}},
         {"/activities/:id/event-publication", {"Eventveröffentlichung", "activity"}},
         {"/send-mail", {"Mailversand", "mail"}},
         {"/activities/:id/mail-draft", {"Mailentwurf", "activity"}},
@@ -100,6 +116,7 @@ nlohmann::json audit_change_details(const std::string &resource_type,
     static const std::unordered_map<std::string, std::vector<Field>> fields = {
         {"user", {{"display_name", "Anzeigename"}, {"department", "Stufe"}, {"role", "Rolle"},
                   {"time_display_mode", "Zeitanzeige"}, {"avatar_color", "Avatarfarbe"},
+                  {"proofreading_enabled", "Integrierte Rechtschreibprüfung"},
                   {"notify_material_assigned", "Materialbenachrichtigungen"},
                   {"notify_activity_assigned", "Aktivitätsbenachrichtigungen"},
                   {"notify_program_assigned", "Programmbenachrichtigungen"},
@@ -114,6 +131,9 @@ nlohmann::json audit_change_details(const std::string &resource_type,
                       {"goal", "Ziel", true}, {"guiding_thread", "Roter Faden", true},
                       {"siko_text", "Sicherheitskonzept", true}, {"bad_weather_info", "Schlechtwetter", true},
                       {"planned_participants_estimate", "Geplante Teilnehmendenzahl"},
+                      {"actual_participants", "Tatsächliche Teilnehmendenzahl"},
+                      {"actual_start_time", "Tatsächliche Startzeit"},
+                      {"actual_end_time", "Tatsächliche Endzeit"},
                       {"form_type", "Formulartyp"}, {"questions", "Formularfragen", true},
                       {"subject", "Betreff", true}, {"body_html", "Inhalt", true},
                       {"recipients", "Empfänger", true}, {"cc", "CC-Empfänger", true},

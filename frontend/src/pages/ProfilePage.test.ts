@@ -2,9 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import type { User } from '../types';
 
-const { userRef, apiFetchMock } = vi.hoisted(() => ({
+const { userRef, apiFetchMock, fetchPermissionsMock } = vi.hoisted(() => ({
 	userRef: { value: null as Partial<User> | null },
 	apiFetchMock: vi.fn(),
+	fetchPermissionsMock: vi.fn(),
 }));
 
 vi.mock('../composables/useAuth', () => ({ user: userRef }));
@@ -13,7 +14,7 @@ vi.mock('../composables/usePermissions', () => ({
 	usePermissions: () => ({
 		myPermissions: { value: null },
 		departments: { value: [] },
-		fetchMyPermissions: vi.fn().mockResolvedValue(undefined),
+		fetchMyPermissions: fetchPermissionsMock,
 		fetchDepartments: vi.fn().mockResolvedValue(undefined),
 	}),
 }));
@@ -33,6 +34,7 @@ describe('activity reminder profile settings', () => {
 		vi.useFakeTimers();
 		userRef.value = { id: 'user', display_name: 'Test', department: 'Pfadi' };
 		apiFetchMock.mockReset();
+		fetchPermissionsMock.mockReset().mockResolvedValue(undefined);
 		apiFetchMock.mockImplementation(async (_path, options) => ({
 			ok: true,
 			json: async () => ({ ...userRef.value, ...JSON.parse(options.body) }),
@@ -75,6 +77,44 @@ describe('activity reminder profile settings', () => {
 		await flushPromises();
 		expect(wrapper.find('#activity-reminder-hours').attributes()).toHaveProperty('disabled');
 		expect(wrapper.find('#activity-reminder-hours').element).toHaveProperty('value', '48');
+		wrapper.unmount();
+	});
+
+	it('defaults proofreading on and persists changes in the profile', async () => {
+		const wrapper = mount(ProfilePage);
+		await flushPromises();
+		const proofreading = wrapper.findAll('label.notify-option').find(label =>
+			label.text().includes('Integrierte Rechtschreibprüfung'));
+		expect(proofreading).toBeDefined();
+		const checkbox = proofreading!.get('input');
+		expect((checkbox.element as HTMLInputElement).checked).toBe(true);
+		await checkbox.setValue(false);
+		await vi.advanceTimersByTimeAsync(500);
+		expect(JSON.parse(apiFetchMock.mock.calls[0][1].body).proofreading_enabled).toBe(false);
+		expect(userRef.value?.proofreading_enabled).toBe(false);
+		wrapper.unmount();
+
+		const reloaded = mount(ProfilePage);
+		await flushPromises();
+		const saved = reloaded.findAll('label.notify-option').find(label =>
+			label.text().includes('Integrierte Rechtschreibprüfung'))!.get('input');
+		expect((saved.element as HTMLInputElement).checked).toBe(false);
+		await saved.setValue(true);
+		await vi.advanceTimersByTimeAsync(500);
+		expect(userRef.value?.proofreading_enabled).toBe(true);
+		reloaded.unmount();
+	});
+
+	it('saves a proofreading change while profile permissions are still loading', async () => {
+		fetchPermissionsMock.mockReturnValue(new Promise(() => {}));
+		const wrapper = mount(ProfilePage);
+		await wrapper.vm.$nextTick();
+		const checkbox = wrapper.findAll('label.notify-option').find(label =>
+			label.text().includes('Integrierte Rechtschreibprüfung'))!.get('input');
+		await checkbox.setValue(false);
+		await vi.advanceTimersByTimeAsync(500);
+		expect(JSON.parse(apiFetchMock.mock.calls[0][1].body).proofreading_enabled).toBe(false);
+		expect(userRef.value?.proofreading_enabled).toBe(false);
 		wrapper.unmount();
 	});
 });

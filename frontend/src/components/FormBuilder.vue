@@ -220,7 +220,7 @@
 
 		<!-- Template change warning modal -->
 		<div v-if="showTemplateWarning" class="modal-backdrop" @click.self="cancelTemplateChange">
-			<div class="modal modal--danger">
+			<div class="modal modal--wide modal--danger">
 				<h2 class="modal-title modal-title--danger"><TriangleAlert :size="16" aria-hidden="true" /> Vorlage wechseln?</h2>
 				<p class="modal-desc">
 					Du hast bereits Änderungen am Formular vorgenommen. Beim Wechsel der Vorlage
@@ -247,6 +247,7 @@ import { Save, ChevronUp, ChevronDown, X, TriangleAlert } from 'lucide-vue-next'
 import type { SignupForm, SignupFormInput, FormQuestionInput, FormTemplate, QuestionType, FormType } from '../types';
 import { useFormTemplates } from '../composables/useForms';
 import { useAutosave } from '../composables/useAutosave';
+import { useSavedIndicator } from '../composables/useSavedIndicator';
 
 interface TrackedQuestion extends FormQuestionInput {
 	_fromTemplate?: boolean; // marks this question as originating from a template
@@ -272,9 +273,7 @@ const emit = defineEmits<{
 	(e: 'cancel'): void;
 }>();
 
-const savedFields = ref<Record<string, number>>({});
-let savedTimer: ReturnType<typeof setTimeout> | null = null;
-const dirtyFieldSet = new Set<string>();
+const { savedFields, markFieldDirty, isFieldDirty, showSavedIndicator, resetSavedIndicator } = useSavedIndicator();
 
 const titleInputRef = ref<HTMLInputElement | null>(null);
 const titleError = ref<string | null>(null);
@@ -284,15 +283,6 @@ const questionCardRefs = ref<Array<HTMLElement | null>>([]);
 
 function setQuestionCardRef(el: Element | ComponentPublicInstance | null, idx: number) {
 	questionCardRefs.value[idx] = (el as HTMLElement | null);
-}
-
-function showSavedIndicator() {
-	if (savedTimer) clearTimeout(savedTimer);
-	const snap: Record<string, number> = {};
-	for (const f of dirtyFieldSet) snap[f] = Date.now();
-	dirtyFieldSet.clear();
-	savedFields.value = snap;
-	savedTimer = setTimeout(() => { savedFields.value = {}; }, 2000);
 }
 
 // Form field state
@@ -347,7 +337,7 @@ function markDirty(field?: string) {
 	titleError.value = null;
 	saveError.value = null;
 	choiceErrorIndex.value = null;
-	if (field) dirtyFieldSet.add(field);
+	if (field) markFieldDirty(field);
 	if (props.isEdit) scheduleAutoSave();
 }
 
@@ -408,7 +398,7 @@ function applyTemplate(id: string, hadPriorTemplate: boolean) {
 	const tpl = availableTemplates.value.find((t) => t.id === id);
 	if (!tpl) return;
 
-	if (!props.isEdit && !dirtyFieldSet.has('title') &&
+	if (!props.isEdit && !isFieldDirty('title') &&
 		(!localTitle.value || availableTemplates.value.some((t) => t.name === localTitle.value))) {
 		localTitle.value = tpl.name;
 	}
@@ -586,8 +576,7 @@ function revertAndCancel() {
 	localFormType.value = initialFormType.value;
 	localQuestions.value = JSON.parse(initialQuestionsJson.value);
 	isDirty.value = false;
-	dirtyFieldSet.clear();
-	savedFields.value = {};
+	resetSavedIndicator();
 	if (props.isEdit) {
 		emit('autosave', buildPayload());
 	}
@@ -904,68 +893,23 @@ defineExpose({
 }
 
 /* Warning modal */
-.modal-backdrop {
-	position: fixed;
-	inset: 0;
-	background: rgba(0,0,0,0.4);
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	z-index: 100;
-}
 
-.modal {
-	background: var(--modal-bg);
-	border-radius: 16px;
-	padding: 28px 32px;
-	width: 100%;
-	max-width: 500px;
-	box-shadow: 0 8px 40px rgba(0,0,0,0.2);
-}
 
-.modal--danger { border: 2px solid var(--error-border); }
 
-.modal-title {
-	font-size: 1.1rem;
-	font-weight: 700;
-	color: var(--text-primary);
-	margin: 0 0 6px;
-}
 
-.modal-title--danger { color: var(--error-color); }
 
-.modal-desc {
-	font-size: 0.88rem;
-	color: var(--text-muted);
-	margin: 0 0 12px;
-}
 
 .modal-detail {
 	font-size: 0.85rem;
 	color: var(--text-secondary);
 	margin: 0 0 18px;
 	padding: 0.5rem 0.75rem;
-	background: #fef2f2;
+	background: var(--error-bg);
 	border-radius: 0.375rem;
-	border: 1px solid #fecaca;
+	border: 1px solid var(--error-border);
 }
 
-.modal-actions {
-	display: flex;
-	justify-content: flex-end;
-	gap: 10px;
-}
 
-.btn-cancel {
-	padding: 8px 18px;
-	border-radius: 8px;
-	border: 1px solid var(--border-strong);
-	background: var(--btn-secondary-bg);
-	color: var(--text-secondary);
-	font-size: 0.88rem;
-	cursor: pointer;
-}
-.btn-cancel:hover { background: var(--bg-hover); }
 
 .btn-danger {
 	padding: 8px 18px;

@@ -114,6 +114,34 @@ static std::pair<long, std::string> wp_request(const std::string &method,
     return {status, response};
 }
 
+// ── event result ────────────────────────────────────────────────────────────
+
+// True when the response's meta[key] holds `expected` (as number or numeric string).
+static bool meta_equals(const nlohmann::json &j, const char *key, long expected)
+{
+    if (!j.contains("meta") || !j["meta"].is_object() || !j["meta"].contains(key))
+        return false;
+    const auto &value = j["meta"][key];
+    if (value.is_number())
+        return value.get<long>() == expected;
+    if (value.is_string())
+        return value.get<std::string>() == std::to_string(expected);
+    return false;
+}
+
+// WordPress silently ignores meta keys that are not registered for its REST API, so
+// check that the EventON start and end came back; otherwise the website keeps its default.
+static WpEventResult event_result(const nlohmann::json &j, const EventTimeWindow &time)
+{
+    WpEventResult result{std::to_string(j["id"].get<int>())};
+    result.time_saved = meta_equals(j, "evcal_srow", time.start_unix) && meta_equals(j, "evcal_erow", time.end_unix);
+    if (!result.time_saved)
+        fprintf(stderr, "[wp_client] event %s: WordPress did not store evcal_srow/evcal_erow "
+                        "(EventON meta not available in the REST API); the website shows a default time\n",
+                result.wp_event_id.c_str());
+    return result;
+}
+
 // ── event type taxonomy ─────────────────────────────────────────────────────
 
 // Find an EventON event_type term by name, or create it if it doesn't exist.
@@ -183,8 +211,7 @@ bool wp_configured(Database &db)
 
 std::optional<WpEventResult> wp_create_event(const std::string &title,
                                              const std::string &body_html,
-                                             long start_unix,
-                                             long end_unix,
+                                             const EventTimeWindow &time,
                                              const std::string &location,
                                              const std::string &department,
                                              Database &db)
@@ -200,8 +227,8 @@ std::optional<WpEventResult> wp_create_event(const std::string &title,
         {"content", body_html},
         {"status", "publish"},
         {"meta", {
-                     {"evcal_srow", start_unix},
-                     {"evcal_erow", end_unix},
+                     {"evcal_srow", time.start_unix},
+                     {"evcal_erow", time.end_unix},
                      {"evcal_allday", "no"},
                      {"_evcal_exlink_option", "1"},
                  }},
@@ -224,7 +251,7 @@ std::optional<WpEventResult> wp_create_event(const std::string &title,
         auto j = nlohmann::json::parse(resp, nullptr, false);
         if (j.is_discarded() || !j.contains("id"))
             return std::nullopt;
-        return WpEventResult{std::to_string(j["id"].get<int>())};
+        return event_result(j, time);
     }
     catch (std::exception &e)
     {
@@ -236,8 +263,7 @@ std::optional<WpEventResult> wp_create_event(const std::string &title,
 std::optional<WpEventResult> wp_update_event(const std::string &wp_id,
                                              const std::string &title,
                                              const std::string &body_html,
-                                             long start_unix,
-                                             long end_unix,
+                                             const EventTimeWindow &time,
                                              const std::string &location,
                                              const std::string &department,
                                              Database &db)
@@ -253,8 +279,8 @@ std::optional<WpEventResult> wp_update_event(const std::string &wp_id,
         {"content", body_html},
         {"status", "publish"},
         {"meta", {
-                     {"evcal_srow", start_unix},
-                     {"evcal_erow", end_unix},
+                     {"evcal_srow", time.start_unix},
+                     {"evcal_erow", time.end_unix},
                      {"evcal_allday", "no"},
                  }},
     };
@@ -277,7 +303,7 @@ std::optional<WpEventResult> wp_update_event(const std::string &wp_id,
         auto j = nlohmann::json::parse(resp, nullptr, false);
         if (j.is_discarded() || !j.contains("id"))
             return std::nullopt;
-        return WpEventResult{std::to_string(j["id"].get<int>())};
+        return event_result(j, time);
     }
     catch (std::exception &e)
     {

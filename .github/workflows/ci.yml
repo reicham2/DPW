@@ -246,6 +246,21 @@ jobs:
           docker compose -f docker-compose-dev.yml logs frontend
           exit 1
 
+      - name: Wait for LanguageTool health
+        run: |
+          echo "Waiting for LanguageTool health..."
+          for i in $(seq 1 90); do
+            id="$(docker compose -f docker-compose-dev.yml ps -q languagetool)"
+            if [ -n "$id" ] && [ "$(docker inspect --format '{{.State.Health.Status}}' "$id")" = "healthy" ]; then
+              echo "LanguageTool healthy"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "LanguageTool did not become healthy"
+          docker compose -f docker-compose-dev.yml logs languagetool
+          exit 1
+
       - name: Smoke Phase - Start
         run: echo "Running smoke checks..."
 
@@ -294,6 +309,9 @@ jobs:
       - name: API - Mail template SQL regressions
         run: docker compose -f docker-compose-dev.yml exec -T db psql -v ON_ERROR_STOP=1 -U activities_user -d activities < backend/tests/test_mail_templates.sql
 
+      - name: API - Event template SQL regressions
+        run: docker compose -f docker-compose-dev.yml exec -T db psql -v ON_ERROR_STOP=1 -U activities_user -d activities < backend/tests/test_event_templates.sql
+
       - name: API - Run integration tests
         run: |
           docker compose -f docker-compose-dev.yml exec -T db \
@@ -307,6 +325,16 @@ jobs:
         run: |
           docker run --rm --network host -v "$PWD:/tests:ro" -w /tests node:22-alpine \
             node --test scripts/api-websocket-tests.mjs
+
+      - name: API - Run Event template tests
+        run: |
+          docker run --rm --network host -v "$PWD:/tests:ro" -w /tests node:22-alpine \
+            node --test scripts/api-event-template-tests.mjs
+
+      - name: API - Run activity import tests
+        run: |
+          docker run --rm --network host -v "$PWD:/tests:ro" -w /tests node:22-alpine \
+            node --test scripts/api-activity-import-tests.mjs
 
       - name: API - Run scheduled activity reminder tests
         run: |
@@ -322,6 +350,18 @@ jobs:
         run: |
           docker run --rm --network host -v "$PWD:/tests:ro" -w /tests node:22-alpine \
             node --test scripts/api-maintenance-tests.mjs
+
+      - name: API - Run local proofreading integration tests
+        run: node --test scripts/api-proofreading-tests.mjs
+
+      - name: API - Verify proofreading failure when service is unavailable
+        run: |
+          docker compose -f docker-compose-dev.yml stop languagetool
+          trap 'docker compose -f docker-compose-dev.yml start languagetool' EXIT
+          EXPECT_PROOFREADING_UNAVAILABLE=1 node --test scripts/api-proofreading-tests.mjs
+
+      - name: Restore LanguageTool after failure test
+        run: docker compose -f docker-compose-dev.yml up -d --wait --wait-timeout 180 languagetool
 
       - name: Smoke - Verify snapshot rollback on sync failure
         run: |

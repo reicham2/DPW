@@ -47,6 +47,7 @@ the startup scheduler and the SQL schema. Regenerate it with
 | `backend` | `ghcr.io/reicham2/dpw-backend:latest` | `backend/Dockerfile (context: .)` | not published | `127.0.0.1:<random> -> 8080/tcp` |
 | `db` | `postgres:16-alpine` | `postgres:16-alpine` | not published | not published |
 | `frontend` | `ghcr.io/reicham2/dpw-frontend:latest` | `Dockerfile (context: ./frontend)` | `0.0.0.0:8000 -> 80/tcp` | `0.0.0.0:8000 -> 80/tcp` |
+| `languagetool` | `erikvl87/languagetool:6.8@sha256:ef8fa12cbd485166c9ceeb7139d76d56d07707a624da6bb1fc1fbb5411750527` | `erikvl87/languagetool:6.8@sha256:ef8fa12cbd485166c9ceeb7139d76d56d07707a624da6bb1fc1fbb5411750527` | not published | not published |
 | `redis` | `redis:7-alpine` | `redis:7-alpine` | not published | not published |
 
 Default browser URL: http://localhost:8000.
@@ -101,6 +102,16 @@ URI in Entra ID; the frontend uses `window.location.origin`. Login requests use
 `Mail.Send`, `People.Read` as implemented in
 [useAuth.ts](frontend/src/composables/useAuth.ts).
 
+## Selbst gehostete Rechtschreibprüfung
+
+Geänderte Programmpunkt-Beschreibungen werden nach einer kurzen Schreibpause
+lokal geprüft. Erkannte Stellen werden in unterstützten Browsern markiert; ein
+Klick darauf zeigt Vorschläge, die nur auf Klick übernommen werden.
+Als falsch markierte Wörter lassen sich per Klick ins persönliche Wörterbuch
+aufnehmen. Im Profil lässt sich die standardmässig aktive integrierte Prüfung
+abschalten; dann übernimmt die Rechtschreibprüfung des Browsers. Details zu Dienst, Ressourcen und Datenschutz
+stehen in der [Betriebsreferenz](docs/operations.md#selbst-gehostete-rechtschreibprüfung).
+
 ## Geteilte Aktivitäten und öffentliche Formulare
 
 Freigabelinks unter `/shared/:token` zeigen Aktivitäten mit gut lesbaren Texten
@@ -125,6 +136,19 @@ verlinkt, nicht innerhalb der angemeldeten App. Die Datenschutzhinweise
 beschreiben die in DPWeb belegten Datenflüsse; optionale Integrationen und
 Laufzeit-/Backup-Einstellungen müssen für die jeweilige Instanz durch die
 Betreiberin geprüft werden.
+
+Über **Teilen** können Aktivitätsbearbeiter zwischen dem normalen Leselink und
+einem zeitlich begrenzten Gast-Editierlink wählen. Der Gastlink erlaubt
+Änderungen ab **Roter Faden** (einschließlich Programmpunkten, Material,
+Sicherheitskonzept und Anhängen), aber keine Änderungen an den
+Aktivitätsstammdaten, Formularen oder Veröffentlichungen.
+Die Laufzeit beträgt standardmäßig **7 Tage** und ist auf das konfigurierbare
+Maximum begrenzt (Standard **30 Tage**, konfigurierbar auf **1 bis 30 Tage**).
+Das Maximum wird unter **System > Einstellungen** oder per
+`DPW_GUEST_EDIT_MAX_DAYS` festgelegt. Eine Änderung gilt nur für neue Links;
+bereits ausgestellte Links behalten ihr Ablaufdatum. Ein neuer Link ersetzt den
+bisherigen. Details zu Zugriff, Widerruf und Sicherheit stehen in der
+[Betriebsreferenz](docs/operations.md#aktivitäten-extern-bearbeiten).
 
 ## Bilder in Programmpunkten
 
@@ -163,6 +187,18 @@ im neuen Programmblock zur Bearbeitung bereit; ein Neuladen ist nicht erforderli
 Weitere Aenderungen werden wie bei manuell angelegten Programmpunkten automatisch
 gespeichert.
 
+## Aktivitäten aus der Excel-Datenliste importieren
+
+Unter **Administration > Import** laden Systemadministratoren die jährliche
+Datenliste (`.xlsx` oder `.xlsm`) hoch. Eine Vorschau zeigt pro Termin und Stufe,
+welche Aktivitäten erstellt werden; einzelne Einträge lassen sich ab- oder
+zusätzlich anwählen.
+Auf Wunsch werden alle Aktivitäten zusätzlich mit der Standard-Eventvorlage ihrer
+Stufe als Event auf der Website veröffentlicht. Ein Import lässt sich 14 Tage lang
+vollständig rückgängig machen (inklusive Website-Events). Aktivitätstypen, Legende
+und Stufen-Codes sind im selben Tab einstellbar; Details stehen in der
+[Betriebsreferenz](docs/operations.md#aktivitäten-import-aus-der-excel-datenliste).
+
 ## Aktivitäten bearbeiten
 
 Programmpunkte sind im Bearbeitungsmodus zunächst eingeklappt und lassen sich
@@ -170,6 +206,14 @@ unabhängig voneinander öffnen oder mit **Alle öffnen / Alle schliessen**
 gemeinsam ein- und ausklappen. Änderungen bleiben beim Einklappen erhalten; die
 Reihenfolge kann weiterhin über den Ziehgriff angepasst werden.
 
+Die Schaltfläche **Auswertung** oben auf der Aktivität öffnet am Aktivitätstag
+(am selben Datum unabhängig von der Uhrzeit) eine rollenabhängige Auswertung:
+Verantwortliche erfassen tatsächliche Teilnehmendenzahl sowie Start- und Endzeit,
+alle anderen Personen bewerten die Aktivität von 0 bis 10 und ergänzen einzelne
+Punkte zu Erfolgen, Verbesserungen und Massnahmen sowie allgemeines Feedback.
+Die gesammelten Rückmeldungen erscheinen als Tabelle mit farbiger Bewertung.
+Details zu Zugriff und Speicherung stehen in der
+[Betriebsreferenz](docs/operations.md).
 
 **Do not expose an unfinished setup publicly:** missing setup fields can be set
 without login while setup is incomplete. The first login is **not** a generic
@@ -271,7 +315,7 @@ VITE_BACKEND_URL=http://127.0.0.1:<backend-port> VITE_ENABLE_DEBUG_AUTH=1 npm ru
 Replace `<backend-port>` before running; use `VITE_ENABLE_DEBUG_AUTH=1` only with a
 debug-enabled backend. Vite proxies `/api` and `/ws`; it does not start the backend.
 
-## Vorlagenvariablen und Mail-Vorlagen
+## Vorlagenvariablen, Mail- und Event-Vorlagen
 
 Die vorhandenen Variablen (z. B. `{{titel}}`, `{{datum_kurz}}`, `{{ort}}`
 und `{{abteilung}}`) funktionieren auch im Mail-Betreff, im Formular-Titel
@@ -287,9 +331,23 @@ und im Event-Titel.
   werden.
   Wenn dabei eigene Aenderungen ueberschrieben wuerden, wird vorher nachgefragt.
   Bestehende Mailvorlagen bleiben beim Datenbank-Upgrade als Standard erhalten.
-- Unter **Admin > Vorlagen > Events** kann pro Stufe eine Event-Vorlage
-  bearbeitet werden. Die Stufenauswahl bleibt auch im Editor verfuegbar;
-  ausstehende Aenderungen werden vor einem Stufenwechsel gespeichert.
+- Unter **Admin > Vorlagen > Events** koennen pro Stufe mehrere benannte
+  Event-Vorlagen angelegt, bearbeitet, geloescht und alphabetisch aufgelistet
+  werden. Eine optionale Standard-Vorlage wird in der Event-Vorschau beim
+  Erstellen automatisch ausgewaehlt; andere Vorlagen lassen sich dort
+  bewusst auswaehlen. Ohne Standard beginnt die Vorschau mit dem
+  Aktivitaetstitel und leerem Inhalt. Vor dem Ersetzen eigener Aenderungen
+  oder eines gespeicherten Events wird nachgefragt.
+  Bestehende Event-Vorlagen bleiben beim Upgrade mit gleichem Inhalt als
+  **Standard** erhalten; bereits veroeffentlichte Events werden nicht geaendert.
+  Die Stufenauswahl bleibt im Editor verfuegbar; ausstehende Aenderungen
+  bestehender Vorlagen werden vor einem Stufenwechsel oder **Zurueck**
+  gespeichert. Neue Vorlagen entstehen erst mit **Speichern**; ungespeicherte
+  neue Entwuerfe bleiben lokal wiederherstellbar.
+- Das Entfernen oder Loeschen einer Standard-Vorlage bestimmt bei Mail und
+  Events nicht automatisch einen neuen Standard. Die vorhandenen Alternativen
+  bleiben auswaehlbar. Details zu Berechtigungen, Upgrade und den
+  kompatiblen APIs stehen in der [Betriebsreferenz](docs/operations.md#event-vorlagen).
 - Mail-Betreff und Event-Titel werden beim Laden der Vorlage als Klartext
   aufgeloest; `{{formular_link}}` und `{{formular_link|Anmelden}}` ergeben
   dort die Formular-URL statt HTML. Die Vorschau kann vor dem Versand bzw.
@@ -311,7 +369,7 @@ und im Event-Titel.
 | `make test-frontend` | Vitest frontend unit/component tests in Node container |
 | `make test-backend` | C++ unit tests through [backend/Dockerfile.test](backend/Dockerfile.test) |
 | `make test-schema` | Isolated disposable PostgreSQL schema-upgrade regressions |
-| `make test-api` | Disposable seeded development stack, API, WebSocket and reminder tests |
+| `make test-api` | Disposable seeded development stack, API, WebSocket, reminder and import tests |
 | `make test` | The four Make suites above, **not every hosted CI check** |
 | `node scripts/check-docs.mjs` | Source-derived documentation contract (no running stack/secrets needed) |
 | `node --test scripts/check-docs.test.mjs` | Positive and deliberately stale/broken documentation cases |
@@ -376,15 +434,17 @@ diagnostics.
 
 ## Keeping this documentation accurate
 
-All contributors, including AI agents, must follow [AGENTS.md](AGENTS.md).
-Copilot also discovers [.github/copilot-instructions.md](.github/copilot-instructions.md);
+All contributors, including AI agents, must follow [AGENTS.md](AGENTS.md) and the
+[development guides](docs/development/coding-guidelines.md) it links (coding
+recipe, reusable building blocks, design rules, documentation rules). Copilot also discovers
+[.github/copilot-instructions.md](.github/copilot-instructions.md);
 the [PR template](.github/pull_request_template.md) requires a documentation-impact
 explanation, including why no change is warranted when appropriate.
 
 The **Documentation Contract** CI job compares the generated reference with source,
 requires supported app-setting ENV names in `.env.example`, checks documented
 Make/npm/script names and inline local Markdown links/heading anchors in the
-README, operator reference, shared AI instructions and PR template. It runs on every
+README, operator reference, shared AI instructions, development guides and PR template. It runs on every
 CI event and gates integration/image publication; it does not merely require a
 README file to be touched. Regeneration is local and uses Node built-ins plus
 Compose config, with no external AI service, network link checker or real secrets.

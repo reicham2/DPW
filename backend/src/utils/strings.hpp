@@ -12,6 +12,11 @@ std::string url_decode(const std::string &src);
 std::string to_lower_ascii(std::string s);
 std::string trim_ascii(std::string s);
 
+// Makes text that may contain untrusted input safe for one log line: control
+// characters (CR, LF, ESC, ...) become \xNN escapes and the result is capped
+// at max_bytes (cut at a UTF-8 boundary, "..." appended).
+std::string sanitize_for_log(std::string_view text, size_t max_bytes = 300);
+
 // ── HTTP status text ────────────────────────────────────────────────────────
 
 const char *status_text(int code);

@@ -5,6 +5,7 @@
 #include "infra/ws_manager.hpp"
 #include "infra/cron_scheduler.hpp"
 #include "infra/activity_reminders.hpp"
+#include "infra/activity_import_sync.hpp"
 #include "utils/activity_helpers.hpp"
 #include "handlers/handlers.hpp"
 #include "utils/strings.hpp"
@@ -93,6 +94,7 @@ int main()
      CronScheduler cron;
      const std::string job_conn_str = conn_str +
          " connect_timeout=5 options='-c statement_timeout=30000 -c lock_timeout=5000'";
+     ActivityImportSync import_sync(job_conn_str);
      cron.add("audit-retention", "Audit Log aufbewahren / rotieren", 60, [job_conn_str]
      {
           Database job_db(job_conn_str, false);
@@ -138,7 +140,7 @@ int main()
          .options("/*", [](auto *res, auto * /*req*/)
                   { res->writeHeader("Access-Control-Allow-Origin", "*")
                         ->writeHeader("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS")
-                        ->writeHeader("Access-Control-Allow-Headers", "Content-Type,Authorization")
+                        ->writeHeader("Access-Control-Allow-Headers", "Content-Type,Authorization,X-Guest-Edit-Token")
                         ->writeStatus("204 No Content")
                         ->end(); })
 
@@ -255,6 +257,20 @@ int main()
                { handle_post_admin_activity_restore(res, req, db, wm); })
          .del("/admin/activities/:id/trash", [&](auto *res, auto *req)
               { handle_delete_admin_activity_trash(res, req, db, wm); })
+         .get("/admin/activity-import/config", [&](auto *res, auto *req)
+              { handle_get_activity_import_config(res, req, db); })
+         .put("/admin/activity-import/config", [&](auto *res, auto *req)
+              { handle_put_activity_import_config(res, req, db); })
+         .post("/admin/activity-import/preview", [&](auto *res, auto *req)
+               { handle_post_activity_import_preview(res, req, db); })
+         .post("/admin/activity-import", [&](auto *res, auto *req)
+               { handle_post_activity_import(res, req, db, wm, import_sync); })
+         .get("/admin/activity-import/batches", [&](auto *res, auto *req)
+              { handle_get_activity_import_batches(res, req, db); })
+         .post("/admin/activity-import/batches/:id/undo", [&](auto *res, auto *req)
+               { handle_post_activity_import_undo(res, req, db, wm, import_sync); })
+         .post("/admin/activity-import/batches/:id/website-sync", [&](auto *res, auto *req)
+               { handle_post_activity_import_website_sync(res, req, db, import_sync); })
 
          // Static data
          .get("/departments", [&](auto *res, auto *req)
@@ -281,6 +297,12 @@ int main()
          // Predefined materials
          .get("/materials/predefined", [&](auto *res, auto *req)
               { handle_get_materials_predefined(res, req, db); })
+         .post("/proofreading/check", [&](auto *res, auto *req)
+               { handle_post_proofreading_check(res, req, db); })
+         .post("/proofreading/dictionary", [&](auto *res, auto *req)
+               { handle_proofreading_dictionary(res, req, db, false); })
+         .del("/proofreading/dictionary", [&](auto *res, auto *req)
+              { handle_proofreading_dictionary(res, req, db, true); })
          .get("/admin/materials", [&](auto *res, auto *req)
               { handle_get_materials_admin(res, req, db); })
          .post("/admin/materials", [&](auto *res, auto *req)
@@ -313,11 +335,38 @@ int main()
               { handle_get_share_link(res, req, db); })
          .del("/activities/:id/share", [&](auto *res, auto *req)
               { handle_delete_share_link(res, req, db); })
+         .post("/activities/:id/guest-edit-link", [&](auto *res, auto *req)
+               { handle_post_guest_edit_link(res, req, db); })
+         .get("/activities/:id/guest-edit-link", [&](auto *res, auto *req)
+              { handle_get_guest_edit_link(res, req, db); })
+         .del("/activities/:id/guest-edit-link", [&](auto *res, auto *req)
+              { handle_delete_guest_edit_link(res, req, db); })
          // Public shared activity view (no auth)
          .get("/shared/:token/program-images/:id", [&](auto *res, auto *req)
               { handle_get_shared_program_image(res, req, db); })
          .get("/shared/:token", [&](auto *res, auto *req)
               { handle_get_shared_activity(res, req, db); })
+         // Guest-edit access is scoped by a token in X-Guest-Edit-Token, not the URL.
+         .get("/guest-edit/activity", [&](auto *res, auto *req)
+              { handle_get_guest_edit_activity(res, req, db); })
+         .get("/guest-edit/people", [&](auto *res, auto *req)
+              { handle_get_guest_edit_people(res, req, db); })
+         .patch("/guest-edit/activity", [&](auto *res, auto *req)
+                { handle_patch_guest_edit_activity(res, req, db, wm); })
+         .get("/guest-edit/attachments", [&](auto *res, auto *req)
+              { handle_get_guest_edit_attachments(res, req, db); })
+         .post("/guest-edit/attachments", [&](auto *res, auto *req)
+               { handle_post_guest_edit_attachment(res, req, db); })
+         .get("/guest-edit/attachments/:id/download", [&](auto *res, auto *req)
+              { handle_get_guest_edit_attachment(res, req, db); })
+         .del("/guest-edit/attachments/:id", [&](auto *res, auto *req)
+              { handle_delete_guest_edit_attachment(res, req, db); })
+         .post("/guest-edit/program-images", [&](auto *res, auto *req)
+               { handle_post_guest_edit_program_image(res, req, db); })
+         .get("/guest-edit/program-images/:id", [&](auto *res, auto *req)
+              { handle_get_guest_edit_program_image(res, req, db); })
+         .del("/guest-edit/program-images/:id", [&](auto *res, auto *req)
+              { handle_delete_guest_edit_program_image(res, req, db); })
 
          // MiData child count (auth)
          .get("/activities/:id/midata/children-count", [&](auto *res, auto *req)
@@ -332,6 +381,12 @@ int main()
               { handle_put_activity_weather_location(res, req, db); })
          .get("/activities/:id/weather-expected", [&](auto *res, auto *req)
               { handle_get_activity_expected_weather(res, req, db); })
+         .get("/activities/:id/evaluation", [&](auto *res, auto *req)
+              { handle_get_activity_evaluation(res, req, db); })
+         .put("/activities/:id/evaluation", [&](auto *res, auto *req)
+              { handle_put_activity_evaluation(res, req, db); })
+         .put("/activities/:id/evaluation/actuals", [&](auto *res, auto *req)
+              { handle_put_activity_actuals(res, req, db); })
 
          // Single activity CRUD
          .get("/activities/:id", [&](auto *res, auto *req)
@@ -356,10 +411,16 @@ int main()
          // Event templates
          .get("/event-templates", [&](auto *res, auto *req)
               { handle_get_event_templates(res, req, db); })
+         .post("/event-templates", [&](auto *res, auto *req)
+               { handle_post_event_template(res, req, db, wm); })
          .get("/event-templates/:department", [&](auto *res, auto *req)
               { handle_get_event_template(res, req, db); })
          .put("/event-templates/:department", [&](auto *res, auto *req)
               { handle_put_event_template(res, req, db, wm); })
+         .del("/event-templates/:id", [&](auto *res, auto *req)
+              { handle_delete_event_template(res, req, db, wm); })
+         .get("/activities/:id/event-template-context", [&](auto *res, auto *req)
+              { handle_get_event_template_context(res, req, db); })
 
          // Event publications (per activity)
          .get("/activities/:id/event-publication", [&](auto *res, auto *req)
@@ -446,14 +507,14 @@ int main()
                                  .upgrade = [&](auto *res, auto *req, auto *context)
                                  {
                                       std::string token = url_decode(std::string{req->getQuery("token")});
-                                      if (token.empty())
+                                      WsUserData user_data;
+                                      if (token.empty() && std::string{req->getQuery("guest")} != "1")
                                       {
                                            res->writeStatus("401 Unauthorized")->end("Missing WebSocket token");
                                            return;
                                       }
 
-                                      WsUserData user_data;
-                                      if (!wm.authenticate_upgrade(token, user_data))
+                                      if (!token.empty() && !wm.authenticate_upgrade(token, user_data))
                                       {
                                            res->writeStatus("401 Unauthorized")->end("Invalid WebSocket token");
                                            return;

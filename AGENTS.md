@@ -3,6 +3,25 @@
 These instructions apply to the whole repository, including every AI contributor.
 Use this file as the shared source of contributor guidance.
 
+## Before writing code
+
+Read these guides first; they are part of these instructions:
+
+- [Coding guidelines](docs/development/coding-guidelines.md): where code lives,
+  the end-to-end recipe for a feature (schema → backend → frontend → tests →
+  docs) and the PR checklist.
+- [Building blocks](docs/development/building-blocks.md): existing
+  infrastructure to reuse — API calls, error display, autosave, dialogs,
+  notifications, WebSocket updates, permissions, audit, jobs, settings, caching.
+- [Design guidelines](docs/development/design-guidelines.md): how screens look
+  and behave — actions, feedback, forms, collapsible sections, mobile, dark mode.
+- [Documentation guide](docs/development/documentation-guide.md): where each
+  kind of information belongs and how to keep the documentation short.
+
+Reuse an existing building block before creating a new one, and model a new
+feature on the most similar existing feature. If you add a reusable helper or
+convention, add it to the building blocks in the same PR.
+
 ## Documentation is part of the change
 
 - Read [README.md](README.md) and the relevant sections of

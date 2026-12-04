@@ -86,11 +86,16 @@ export type EditSection =
 	| 'tpl_name'
 	| 'tpl_default'
 	| 'tpl_subject'
-	| 'tpl_body';
+	| 'tpl_body'
+	| 'evt_tpl_name'
+	| 'evt_tpl_default'
+	| 'evt_tpl_title'
+	| 'evt_tpl_body';
 
 export interface SectionLock {
 	section: EditSection;
 	user: string;
+	owner_id?: string;
 }
 
 export type WsEvent =
@@ -98,10 +103,12 @@ export type WsEvent =
 	| { event: 'updated'; activity: Activity }
 	| { event: 'deleted'; id: string }
 	| { event: 'template_updated'; template: MailTemplate }
+	| { event: 'event_template_updated'; template: EventTemplate }
+	| { event: 'event_template_deleted'; id: string; department: Department }
 	| { event: 'notification'; notification: NotificationRecord }
 	| { event: 'department_deleted'; name: string }
 	| { event: 'role_deleted'; name: string }
-	| { event: 'lock'; activity_id: string; section: EditSection; user: string }
+	| { event: 'lock'; activity_id: string; section: EditSection; user: string; owner_id?: string }
 	| { event: 'unlock'; activity_id: string; section: EditSection }
 	| { event: 'editors'; activity_id: string; users: string[] }
 	| { event: 'locks_state'; activity_id: string; locks: SectionLock[] }
@@ -125,6 +132,7 @@ export interface User {
 	department: Department | null;
 	role: UserRole;
 	time_display_mode: TimeDisplayMode;
+	proofreading_enabled: boolean;
 	notify_material_assigned: boolean;
 	notify_activity_assigned: boolean;
 	notify_activity_reminder: boolean;
@@ -174,12 +182,16 @@ export interface MailTemplate {
 
 export interface EventTemplate {
 	id: string;
+	name: string;
 	department: Department;
 	title: string;
 	body: string;
+	is_default: boolean;
 	created_at: string;
 	updated_at: string;
 }
+
+export type EventTemplateChanges = Partial<Pick<EventTemplate, 'name' | 'title' | 'body' | 'is_default'>>;
 
 export interface EventPublication {
 	id: string;

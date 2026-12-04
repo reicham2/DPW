@@ -4,8 +4,9 @@ import { useRoute, useRouter } from 'vue-router';
 import { useActivities } from '../composables/useActivities';
 import { useUsers } from '../composables/useUsers';
 import { usePermissions } from '../composables/usePermissions';
+import { useSavedIndicator } from '../composables/useSavedIndicator';
 import { user } from '../composables/useAuth';
-import { wsSend, wsRegister, wsJoin, wsLeave } from '../composables/useWebSocket';
+import { createGuestWebSocket, useWebSocket, wsSend, wsRegister, wsJoin, wsLeave } from '../composables/useWebSocket';
 import { useForms } from '../composables/useForms';
 import { useEventTemplates } from '../composables/useEventTemplates';
 import { apiFetch, formatApiError } from '../composables/useApi';
@@ -13,9 +14,11 @@ import { useIdeaBox } from '../composables/useIdeaBox';
 import { useActivityExport } from '../composables/useActivityExport';
 import { useUserResolver } from '../composables/useUserResolver';
 import { ArrowLeft, ClipboardList, Mail, Share2, Pencil, Eye, Check, Save, Users, Lock, X, TriangleAlert, Info, Globe, CheckCircle2, FileDown, Upload, ExternalLink, Trash2, Sun, CloudSun, Cloud, CloudRain, Snowflake, BookMarked, FileText, ChevronDown, ChevronRight } from 'lucide-vue-next';
-import type { Activity, ActivityInput, Attachment, Department, ProgramInput, EditSection, SectionLock, MaterialItem, FormStats, ActivityExpectedWeather, EventPublication } from '../types';
+import type { Activity, ActivityInput, Attachment, Department, ProgramInput, EditSection, SectionLock, MaterialItem, FormStats, ActivityExpectedWeather, EventPublication, EventTemplate, WsEvent } from '../types';
 import type { FormType } from '../types';
 import ErrorAlert from '../components/ErrorAlert.vue';
+import ActivityEvaluationPanel from '../components/ActivityEvaluationPanel.vue';
+import PublicPageHeader from '../components/PublicPageHeader.vue';
 import DepartmentBadge from '../components/DepartmentBadge.vue';
 import BadgeSelect from '../components/BadgeSelect.vue';
 import ResponsibleAvatars from '../components/ResponsibleAvatars.vue';
@@ -28,11 +31,28 @@ import { replaceDateOffsets } from '../utils/templateDateVars';
 import { defaultRichTextToolbarState, readRichTextToolbarState } from '../utils/richTextToolbar';
 import type { RichTextToolbarState } from '../utils/richTextToolbar';
 import { replaceGuidingThreadPlaceholder } from '../utils/templateText';
+import {
+	getProgramText,
+	getProofreadingRange,
+	proofreadingResultIsCurrent,
+} from '../utils/programProofreading';
+import type { ProofreadingMatch } from '../utils/programProofreading';
 
 
 const route = useRoute();
 const router = useRouter();
-const id = route.params.id as string;
+let id = route.params.id as string;
+const isGuestEdit = computed(() => route.path === '/guest-edit');
+const guestToken = computed(() => isGuestEdit.value ? route.hash.slice(1) : '');
+const guestEditSections = [
+	{ id: 'guest-edit-guiding-thread', label: 'Roter Faden' },
+	{ id: 'guest-edit-programs', label: 'Programmpunkte' },
+	{ id: 'guest-edit-material', label: 'Material' },
+	{ id: 'guest-edit-tn-material', label: 'TN-Material' },
+	{ id: 'guest-edit-safety', label: 'Sicherheit' },
+	{ id: 'guest-edit-goal-weather', label: 'Ziel & Wetter' },
+	{ id: 'guest-edit-attachments', label: 'Anhänge' },
+] as const;
 
 const {
 	activities,
@@ -42,6 +62,7 @@ const {
 	fetchLocations,
 	fetchMaterials,
 	updateActivity,
+	updateGuestActivity,
 	deleteActivity,
 	fetchAttachments,
 	uploadAttachment,
@@ -55,14 +76,25 @@ const {
 	predefinedMaterials,
 } = useActivities();
 const { users, fetchUsers } = useUsers();
+interface GuestEditPerson {
+	id: string;
+	display_name: string;
+}
+const guestEditPeople = ref<GuestEditPerson[]>([]);
 const { myPermissions, fetchMyPermissions, writableDepts, canReadActivity, canForms: canFormsHelper, canIdeenkiste, canIdeenkisteAdd } = usePermissions();
 
 const { fetchForm } = useForms();
-const { fetchTemplate: fetchEventTemplate, fetchPublication, publishEvent, unpublishEvent } = useEventTemplates();
+const { fetchActivityTemplates, fetchPublication, publishEvent, unpublishEvent, error: eventError } = useEventTemplates();
 const { exportToWord, error: exportError } = useActivityExport();
 const { resolveResponsibleName } = useUserResolver();
 
 const activity = ref<Activity | null>(null);
+const showEvaluation = ref(false);
+const todayLocalDate = ref(localCalendarDate());
+let todayLocalDateTimer: number | null = null;
+const canOpenEvaluation = computed(() =>
+	!!activity.value && activity.value.date <= todayLocalDate.value,
+);
 const activityMissingConfirmed = ref(false);
 const loading = ref(true);
 const showNoFormDialog = ref(false);
@@ -91,6 +123,18 @@ let expectedWeatherRequestSeq = 0;
 const WEATHER_EXPECTED_TIMEOUT_MS = 30000;
 const WEATHER_EXPECTED_CACHE_TTL_MS = 10 * 60 * 1000;
 const mode = ref<'view' | 'edit'>('view');
+const guestLinkDays = ref(7);
+const guestLinkMaxDays = ref(30);
+const guestLinkMetadataLoading = ref(false);
+const guestLinkDaysValid = computed(() => Number.isInteger(guestLinkDays.value)
+	&& guestLinkDays.value >= 1 && guestLinkDays.value <= guestLinkMaxDays.value);
+const guestLinkExpiresAt = ref<string | null>(null);
+const guestLinkUrl = ref<string | null>(null);
+const guestLinkCopied = ref(false);
+const guestLinkLoading = ref(false);
+const shareDialogOpen = ref(false);
+const shareSelection = ref<'read' | 'guest'>('read');
+const guestAccessExpiresAt = ref<string | null>(null);
 const isStatsDrawerOpen = ref(false);
 const activityActionsMenuOpen = ref(false);
 const activityActionsMenuRef = ref<HTMLElement | null>(null);
@@ -104,6 +148,14 @@ const eventPublication = ref<EventPublication | null>(null);
 const showEventPreview = ref(false);
 const eventPreviewTitle = ref('');
 const eventPreviewBody = ref('');
+const eventTemplates = ref<EventTemplate[]>([]);
+const selectedEventTemplateId = ref('');
+const eventTemplatesLoading = ref(false);
+const eventTemplateOptions = computed(() =>
+	[...eventTemplates.value].sort((a, b) => a.name.localeCompare(b.name, 'de', { sensitivity: 'base' }) || a.id.localeCompare(b.id)),
+);
+let eventPreviewBaseline = { title: '', body: '' };
+let eventPreviewRequest = 0;
 const eventPublishing = ref(false);
 const eventPreviewEditorRef = ref<HTMLElement | null>(null);
 const evtPreviewToolbar = ref<RichTextToolbarState | null>(null);
@@ -122,10 +174,49 @@ const canShareActivity = computed(() => !!configuredPublicBaseUrl())
 
 const shareButtonTitle = computed(() => {
 	if (!canShareActivity.value) return 'Öffentliche Basis-URL ist nicht konfiguriert'
-	if (shareLoading.value) return 'Share-Link wird erstellt'
-	if (!shareToken.value) return 'Share-Link nicht verfügbar'
-	return 'Share-Link kopieren'
+	if (shareLoading.value) return 'Freigabelinks werden vorbereitet'
+	return 'Freigabelink auswählen'
 })
+
+async function guestEditFetch(path: string, options: RequestInit = {}): Promise<Response> {
+	const headers = new Headers(options.headers);
+	headers.set('X-Guest-Edit-Token', guestToken.value);
+	if (options.body && !(options.body instanceof FormData)) {
+		headers.set('Content-Type', 'application/json');
+	}
+	return fetch(`/api/guest-edit${path}`, {
+		...options,
+		headers,
+		cache: 'no-store',
+	});
+}
+
+async function fetchGuestEditPeople(): Promise<void> {
+	const response = await guestEditFetch('/people');
+	if (!response.ok) {
+		const payload = await response.json().catch(() => null) as { error?: unknown } | null;
+		throw new Error(typeof payload?.error === 'string' ? payload.error : 'Personensuche konnte nicht geladen werden.');
+	}
+	const payload = await response.json() as { people?: unknown };
+	if (!Array.isArray(payload.people) || !payload.people.every((person) =>
+		person && typeof person.id === 'string' && typeof person.display_name === 'string')) {
+		throw new Error('Personensuche konnte nicht geladen werden.');
+	}
+	guestEditPeople.value = payload.people;
+}
+
+function resolveEditPersonName(idOrText: string): string {
+	if (isGuestEdit.value) {
+		return guestEditPeople.value.find((person) => person.id === idOrText)?.display_name ?? idOrText;
+	}
+	return resolveResponsibleName(idOrText);
+}
+
+function formatGuestExpiry(value: string | null): string {
+	if (!value) return 'unbekannt';
+	const date = new Date(value);
+	return Number.isNaN(date.getTime()) ? value : date.toLocaleString('de-DE');
+}
 
 function onEvtPreviewInput() {
 	updateEvtPreviewToolbar();
@@ -228,9 +319,7 @@ function cancelEvtPreviewLink() {
 	evtPreviewLinkSavedRange = null;
 }
 
-const dirtyFields = new Set<string>();
-const savedFields = ref<Record<string, number>>({});
-let savedTimer: ReturnType<typeof setTimeout> | null = null;
+const { savedFields, markFieldDirty, showSavedIndicator, resetSavedIndicator } = useSavedIndicator();
 let suppressDirtyTracking = true;
 let applyingRemote = false; // plain boolean — set while WS update patches edit fields
 // Signature of the programs we last sent ourselves, used to ignore our own save
@@ -259,16 +348,7 @@ function programsSignature(
 function markDirty(...fields: string[]) {
 	if (suppressDirtyTracking || applyingRemote) return;
 	if (mode.value !== 'edit') return;
-	for (const f of fields) dirtyFields.add(f);
-}
-
-function showSavedIndicator() {
-	if (savedTimer) clearTimeout(savedTimer);
-	const snap: Record<string, number> = {};
-	for (const f of dirtyFields) snap[f] = Date.now();
-	dirtyFields.clear();
-	savedFields.value = snap;
-	savedTimer = setTimeout(() => { savedFields.value = {}; }, 2000);
+	markFieldDirty(...fields);
 }
 
 function openStatsDrawer() {
@@ -489,7 +569,7 @@ function clearLocalDraft() {
 }
 
 function writeLocalDraftNow(): boolean {
-	if (mode.value !== 'edit' || pendingLocalDraft.value) return false;
+	if (isGuestEdit.value || mode.value !== 'edit' || pendingLocalDraft.value) return false;
 	const draft: LocalEditDraft = {
 		version: 1,
 		activityId: id,
@@ -510,7 +590,7 @@ function retainCurrentGuidingThreadDraft(): boolean {
 }
 
 function scheduleLocalDraftWrite() {
-	if (mode.value !== 'edit' || suppressDirtyTracking || applyingRemote) return;
+	if (isGuestEdit.value || mode.value !== 'edit' || suppressDirtyTracking || applyingRemote) return;
 	if (localDraftWriteTimer) clearTimeout(localDraftWriteTimer);
 	localDraftWriteTimer = setTimeout(() => {
 		writeLocalDraftNow();
@@ -579,7 +659,9 @@ async function openPreview(att: Attachment) {
 	if (!isPreviewable(att)) return;
 	previewAttachment.value = att;
 	previewLoading.value = true;
-	const url = await getAttachmentBlobUrl(att.id);
+	const url = isGuestEdit.value
+		? await getAttachmentBlobUrl(att.id, guestToken.value)
+		: await getAttachmentBlobUrl(att.id);
 	previewBlobUrl.value = url;
 	previewLoading.value = false;
 }
@@ -593,7 +675,9 @@ function closePreview() {
 }
 
 async function downloadAttachment(att: Attachment) {
-	const url = await getAttachmentBlobUrl(att.id);
+	const url = isGuestEdit.value
+		? await getAttachmentBlobUrl(att.id, guestToken.value)
+		: await getAttachmentBlobUrl(att.id);
 	if (!url) return;
 	const a = document.createElement('a');
 	a.href = url;
@@ -607,15 +691,23 @@ async function downloadAttachment(att: Attachment) {
 // ---- Collaborative editing state -------------------------------------------
 const activeEditors = ref<string[]>([]);
 const sectionLocks = ref<Map<EditSection, string>>(new Map());
+const sectionLockOwners = ref<Map<EditSection, string>>(new Map());
 const myLockedSection = ref<EditSection | null>(null);
 
 function isLockedByOther(section: EditSection): boolean {
 	const locker = sectionLocks.value.get(section);
+	if (isGuestEdit.value && sectionLockOwners.value.get(section) === guestSocket.sessionId) return false;
 	return !!locker && locker !== user.value?.display_name;
 }
 function lockedBy(section: EditSection): string | null {
 	const locker = sectionLocks.value.get(section);
+	if (isGuestEdit.value && sectionLockOwners.value.get(section) === guestSocket.sessionId) return null;
 	return locker && locker !== user.value?.display_name ? locker : null;
+}
+
+function sendCollaborationMessage(message: Record<string, unknown>) {
+	if (isGuestEdit.value) guestSocket.send(message);
+	else wsSend(message);
 }
 
 function lockSection(section: EditSection) {
@@ -623,10 +715,10 @@ function lockSection(section: EditSection) {
 	if (myLockedSection.value === section) return;
 	// Unlock previous section if switching
 	if (myLockedSection.value) {
-		wsSend({ type: 'unlock', activity_id: id, section: myLockedSection.value });
+		sendCollaborationMessage({ type: 'unlock', activity_id: id, section: myLockedSection.value });
 	}
 	myLockedSection.value = section;
-	wsSend({ type: 'lock', activity_id: id, section });
+	sendCollaborationMessage({ type: 'lock', activity_id: id, section });
 }
 
 let unlockTimer: ReturnType<typeof setTimeout> | null = null;
@@ -642,18 +734,20 @@ function unlockSection(section: EditSection, event?: FocusEvent) {
 	unlockTimer = setTimeout(() => {
 		if (myLockedSection.value === section) {
 			myLockedSection.value = null;
-			wsSend({ type: 'unlock', activity_id: id, section });
+			sendCollaborationMessage({ type: 'unlock', activity_id: id, section });
 		}
 	}, 100);
 }
 
 // ---- Load ------------------------------------------------------------------
 const canView = computed(() => {
+	if (isGuestEdit.value) return true;
 	if (!user.value || !activity.value) return true; // don't block during loading
 	return canReadActivity(activity.value, user.value.display_name, user.value.department);
 });
 
 function canEditByScope(scope: 'none' | 'own' | 'same_dept' | 'all') {
+	if (isGuestEdit.value) return true;
 	if (!user.value || !activity.value) return false;
 	const isOwnResponsible = () => {
 		if (!user.value || !activity.value) return false;
@@ -675,6 +769,7 @@ const canEdit = computed(() => {
 });
 
 const canDelete = computed(() => {
+	if (isGuestEdit.value) return false;
 	const scope = myPermissions.value?.activity_edit_scope ?? 'none';
 	return canEditByScope(scope);
 });
@@ -796,63 +891,94 @@ function evtSubstituteVarsHtml(text: string, act: Activity, formUrl = ''): strin
 	return container.innerHTML;
 }
 
-// Cache for the event template so we only fetch it once
-let cachedEventTemplate: { dept: string; tpl: import('../types').EventTemplate | null } | null = null;
-
 function setEvtPreviewEditorHtml(html: string) {
+	eventPreviewBody.value = html;
 	nextTick(() => {
 		if (eventPreviewEditorRef.value) eventPreviewEditorRef.value.innerHTML = html;
 	});
 }
 
-async function openEventPreviewModal() {
+function applyEventTemplate(template: EventTemplate | null) {
 	if (!activity.value) return;
-	eventPreviewTitle.value = activity.value.title;
+	selectedEventTemplateId.value = template?.id ?? '';
+	if (!template && eventPublication.value) {
+		eventPreviewTitle.value = eventPublication.value.title;
+		setEvtPreviewEditorHtml(eventPublication.value.body_html);
+		eventPreviewBaseline = { title: eventPreviewTitle.value, body: eventPublication.value.body_html };
+		return;
+	}
+	eventPreviewTitle.value = template?.title
+		? evtSubstituteVarsPlain(replaceDateOffsets(template.title, activity.value.date), activity.value, eventFormUrl.value)
+		: activity.value.title;
+	const html = template ? evtSubstituteVarsHtml(template.body, activity.value, eventFormUrl.value) : '';
+	setEvtPreviewEditorHtml(html);
+	eventPreviewBaseline = { title: eventPreviewTitle.value, body: html };
+}
+
+function onEventTemplateChange(event: Event) {
+	const select = event.target as HTMLSelectElement;
+	if (select.value === selectedEventTemplateId.value) return;
+	const currentBody = eventPreviewEditorRef.value?.innerHTML ?? eventPreviewBody.value;
+	if ((eventPublication.value || eventPreviewTitle.value !== eventPreviewBaseline.title || currentBody !== eventPreviewBaseline.body) &&
+		!window.confirm('Deine bisherigen Änderungen werden durch die gewählte Vorlage ersetzt. Möchtest du fortfahren?')) {
+		select.value = selectedEventTemplateId.value;
+		return;
+	}
+	applyEventTemplate(eventTemplates.value.find(template => template.id === select.value) ?? null);
+}
+
+async function openEventPreviewModal(publication: EventPublication | null = null) {
+	if (!activity.value || eventTemplatesLoading.value) return;
+	const request = ++eventPreviewRequest;
+	eventTemplatesLoading.value = true;
+	eventTemplates.value = [];
+	selectedEventTemplateId.value = '';
+	eventError.value = null;
 	showEventPreview.value = true;
-	setEvtPreviewEditorHtml('');
-
-	const dept = activity.value.department;
-	if (!dept) return;
-
-	let tpl: import('../types').EventTemplate | null = null;
-	if (cachedEventTemplate && cachedEventTemplate.dept === dept) {
-		tpl = cachedEventTemplate.tpl;
+	if (publication) {
+		eventPreviewTitle.value = publication.title;
+		setEvtPreviewEditorHtml(publication.body_html);
+		eventPreviewBaseline = { title: publication.title, body: publication.body_html };
 	} else {
-		tpl = await fetchEventTemplate(dept);
-		cachedEventTemplate = { dept, tpl };
+		applyEventTemplate(null);
 	}
+	const templates = await fetchActivityTemplates(id);
+	if (request !== eventPreviewRequest) return;
+	eventTemplatesLoading.value = false;
+	if (!showEventPreview.value || !templates) return;
+	eventTemplates.value = templates.filter(template => template.department === activity.value?.department);
+	if (!publication) {
+		applyEventTemplate(eventTemplates.value.find(template => template.is_default) ?? null);
+	}
+}
 
-	if (tpl && (tpl.title || tpl.body) && activity.value) {
-		const title = replaceDateOffsets(tpl.title, activity.value.date);
-		eventPreviewTitle.value = evtSubstituteVarsPlain(title, activity.value, eventFormUrl.value);
-		setEvtPreviewEditorHtml(evtSubstituteVarsHtml(tpl.body, activity.value, eventFormUrl.value));
-	}
+function closeEventPreview() {
+	showEventPreview.value = false;
+	eventPreviewRequest++;
+	eventTemplatesLoading.value = false;
 }
 
 async function handlePublishEventClick() {
 	if (!activity.value) return;
 
-	// If already published, show existing publication data
-	if (eventPublication.value) {
-		eventPreviewTitle.value = eventPublication.value.title;
-		showEventPreview.value = true;
-		setEvtPreviewEditorHtml(eventPublication.value.body_html);
-		return;
-	}
-
 	// Check if a form exists for this activity
 	const existingForm = await fetchForm(id);
+	const baseUrl = configuredPublicBaseUrl();
+	if (eventPublication.value) {
+		eventFormUrl.value = existingForm && baseUrl ? `${baseUrl}/forms/${existingForm.public_slug}` : '';
+		await openEventPreviewModal(eventPublication.value);
+		return;
+	}
 	if (!existingForm) {
 		showNoFormForEventDialog.value = true;
 		return;
 	}
-	const baseUrl = configuredPublicBaseUrl();
 	if (!baseUrl) {
 		error.value = 'Öffentliche Basis-URL ist nicht konfiguriert.';
 		return;
 	}
 	eventFormUrl.value = `${baseUrl}/forms/${existingForm.public_slug}`;
-	await openEventPreviewModal();
+	await openEventPreviewModal(eventPublication.value);
 }
 
 async function publishWithoutForm() {
@@ -862,7 +988,7 @@ async function publishWithoutForm() {
 }
 
 async function confirmPublishEvent() {
-	if (!activity.value) return;
+	if (!activity.value || eventTemplatesLoading.value) return;
 	// Sync editor content before publishing
 	if (eventPreviewEditorRef.value) eventPreviewBody.value = eventPreviewEditorRef.value.innerHTML;
 	eventPublishing.value = true;
@@ -870,7 +996,7 @@ async function confirmPublishEvent() {
 	eventPublishing.value = false;
 	if (result) {
 		eventPublication.value = result;
-		showEventPreview.value = false;
+		closeEventPreview();
 	}
 }
 
@@ -1501,6 +1627,41 @@ const estimateSourceActivities = computed(() => {
 });
 
 onMounted(async () => {
+	if (isGuestEdit.value) {
+		try {
+			if (!/^[0-9a-f]{64}$/i.test(guestToken.value)) {
+				throw new Error('Gastlink ungültig oder abgelaufen.');
+			}
+			const res = await guestEditFetch('/activity');
+			if (!res.ok) {
+				const payload = await res.json().catch(() => null) as { error?: unknown } | null;
+				throw new Error(typeof payload?.error === 'string' ? payload.error : 'Gastlink ungültig oder abgelaufen.');
+			}
+			const payload = await res.json() as { activity: Activity; expires_at: string };
+			activity.value = payload.activity;
+			id = payload.activity.id;
+			guestAccessExpiresAt.value = payload.expires_at;
+			await fetchGuestEditPeople();
+			document.title = `${activity.value.title} – DPWeb`;
+			syncEditFields(activity.value);
+			captureEditSnapshot();
+			editAttachmentIdsSnapshot.value = [];
+			mode.value = 'edit';
+			attachments.value = await fetchAttachments(id, guestToken.value);
+			editAttachmentIdsSnapshot.value = attachments.value.map((item) => item.id);
+			await nextTick();
+			initProgEditors();
+			suppressDirtyTracking = false;
+			guestSocket.join(guestToken.value, id);
+		} catch (e) {
+			error.value = e instanceof Error ? e.message : 'Gastlink ungültig oder abgelaufen.';
+			activityMissingConfirmed.value = true;
+		} finally {
+			loading.value = false;
+		}
+		return;
+	}
+
 	const permissionTask = fetchMyPermissions().catch(() => null);
 	try {
 		await Promise.race([
@@ -1536,6 +1697,7 @@ onMounted(async () => {
 		if (activity.value && myPermissions.value && !canView.value) {
 			router.replace('/');
 		}
+		if (activity.value && canEdit.value) void loadGuestEditLink();
 	});
 
 	if (activity.value) {
@@ -1596,6 +1758,13 @@ onMounted(() => {
 	document.addEventListener('pointerdown', onDocumentPointerDown);
 	window.addEventListener('resize', onWindowResize);
 	window.addEventListener('dpw:before-maintenance-redirect', onBeforeMaintenanceRedirect);
+	todayLocalDateTimer = window.setInterval(() => {
+		todayLocalDate.value = localCalendarDate();
+	}, 60_000);
+});
+
+watch(canOpenEvaluation, (available) => {
+	if (!available) showEvaluation.value = false;
 });
 
 watch(activityActionsMenuOpen, async (open) => {
@@ -1608,17 +1777,22 @@ watch(activityActionsMenuOpen, async (open) => {
 });
 
 watch(() => config.MIDATA_ENABLED, () => {
-	if (activity.value) void refreshActivityMidataChildren();
+	if (!isGuestEdit.value && activity.value) void refreshActivityMidataChildren();
 });
 
 onUnmounted(() => {
+	resetProgProofreading();
+	if (todayLocalDateTimer !== null) {
+		window.clearInterval(todayLocalDateTimer);
+		todayLocalDateTimer = null;
+	}
 	expectedWeatherRequestSeq += 1;
 	if (expectedWeatherRequestController) {
 		expectedWeatherRequestController.abort();
 		expectedWeatherRequestController = null;
 	}
 	similarActivityEstimateRequestId += 1;
-	if (mode.value === 'edit' && !pendingLocalDraft.value) writeLocalDraftNow();
+	if (!isGuestEdit.value && mode.value === 'edit' && !pendingLocalDraft.value) writeLocalDraftNow();
 	detailUnmounted = true;
 	expectedGuidingThreadEchoes.clear();
 	if (localDraftWriteTimer) {
@@ -1626,7 +1800,6 @@ onUnmounted(() => {
 		localDraftWriteTimer = null;
 	}
 	if (autoSaveTimer) clearTimeout(autoSaveTimer);
-	if (savedTimer) clearTimeout(savedTimer);
 	stopAutoSaveInterval();
 	if (detailDeferredLoadTimer) {
 		clearTimeout(detailDeferredLoadTimer);
@@ -1643,7 +1816,8 @@ onUnmounted(() => {
 	window.removeEventListener('dragover', onWindowProgramDragOver);
 	stopProgramDragAutoScroll();
 	// Leave the activity and unlock any held section
-	wsLeave();
+	if (!isGuestEdit.value) wsLeave();
+	else guestSocket.disconnect();
 	document.title = 'DPWeb Aktivitäten';
 });
 
@@ -1676,7 +1850,7 @@ function syncEditFields(a: typeof activity.value) {
 // Only fields that changed remotely are patched into the edit form,
 // so Tab B's own uncommitted edits in other fields are never overwritten.
 watch(lastUpdatedActivity, (updated) => {
-	if (!updated || updated.id !== id) return;
+	if (isGuestEdit.value || !updated || updated.id !== id) return;
 
 	const ownGuidingThreadEcho = updated.guiding_thread === undefined
 		? undefined
@@ -1737,28 +1911,35 @@ watch(lastUpdatedActivity, (updated) => {
 });
 
 // ---- WS lock/presence handlers -------------------------------------------
-import { useWebSocket } from '../composables/useWebSocket';
-
-useWebSocket((e) => {
+function handleWsEvent(e: WsEvent) {
 	if (e.event === 'deleted' && e.id === id) {
 		activity.value = null;
 		void router.replace('/');
 	} else if (e.event === 'lock' && e.activity_id === id) {
 		sectionLocks.value.set(e.section, e.user);
+		if (e.owner_id) sectionLockOwners.value.set(e.section, e.owner_id);
+		else sectionLockOwners.value.delete(e.section);
 		sectionLocks.value = new Map(sectionLocks.value); // trigger reactivity
 	} else if (e.event === 'unlock' && e.activity_id === id) {
 		sectionLocks.value.delete(e.section);
+		sectionLockOwners.value.delete(e.section);
 		sectionLocks.value = new Map(sectionLocks.value);
 	} else if (e.event === 'editors' && e.activity_id === id) {
 		activeEditors.value = e.users.filter((u: string) => u !== user.value?.display_name);
 	} else if (e.event === 'locks_state' && e.activity_id === id) {
 		const m = new Map<EditSection, string>();
+		const owners = new Map<EditSection, string>();
 		for (const l of e.locks) {
 			m.set(l.section, l.user);
+			if (l.owner_id) owners.set(l.section, l.owner_id);
 		}
 		sectionLocks.value = m;
+		sectionLockOwners.value = owners;
 	}
-});
+}
+
+useWebSocket(handleWsEvent);
+const guestSocket = createGuestWebSocket(handleWsEvent);
 
 // ---- Helpers ---------------------------------------------------------------
 function formatDate(d: string): string {
@@ -1768,6 +1949,26 @@ function formatDate(d: string): string {
 		month: 'long',
 		year: 'numeric',
 	});
+}
+
+function localCalendarDate(): string {
+	const now = new Date();
+	const year = now.getFullYear();
+	const month = String(now.getMonth() + 1).padStart(2, '0');
+	const day = String(now.getDate()).padStart(2, '0');
+	return `${year}-${month}-${day}`;
+}
+
+function openEvaluation() {
+	todayLocalDate.value = localCalendarDate();
+	if (!canOpenEvaluation.value) return;
+	closeActivityActionsMenu();
+	showEvaluation.value = true;
+}
+
+function closeEvaluation() {
+	showEvaluation.value = false;
+	closeActivityActionsMenu();
 }
 
 // ---- Enter edit mode -------------------------------------------------------
@@ -1789,8 +1990,7 @@ function enterEdit() {
 	initProgEditors();
 	nextTick(() => {
 		suppressDirtyTracking = false;
-		dirtyFields.clear();
-		savedFields.value = {};
+		resetSavedIndicator();
 	});
 }
 
@@ -1800,7 +2000,19 @@ async function leaveEdit() {
 		if (progImageError.value) return;
 	}
 	void flushAutoSave({ skipFuzzyCheck: true });
+	resetProgProofreading();
 	mode.value = 'view';
+}
+
+async function closeGuestEdit() {
+	await Promise.all(pendingProgramImageUploads);
+	await flushAutoSave({ skipFuzzyCheck: true });
+	router.push('/');
+}
+
+function scrollToGuestSection(sectionId: string) {
+	if (!isGuestEdit.value) return;
+	document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 async function cancelEdit() {
@@ -1817,20 +2029,21 @@ async function cancelEdit() {
 	const snapshot = new Set(editAttachmentIdsSnapshot.value);
 	const addedDuringEdit = attachments.value.filter(a => !snapshot.has(a.id));
 	for (const att of addedDuringEdit) {
-		await deleteAttachment(att.id);
+		if (isGuestEdit.value) await deleteAttachment(att.id, guestToken.value);
+		else await deleteAttachment(att.id);
 	}
 	attachments.value = attachments.value.filter(a => snapshot.has(a.id));
 
 	restoreEditSnapshot();
 	initProgEditors();
-	dirtyFields.clear();
-	savedFields.value = {};
+	resetSavedIndicator();
 	await doSave();
 	if (!error.value) {
 		try {
 			for (const imageId of newProgramImageIds) await deleteUnusedProgramImage(imageId);
 			newProgramImageIds.clear();
 			progImageError.value = null;
+			resetProgProofreading();
 			mode.value = 'view';
 		} catch (e) {
 			error.value = formatApiError(e);
@@ -1838,8 +2051,7 @@ async function cancelEdit() {
 	}
 	nextTick(() => {
 		suppressDirtyTracking = false;
-		dirtyFields.clear();
-		savedFields.value = {};
+		resetSavedIndicator();
 	});
 }
 
@@ -1899,7 +2111,7 @@ function materialRespFiltered(i: number) {
 	const predefined = predefinedMaterials.value
 		.filter(m => !current.includes(m) && (q === '' || m.toLowerCase().includes(q)))
 		.map(m => ({ label: m, value: m }));
-	const people = users.value
+	const people = (isGuestEdit.value ? guestEditPeople.value : users.value)
 		.filter(u => !current.includes(u.id) && (q === '' || u.display_name.toLowerCase().includes(q)))
 		.map(u => ({ label: u.display_name, value: u.id }));
 	return [...predefined, ...people];
@@ -2098,10 +2310,12 @@ function addProgram() {
 	});
 }
 function removeProgram(i: number) {
+	resetProgProofreading();
 	const expandedKeys = new Set(expandedProgramKeys.value);
 	expandedKeys.delete(programEditorKey(editPrograms.value[i]));
 	expandedProgramKeys.value = expandedKeys;
 	editPrograms.value.splice(i, 1);
+	initProgEditors();
 }
 
 function updateProgramDragAutoScroll() {
@@ -2181,6 +2395,7 @@ function onProgramDrop(i: number, event: DragEvent) {
 	const from = draggedProgramIndex.value;
 	const to = i;
 	if (from !== to && from >= 0 && to >= 0 && from < editPrograms.value.length && to < editPrograms.value.length) {
+		resetProgProofreading();
 		const moved = editPrograms.value.splice(from, 1)[0];
 		editPrograms.value.splice(to, 0, moved);
 		markDirty('programs');
@@ -2258,7 +2473,8 @@ const progRespDropdown = ref<number | null>(null);
 function progRespFiltered(i: number) {
 	const q = (progRespSearch.value[i] ?? '').toLowerCase();
 	const current = editPrograms.value[i].responsible;
-	return users.value.filter(u => !current.includes(u.id) && (q === '' || u.display_name.toLowerCase().includes(q)));
+	return (isGuestEdit.value ? guestEditPeople.value : users.value)
+		.filter(u => !current.includes(u.id) && (q === '' || u.display_name.toLowerCase().includes(q)));
 }
 function addProgResponsible(i: number, id: string) {
 	if (!editPrograms.value[i].responsible.includes(id)) {
@@ -2302,6 +2518,174 @@ const newProgramImageIds = new Set<string>();
 const programImageUploadCount = ref(0);
 const progImageError = ref<string | null>(null);
 let progImagePickerTarget: { program: ProgramInput; range: Range | null } | null = null;
+type ProgramProofreadingState = {
+	status: 'ready' | 'stale';
+	htmlSnapshot: string;
+	text?: string;
+	matches?: ProofreadingMatch[];
+};
+const programProofreading = ref<Record<number, ProgramProofreadingState>>({});
+const proofreadControllers = new Map<number, AbortController>();
+const proofreadRequestTexts = new Map<number, string>();
+const proofreadRequestIds = new Map<number, number>();
+const proofreadTimers = new Map<number, number>();
+const proofreadObservedText = new Map<number, string>();
+const composingPrograms = new Set<number>();
+const compositionStartText = new Map<number, string>();
+const compositionNeedsCheck = new Set<number>();
+const applyingProofreading = new Set<number>();
+const selectedProofreadingMatch = ref<Record<number, number>>({});
+const proofreadingPopoverStyle = ref<Record<number, Record<string, string>>>({});
+const dictionaryPending = ref<Record<number, boolean>>({});
+const dictionaryRequests = new Map<number, symbol>();
+const PROOFREAD_DEBOUNCE_MS = 1500;
+const proofreadingHighlightName = 'program-proofreading';
+const proofreadingEnabled = computed(() => user.value?.proofreading_enabled !== false);
+
+type HighlightRegistry = {
+	set(name: string, highlight: unknown): void;
+	delete(name: string): boolean;
+};
+const highlightSupport = globalThis as typeof globalThis & {
+	Highlight?: new (...ranges: Range[]) => unknown;
+	CSS?: typeof CSS & { highlights?: HighlightRegistry };
+};
+
+function updateProofreadingHighlights() {
+	const registry = highlightSupport.CSS?.highlights;
+	const Highlight = highlightSupport.Highlight;
+	if (!registry || !Highlight) return;
+	const ranges: Range[] = [];
+	for (const [key, state] of Object.entries(programProofreading.value)) {
+		const editor = progEditorRefs.value[Number(key)];
+		if (!editor || state.status !== 'ready' || !proofreadingResultIsCurrent(editor, state.htmlSnapshot)) continue;
+		const text = getProgramText(editor);
+		for (const match of state.matches ?? []) {
+			const range = getProofreadingRange(text, match.offset, match.length);
+			if (range) ranges.push(range);
+		}
+	}
+	if (ranges.length) registry.set(proofreadingHighlightName, new Highlight(...ranges));
+	else registry.delete(proofreadingHighlightName);
+}
+
+function selectProofreadingAtPoint(i: number, event: MouseEvent) {
+	const editor = progEditorRefs.value[i];
+	const state = programProofreading.value[i];
+	if (!editor || state?.status !== 'ready' || !proofreadingResultIsCurrent(editor, state.htmlSnapshot)) return;
+	const text = getProgramText(editor);
+	const index = (state.matches ?? []).findIndex(match => {
+		const range = getProofreadingRange(text, match.offset, match.length);
+		return range && typeof range.getClientRects === 'function' && Array.from(range.getClientRects()).some(rect =>
+			event.clientX >= rect.left && event.clientX <= rect.right &&
+			event.clientY >= rect.top && event.clientY <= rect.bottom);
+	});
+	if (index >= 0) selectProofreadingMatch(i, index);
+}
+
+function selectProofreadingMatch(i: number, index: number) {
+	const editor = progEditorRefs.value[i];
+	const state = programProofreading.value[i];
+	const match = state?.matches?.[index];
+	if (!editor || state?.status !== 'ready' || !match ||
+		!proofreadingResultIsCurrent(editor, state.htmlSnapshot)) return;
+	const range = getProofreadingRange(getProgramText(editor), match.offset, match.length);
+	if (!range) {
+		closeProgProofreading(i);
+		return;
+	}
+	const wrapper = editor.parentElement;
+	if (!wrapper) return;
+	const anchor = typeof range.getBoundingClientRect === 'function' ? range.getBoundingClientRect() : editor.getBoundingClientRect();
+	const container = wrapper.getBoundingClientRect();
+	proofreadingPopoverStyle.value[i] = {
+		left: `${Math.max(0, Math.min(anchor.left - container.left, container.width - 260))}px`,
+		top: `${anchor.bottom - container.top + 4}px`,
+	};
+	selectedProofreadingMatch.value[i] = index;
+}
+
+function dictionaryWord(i: number, match: ProofreadingMatch): string | null {
+	if (match.rule.issueType !== 'misspelling') return null;
+	const word = programProofreading.value[i]?.text?.slice(match.offset, match.offset + match.length).normalize('NFC') ?? '';
+	if (word.length > 100 || new TextEncoder().encode(word).length > 256 ||
+		!/^\p{L}+(?:[-'’]\p{L}+)*$/u.test(word)) return null;
+	return word;
+}
+
+async function addKnownWord(i: number, match: ProofreadingMatch) {
+	const state = programProofreading.value[i];
+	const editor = progEditorRefs.value[i];
+	const word = dictionaryWord(i, match);
+	if (!state || state.status !== 'ready' || !editor || !word ||
+		!proofreadingResultIsCurrent(editor, state.htmlSnapshot) || dictionaryPending.value[i]) return;
+	const request = Symbol();
+	dictionaryRequests.set(i, request);
+	dictionaryPending.value[i] = true;
+	try {
+		const response = await apiFetch('/api/proofreading/dictionary', {
+			method: 'POST',
+			body: JSON.stringify({ word }),
+		});
+		const result = await response.json() as { added?: unknown };
+		if (!response.ok || result.added !== true) {
+			throw new Error('Dictionary request failed');
+		}
+		for (const [key, activeEditor] of Object.entries(progEditorRefs.value)) {
+			if (!activeEditor) continue;
+			const index = Number(key);
+			invalidateProgProofreading(index);
+			scheduleProgProofreading(index, activeEditor);
+		}
+	} catch {
+		if (dictionaryRequests.get(i) === request && programProofreading.value[i] === state &&
+			progEditorRefs.value[i] === editor && state.matches?.[selectedProofreadingMatch.value[i]] === match) {
+			console.warn('Proofreading dictionary request failed.');
+		}
+	} finally {
+		if (dictionaryRequests.get(i) === request) {
+			dictionaryRequests.delete(i);
+			delete dictionaryPending.value[i];
+		}
+	}
+}
+
+function clearProgProofreadingTimer(i: number) {
+	const timer = proofreadTimers.get(i);
+	if (timer !== undefined) window.clearTimeout(timer);
+	proofreadTimers.delete(i);
+}
+
+function resetProgProofreading(preserveComposition = false) {
+	for (const i of new Set([...proofreadTimers.keys(), ...proofreadControllers.keys()])) {
+		clearProgProofreadingTimer(i);
+		cancelProgProofreadingRequest(i);
+	}
+	proofreadObservedText.clear();
+	if (!preserveComposition) {
+		composingPrograms.clear();
+		compositionStartText.clear();
+		compositionNeedsCheck.clear();
+	}
+	programProofreading.value = {};
+	selectedProofreadingMatch.value = {};
+	proofreadingPopoverStyle.value = {};
+	dictionaryPending.value = {};
+	dictionaryRequests.clear();
+	updateProofreadingHighlights();
+}
+watch(proofreadingEnabled, enabled => {
+	if (!enabled) {
+		resetProgProofreading(true);
+		return;
+	}
+	for (const [key, editor] of Object.entries(progEditorRefs.value)) {
+		if (!editor) continue;
+		const index = Number(key);
+		if (composingPrograms.has(index)) compositionNeedsCheck.add(index);
+		else scheduleProgProofreading(index, editor);
+	}
+}, { flush: 'sync' });
 
 function programEditorKey(program: ProgramInput): string {
 	let key = progEditorKeys.get(program);
@@ -2315,8 +2699,14 @@ function programEditorKey(program: ProgramInput): string {
 function setProgEditorRef(el: unknown, program: ProgramInput) {
 	if (el instanceof HTMLElement) {
 		progEditorElements.set(program, el);
-		if (!progImageRenderers.has(el)) progImageRenderers.set(el, new ProgramImageRenderer());
+		if (!progImageRenderers.has(el)) {
+			progImageRenderers.set(el, new ProgramImageRenderer(undefined, isGuestEdit.value ? guestToken.value : undefined));
+		}
 		syncProgEditor(el, program);
+		const index = editPrograms.value.indexOf(program);
+		if (index >= 0 && !proofreadObservedText.has(index)) {
+			proofreadObservedText.set(index, getProgramText(el).text);
+		}
 	} else {
 		const previous = progEditorElements.get(program);
 		progEditorElements.delete(program);
@@ -2330,9 +2720,223 @@ function setProgEditorRef(el: unknown, program: ProgramInput) {
 	}
 }
 
+function cancelProgProofreadingRequest(i: number) {
+	proofreadControllers.get(i)?.abort();
+	proofreadControllers.delete(i);
+	proofreadRequestTexts.delete(i);
+	proofreadRequestIds.set(i, (proofreadRequestIds.get(i) ?? 0) + 1);
+}
+
+function invalidateProgProofreading(i: number) {
+	const state = programProofreading.value[i];
+	clearProgProofreadingTimer(i);
+	cancelProgProofreadingRequest(i);
+	delete selectedProofreadingMatch.value[i];
+	delete proofreadingPopoverStyle.value[i];
+	if (!state) return;
+	programProofreading.value[i] = {
+		status: 'stale',
+		htmlSnapshot: state.htmlSnapshot,
+	};
+	updateProofreadingHighlights();
+}
+
+function closeProgProofreading(i: number) {
+	clearProgProofreadingTimer(i);
+	cancelProgProofreadingRequest(i);
+	delete programProofreading.value[i];
+	delete selectedProofreadingMatch.value[i];
+	delete proofreadingPopoverStyle.value[i];
+	updateProofreadingHighlights();
+}
+
+async function checkProgDescription(i: number) {
+	const editor = progEditorRefs.value[i];
+	if (!proofreadingEnabled.value || !editor || isLockedByOther(`program_${i}`)) return;
+	clearProgProofreadingTimer(i);
+	const text = getProgramText(editor).text;
+	if (proofreadControllers.has(i) && proofreadRequestTexts.get(i) === text) return;
+	cancelProgProofreadingRequest(i);
+	if (!text.trim()) {
+		closeProgProofreading(i);
+		return;
+	}
+
+	const requestId = proofreadRequestIds.get(i)!;
+	const controller = new AbortController();
+	proofreadControllers.set(i, controller);
+	proofreadRequestTexts.set(i, text);
+	const timeout = window.setTimeout(() => controller.abort(), 35000);
+	try {
+		const response = await apiFetch('/api/proofreading/check', {
+			method: 'POST',
+			body: JSON.stringify({ text }),
+			signal: controller.signal,
+		});
+		const result = await response.json() as { matches?: unknown };
+		if (!response.ok) {
+			throw new Error('Proofreading request failed');
+		}
+		if (!Array.isArray(result.matches)) {
+			throw new Error('Invalid proofreading response');
+		}
+		if (proofreadRequestIds.get(i) !== requestId) return;
+		if (controller.signal.aborted) throw new Error('Proofreading request timed out');
+		if (getProgramText(editor).text !== text) {
+			invalidateProgProofreading(i);
+			return;
+		}
+		const oldState = programProofreading.value[i];
+		const selected = oldState?.status === 'ready'
+			? oldState.matches?.[selectedProofreadingMatch.value[i]]
+			: undefined;
+		const matches = result.matches as ProofreadingMatch[];
+		const selectedIndex = selected ? matches.findIndex(match =>
+			match.offset === selected.offset && match.length === selected.length &&
+			match.rule?.id === selected.rule?.id && match.message === selected.message) : -1;
+		if (selectedIndex < 0) {
+			delete selectedProofreadingMatch.value[i];
+			delete proofreadingPopoverStyle.value[i];
+		} else {
+			selectedProofreadingMatch.value[i] = selectedIndex;
+		}
+		programProofreading.value[i] = {
+			status: 'ready',
+			htmlSnapshot: editor.innerHTML,
+			text,
+			matches,
+		};
+		updateProofreadingHighlights();
+	} catch {
+		if (proofreadRequestIds.get(i) !== requestId) return;
+		const state = programProofreading.value[i];
+		if (state?.status === 'ready' && !proofreadingResultIsCurrent(editor, state.htmlSnapshot)) {
+			invalidateProgProofreading(i);
+		}
+		console.warn('Proofreading check failed or timed out.');
+	} finally {
+		window.clearTimeout(timeout);
+		if (proofreadControllers.get(i) === controller) {
+			proofreadControllers.delete(i);
+			proofreadRequestTexts.delete(i);
+		}
+	}
+}
+
+function applyProgProofreadingSuggestion(i: number, match: ProofreadingMatch, replacement: string) {
+	const state = programProofreading.value[i];
+	const editor = progEditorRefs.value[i];
+	if (!state || state.status !== 'ready' || !state.matches?.includes(match) ||
+		!editor || isLockedByOther(`program_${i}`)) return;
+	if (!proofreadingResultIsCurrent(editor, state.htmlSnapshot)) {
+		invalidateProgProofreading(i);
+		return;
+	}
+	const currentText = getProgramText(editor);
+	const range = getProofreadingRange(currentText, match.offset, match.length);
+	if (!range) {
+		closeProgProofreading(i);
+		return;
+	}
+	const selection = window.getSelection();
+	if (!selection) {
+		console.warn('Proofreading correction could not select text.');
+		return;
+	}
+	editor.focus();
+	selection.removeAllRanges();
+	selection.addRange(range);
+	applyingProofreading.add(i);
+	let applied = false;
+	try {
+		applied = document.execCommand('insertText', false, replacement);
+	} catch {
+		applied = false;
+	} finally {
+		applyingProofreading.delete(i);
+	}
+	if (!applied) {
+		selection.removeAllRanges();
+		console.warn('Proofreading correction could not be applied.');
+		onProgDescInput(i);
+		return;
+	}
+	const newText = getProgramText(editor).text;
+	const end = match.offset + match.length;
+	const expected = currentText.text.slice(0, match.offset) + replacement + currentText.text.slice(end);
+	if (newText === expected && newText !== currentText.text) {
+		clearProgProofreadingTimer(i);
+		cancelProgProofreadingRequest(i);
+		// Only remap after verifying the editor made exactly the intended UTF-16 replacement.
+		const delta = replacement.length - match.length;
+		const matches = (state.matches ?? []).filter(other =>
+			other.offset + other.length <= match.offset || other.offset >= end
+		).map(other => other.offset >= end ? { ...other, offset: other.offset + delta } : other);
+		programProofreading.value[i] = { status: 'ready', htmlSnapshot: editor.innerHTML, text: newText, matches };
+		proofreadObservedText.set(i, newText);
+		delete selectedProofreadingMatch.value[i];
+		delete proofreadingPopoverStyle.value[i];
+		updateProofreadingHighlights();
+		scheduleProgProofreading(i, editor);
+	} else if (newText === currentText.text) {
+		delete selectedProofreadingMatch.value[i];
+	}
+	onProgDescInput(i);
+}
+
+function scheduleProgProofreading(i: number, editor: HTMLElement) {
+	clearProgProofreadingTimer(i);
+	if (!proofreadingEnabled.value || !getProgramText(editor).text.trim() || composingPrograms.has(i)) return;
+	const timer = window.setTimeout(() => {
+		proofreadTimers.delete(i);
+		if (mode.value === 'edit' && progEditorRefs.value[i] === editor && !isLockedByOther(`program_${i}`)) {
+			void checkProgDescription(i);
+		}
+	}, PROOFREAD_DEBOUNCE_MS);
+	proofreadTimers.set(i, timer);
+}
+
+function onProgCompositionStart(i: number) {
+	composingPrograms.add(i);
+	const editor = progEditorRefs.value[i];
+	if (editor) compositionStartText.set(i, getProgramText(editor).text);
+	if (proofreadTimers.has(i)) compositionNeedsCheck.add(i);
+	clearProgProofreadingTimer(i);
+}
+
+function onProgCompositionEnd(i: number) {
+	composingPrograms.delete(i);
+	onProgDescInput(i);
+	const editor = progEditorRefs.value[i];
+	if (editor && (compositionNeedsCheck.has(i) || compositionStartText.get(i) !== getProgramText(editor).text)) {
+		scheduleProgProofreading(i, editor);
+	}
+	compositionStartText.delete(i);
+	compositionNeedsCheck.delete(i);
+}
+
 function onProgDescInput(i: number) {
+	if (applyingProofreading.has(i)) return;
 	const el = progEditorRefs.value[i];
-	if (el && editPrograms.value[i]) editPrograms.value[i].description = serializeProgramDescription(el);
+	if (!el || !editPrograms.value[i]) return;
+	const text = getProgramText(el).text;
+	const previousText = proofreadObservedText.get(i);
+	const state = programProofreading.value[i];
+	if (previousText !== text) {
+		proofreadObservedText.set(i, text);
+		invalidateProgProofreading(i);
+		if (text.trim()) {
+			scheduleProgProofreading(i, el);
+		} else {
+			delete programProofreading.value[i];
+			updateProofreadingHighlights();
+		}
+	} else if (state?.status === 'ready' && state.htmlSnapshot !== el.innerHTML) {
+		state.htmlSnapshot = el.innerHTML;
+		delete selectedProofreadingMatch.value[i];
+		updateProofreadingHighlights();
+	}
+	editPrograms.value[i].description = serializeProgramDescription(el);
 	markDirty(`prog_${i}_desc`);
 	updateProgToolbar(i);
 }
@@ -2342,6 +2946,13 @@ async function renderProgImages(el: HTMLElement) {
 		await progImageRenderers.get(el)?.render(el);
 	} catch (e) {
 		progImageError.value = formatApiError(e);
+	} finally {
+		const index = editPrograms.value.findIndex(program => progEditorElements.get(program) === el);
+		const state = programProofreading.value[index];
+		if (state?.status === 'ready' && state.text === getProgramText(el).text) {
+			state.htmlSnapshot = el.innerHTML;
+			updateProofreadingHighlights();
+		}
 	}
 }
 
@@ -2355,7 +2966,9 @@ function syncProgEditor(el: HTMLElement, program: ProgramInput) {
 }
 
 async function deleteUnusedProgramImage(imageId: string) {
-	const response = await apiFetch(`/api/program-images/${imageId}`, { method: 'DELETE' });
+	const response = isGuestEdit.value
+		? await guestEditFetch(`/program-images/${imageId}`, { method: 'DELETE' })
+		: await apiFetch(`/api/program-images/${imageId}`, { method: 'DELETE' });
 	if (!response.ok && response.status !== 404) throw new Error(await response.text());
 }
 
@@ -2383,7 +2996,9 @@ function insertProgPaste(program: ProgramInput, el: HTMLElement, paste: ProgramP
 		for (const upload of paste.uploads) {
 			const marker = el.querySelector(`[data-program-image-upload="${upload.marker}"]`);
 			try {
-				const image = await uploadAttachment(id, upload.file, true);
+				const image = isGuestEdit.value
+					? await uploadAttachment(id, upload.file, true, guestToken.value)
+					: await uploadAttachment(id, upload.file, true);
 				if (!image) throw new Error(error.value || 'Bild konnte nicht hochgeladen werden. Bitte erneut versuchen.');
 				const index = editPrograms.value.indexOf(program);
 				if (!marker || !el.contains(marker) || index < 0 || !el.isConnected || mode.value !== 'edit') {
@@ -2583,7 +3198,12 @@ function initProgEditors() {
 		for (let i = 0; i < editPrograms.value.length; i++) {
 			const el = progEditorRefs.value[i];
 			const program = editPrograms.value[i];
-			if (el && program) syncProgEditor(el, program);
+			if (el && program) {
+				const oldHtml = el.innerHTML;
+				syncProgEditor(el, program);
+				if (el.innerHTML !== oldHtml) closeProgProofreading(i);
+				proofreadObservedText.set(i, getProgramText(el).text);
+			}
 		}
 	});
 }
@@ -2683,7 +3303,9 @@ async function processNextUpload() {
 			showDuplicateDialog.value = true;
 			return; // wait for user decision
 		}
-		const att = await uploadAttachment(id, file);
+		const att = isGuestEdit.value
+			? await uploadAttachment(id, file, false, guestToken.value)
+			: await uploadAttachment(id, file);
 		if (att) attachments.value.push(att);
 		pendingUploadIndex++;
 	}
@@ -2692,11 +3314,14 @@ async function processNextUpload() {
 
 async function onDuplicateReplace() {
 	if (duplicateAttId.value) {
-		await deleteAttachment(duplicateAttId.value);
+		if (isGuestEdit.value) await deleteAttachment(duplicateAttId.value, guestToken.value);
+		else await deleteAttachment(duplicateAttId.value);
 		attachments.value = attachments.value.filter(a => a.id !== duplicateAttId.value);
 	}
 	if (duplicateFile.value) {
-		const att = await uploadAttachment(id, duplicateFile.value);
+		const att = isGuestEdit.value
+			? await uploadAttachment(id, duplicateFile.value, false, guestToken.value)
+			: await uploadAttachment(id, duplicateFile.value);
 		if (att) attachments.value.push(att);
 	}
 	showDuplicateDialog.value = false;
@@ -2714,7 +3339,10 @@ function onDuplicateSkip() {
 	processNextUpload();
 }
 async function removeAttachment(attId: string) {
-	if (await deleteAttachment(attId)) {
+	const deleted = isGuestEdit.value
+		? await deleteAttachment(attId, guestToken.value)
+		: await deleteAttachment(attId);
+	if (deleted) {
 		attachments.value = attachments.value.filter(a => a.id !== attId);
 	}
 }
@@ -2939,11 +3567,18 @@ async function doSave(opts: { skipFuzzyCheck?: boolean } = {}) {
 	const update = (async () => {
 		if (previousUpdate) await previousUpdate;
 		lastSavedProgramsJson = programsSignature(input.programs);
-		const expectedEcho = !detailUnmounted && input.guiding_thread !== undefined && connected.value
+		const expectedEcho = !isGuestEdit.value && !detailUnmounted && input.guiding_thread !== undefined && connected.value
 			? { value: input.guiding_thread }
 			: null;
 		if (expectedEcho) expectedGuidingThreadEchoes.add(expectedEcho);
-		const saved = await updateActivity(id, input);
+		let saved: boolean;
+		if (isGuestEdit.value) {
+			const updated = await updateGuestActivity(input, guestToken.value, activity.value?.updated_at ?? '');
+			saved = !!updated;
+			if (updated) activity.value = updated;
+		} else {
+			saved = await updateActivity(id, input);
+		}
 		if (!saved && expectedEcho) expectedGuidingThreadEchoes.delete(expectedEcho);
 		return saved;
 	})();
@@ -3014,25 +3649,103 @@ async function fetchShareLink() {
 	}
 }
 
-function copyShareLink() {
+async function loadGuestEditLink() {
+	if (!activity.value || isGuestEdit.value || !canEdit.value) return;
+	guestLinkMetadataLoading.value = true;
+	try {
+		const res = await apiFetch(`/api/activities/${id}/guest-edit-link`);
+		if (!res.ok) throw new Error(await res.text());
+		const data = await res.json() as { expires_at?: string | null; max_expires_in_days?: number };
+		guestLinkExpiresAt.value = data.expires_at ?? null;
+		const maxDays = data.max_expires_in_days;
+		if (typeof maxDays === 'number' && Number.isInteger(maxDays) && maxDays >= 1 && maxDays <= 30) {
+			guestLinkMaxDays.value = maxDays;
+			guestLinkDays.value = Math.min(guestLinkDays.value, maxDays);
+		}
+	} catch (e) {
+		error.value = e instanceof Error ? e.message : 'Gastlink konnte nicht geladen werden.';
+	} finally {
+		guestLinkMetadataLoading.value = false;
+	}
+}
+
+async function createGuestEditLink() {
+	if (!activity.value || !canEdit.value || !guestLinkDaysValid.value) return;
+	guestLinkLoading.value = true;
+	try {
+		const res = await apiFetch(`/api/activities/${id}/guest-edit-link`, {
+			method: 'POST',
+			body: JSON.stringify({ expires_in_days: guestLinkDays.value }),
+		});
+		if (!res.ok) throw new Error(await res.text());
+		const data = await res.json() as { share_url: string; expires_at: string };
+		guestLinkUrl.value = data.share_url;
+		guestLinkExpiresAt.value = data.expires_at;
+	} catch (e) {
+		error.value = e instanceof Error ? e.message : 'Gastlink konnte nicht erstellt werden.';
+	} finally {
+		guestLinkLoading.value = false;
+	}
+}
+
+async function copyGuestEditLink() {
+	if (!guestLinkUrl.value) return;
+	try {
+		await navigator.clipboard.writeText(guestLinkUrl.value);
+		guestLinkCopied.value = true;
+		setTimeout(() => { guestLinkCopied.value = false; }, 2000);
+	} catch (e) {
+		error.value = e instanceof Error ? e.message : 'Link konnte nicht kopiert werden.';
+	}
+}
+
+async function revokeGuestEditLink() {
+	if (!guestLinkExpiresAt.value || !canEdit.value
+		|| !confirm('Der Gast-Editierlink wird sofort ungültig. Fortfahren?')) return;
+	try {
+		const res = await apiFetch(`/api/activities/${id}/guest-edit-link`, { method: 'DELETE' });
+		if (!res.ok) throw new Error(await res.text());
+		guestLinkUrl.value = null;
+		guestLinkExpiresAt.value = null;
+	} catch (e) {
+		error.value = e instanceof Error ? e.message : 'Gastlink konnte nicht widerrufen werden.';
+	}
+}
+
+async function copyShareLink() {
 	if (!canShareActivity.value || !shareToken.value) return;
 	const baseUrl = configuredPublicBaseUrl();
 	const url = shareUrl.value || (baseUrl ? `${baseUrl}/shared/${shareToken.value}` : '');
 	if (!url) return;
-	navigator.clipboard.writeText(url);
-	shareCopied.value = true;
-	setTimeout(() => { shareCopied.value = false; }, 2000);
+	try {
+		await navigator.clipboard.writeText(url);
+		shareCopied.value = true;
+		setTimeout(() => { shareCopied.value = false; }, 2000);
+	} catch (e) {
+		error.value = e instanceof Error ? e.message : 'Leselink konnte nicht kopiert werden.';
+	}
+}
+
+function openShareDialog() {
+	shareSelection.value = 'read';
+	shareDialogOpen.value = true;
+	if (canShareActivity.value && !shareToken.value && !shareLoading.value) void fetchShareLink();
+}
+
+function closeShareDialog() {
+	shareDialogOpen.value = false;
 }
 </script>
 
 <template>
-	<header class="header">
+	<PublicPageHeader v-if="isGuestEdit" label="Gastbearbeitung" />
+	<header v-else class="header">
 		<button class="btn-back" @click="flushAutoSave(); router.push('/')">
 			<ArrowLeft class="btn-icon" :size="16" aria-hidden="true" />
 			Zurück
 		</button>
 		<div class="header-right">
-			<div v-if="activity && mode === 'view'" ref="activityActionsMenuRef" class="activity-actions-mobile">
+			<div v-if="!isGuestEdit && activity && mode === 'view' && !showEvaluation" ref="activityActionsMenuRef" class="activity-actions-mobile">
 				<button
 					type="button"
 					class="activity-actions-mobile-toggle"
@@ -3110,17 +3823,15 @@ function copyShareLink() {
 					<button
 						type="button"
 						class="activity-actions-mobile-item"
-						:class="{ 'activity-actions-mobile-item--active': shareCopied }"
-						:disabled="!canShareActivity || shareLoading || !shareToken"
-						@click="closeActivityActionsMenu(); copyShareLink()"
+						:disabled="!canShareActivity || shareLoading"
+						@click="closeActivityActionsMenu(); openShareDialog()"
 					>
-						<Check v-if="shareCopied" class="btn-icon" :size="16" aria-hidden="true" />
-						<Share2 v-else class="btn-icon" :size="16" aria-hidden="true" />
-						<span>{{ shareCopied ? 'Kopiert' : (shareLoading ? 'Teilen…' : 'Teilen') }}</span>
+						<Share2 class="btn-icon" :size="16" aria-hidden="true" />
+						<span>{{ shareLoading ? 'Teilen…' : 'Teilen' }}</span>
 					</button>
 				</div>
 			</div>
-			<div class="activity-actions-desktop">
+			<div v-if="!showEvaluation" class="activity-actions-desktop">
 				<router-link
 					v-if="activity && mode === 'view' && canForms"
 					:to="`/activities/${id}/forms`"
@@ -3184,22 +3895,41 @@ function copyShareLink() {
 					<FileText class="btn-icon" :size="16" aria-hidden="true" />
 					Word-Export
 				</button>
-				<div v-if="activity && mode === 'view'" class="share-link-wrap">
-					<button
-						class="btn-mail"
-						:class="{ 'btn-mail--active': shareCopied }"
-						:title="shareButtonTitle"
-						:disabled="!canShareActivity || shareLoading || !shareToken"
-						@click="copyShareLink"
-					>
-						<Check v-if="shareCopied" class="btn-icon" :size="16" aria-hidden="true" />
-						<Share2 v-else class="btn-icon" :size="16" aria-hidden="true" />
-						{{ shareCopied ? 'Kopiert' : (shareLoading ? 'Teilen…' : 'Teilen') }}
-					</button>
-				</div>
+				<button
+					v-if="activity && mode === 'view'"
+					type="button"
+					class="btn-mail"
+					:title="shareButtonTitle"
+					:disabled="!canShareActivity || shareLoading"
+					@click="openShareDialog"
+				>
+					<Share2 class="btn-icon" :size="16" aria-hidden="true" />
+					{{ shareLoading ? 'Teilen…' : 'Teilen' }}
+				</button>
 			</div>
 			<button
-				v-if="activity && mode === 'view'"
+				v-if="activity && mode === 'view' && !showEvaluation"
+				type="button"
+				class="btn-mail"
+				:disabled="!canOpenEvaluation"
+				:title="canOpenEvaluation ? 'Auswertung öffnen' : 'Auswertung ist erst am Aktivitätstag verfügbar'"
+				@click="openEvaluation"
+			>
+				<ClipboardList class="btn-icon" :size="16" aria-hidden="true" />
+				Auswertung
+			</button>
+			<button
+				v-else-if="activity && mode === 'view' && showEvaluation"
+				type="button"
+				class="btn-mail"
+				title="Zur Aktivität zurückkehren"
+				@click="closeEvaluation"
+			>
+				<ArrowLeft class="btn-icon" :size="16" aria-hidden="true" />
+				Aktivität
+			</button>
+			<button
+				v-if="activity && mode === 'view' && !showEvaluation && !isGuestEdit"
 				class="btn-toggle"
 				:class="'btn-primary'"
 				:disabled="!canEdit"
@@ -3210,7 +3940,7 @@ function copyShareLink() {
 				Bearbeiten
 			</button>
 			<button
-				v-else-if="activity && mode === 'edit'"
+				v-if="activity && mode === 'edit'"
 				class="btn-toggle btn-mail"
 				@click="leaveEdit"
 			>
@@ -3220,8 +3950,116 @@ function copyShareLink() {
 		</div>
 	</header>
 
+	<div
+		v-if="shareDialogOpen && activity && mode === 'view' && !isGuestEdit"
+		class="modal-backdrop"
+		@click.self="closeShareDialog"
+	>
+		<div class="modal share-dialog" role="dialog" aria-modal="true" aria-labelledby="share-dialog-title">
+			<div class="share-dialog__heading">
+				<h2 id="share-dialog-title" class="modal-title">Aktivität teilen</h2>
+			</div>
+			<fieldset class="share-dialog__options">
+				<legend class="share-dialog__legend">Art des Freigabelinks</legend>
+				<label class="share-dialog__option" :class="{ 'share-dialog__option--selected': shareSelection === 'read' }">
+					<input v-model="shareSelection" type="radio" name="activity-share-type" value="read" />
+					<span>
+						<strong>Leselink</strong>
+						<span>Öffentliche Leseansicht, ohne Bearbeitungsrechte.</span>
+					</span>
+				</label>
+				<label
+					v-if="canEdit"
+					class="share-dialog__option"
+					:class="{ 'share-dialog__option--selected': shareSelection === 'guest' }"
+				>
+					<input v-model="shareSelection" type="radio" name="activity-share-type" value="guest" />
+					<span>
+						<strong>Gast-Editierlink</strong>
+						<span>Bearbeitung ab Roter Faden, zeitlich begrenzt.</span>
+					</span>
+				</label>
+			</fieldset>
+			<div v-if="shareSelection === 'read'" class="share-dialog__panel">
+				<p class="modal-warning">Der Leselink zeigt die Aktivität, erlaubt aber keine Änderungen.</p>
+				<p v-if="!shareToken && shareLoading" class="share-dialog__status">Leselink wird erstellt…</p>
+				<p v-else-if="!shareToken" class="share-dialog__status">Leselink ist derzeit nicht verfügbar.</p>
+				<div class="modal-actions">
+					<button type="button" class="btn-primary" :disabled="!shareToken" @click="copyShareLink">
+						{{ shareCopied ? 'Kopiert' : 'Leselink kopieren' }}
+					</button>
+				</div>
+			</div>
+			<div v-else-if="canEdit" class="guest-link-manager share-dialog__panel">
+				<p class="modal-warning">Der Gast kann den Roten Faden und die folgenden Aktivitätsbereiche bearbeiten, aber keine Formulare verwalten oder veröffentlichen.</p>
+				<label class="guest-link-manager__expiry">
+					Gültigkeit:
+					<input
+						v-model.number="guestLinkDays"
+						type="number"
+						min="1"
+						:max="guestLinkMaxDays"
+						step="1"
+						:disabled="guestLinkMetadataLoading"
+						inputmode="numeric"
+						aria-label="Gültigkeit in Tagen"
+					/>
+					Tage
+					<span>(höchstens {{ guestLinkMaxDays }} Tage)</span>
+				</label>
+				<p v-if="guestLinkExpiresAt" class="guest-link-manager__status">
+					Aktueller Link läuft ab: {{ formatGuestExpiry(guestLinkExpiresAt) }}.
+					<span v-if="!guestLinkUrl">Der vorhandene Link kann hier nicht erneut angezeigt werden; ein neuer Link ersetzt ihn.</span>
+				</p>
+				<p v-if="guestLinkExpiresAt" class="guest-link-manager__status">
+					Eine Änderung der Höchstlaufzeit ändert bestehende Links nicht; ihr Ablaufdatum bleibt bestehen.
+				</p>
+				<div class="guest-link-manager__actions">
+					<button type="button" class="btn-primary" :disabled="guestLinkLoading || guestLinkMetadataLoading || !guestLinkDaysValid" @click="createGuestEditLink">
+						{{ guestLinkLoading ? 'Wird erstellt…' : (guestLinkExpiresAt ? 'Neuen Link erstellen' : 'Link erstellen') }}
+					</button>
+					<button v-if="guestLinkUrl" type="button" class="btn-secondary" @click="copyGuestEditLink">
+						{{ guestLinkCopied ? 'Kopiert' : 'Link kopieren' }}
+					</button>
+					<button v-if="guestLinkExpiresAt" type="button" class="btn-danger" @click="revokeGuestEditLink">Widerrufen</button>
+				</div>
+				<p v-if="guestLinkUrl" class="guest-link-manager__url" aria-live="polite">{{ guestLinkUrl }}</p>
+			</div>
+			<div class="modal-actions share-dialog__footer">
+				<button type="button" class="btn-secondary" @click="closeShareDialog">Schliessen</button>
+			</div>
+		</div>
+	</div>
+
+	<div v-if="isGuestEdit && activity" class="guest-edit-intro guest-edit-intro--spaced">
+		<div class="guest-edit-intro__activity">
+			<span class="guest-edit-intro__badge"><Pencil :size="14" aria-hidden="true" /> Gastbearbeitung</span>
+			<h2 class="detail-hero-title">{{ activity.title }}</h2>
+			<p class="detail-hero-time">
+				{{ formatDate(activity.date) }} · {{ activity.start_time }}–{{ activity.end_time }}
+			</p>
+		</div>
+		<div class="guest-edit-intro__access">
+			<strong>Änderungen werden automatisch gespeichert</strong>
+			<span v-if="guestAccessExpiresAt">Link gültig bis {{ formatGuestExpiry(guestAccessExpiresAt) }}</span>
+			<span v-else>Bearbeitbar sind die Aktivitätsinhalte ab Roter Faden.</span>
+		</div>
+	</div>
+	<nav v-if="isGuestEdit && activity" class="guest-edit-sections" aria-label="Bearbeitbare Bereiche">
+		<span class="guest-edit-sections__label">Direkt zu</span>
+		<button
+			v-for="section in guestEditSections"
+			:key="section.id"
+			type="button"
+			class="guest-edit-sections__item"
+			@click="scrollToGuestSection(section.id)"
+		>
+			{{ section.label }}
+		</button>
+	</nav>
+
 	<button
-		v-if="activity"
+		v-if="activity && !isGuestEdit"
 		type="button"
 		class="detail-stats-drawer-handle"
 		:class="{ 'is-open': isStatsDrawerOpen }"
@@ -3237,6 +4075,18 @@ function copyShareLink() {
 		<ErrorAlert v-else-if="!activity && !!error" :error="error" />
 		<p v-else-if="activityMissingConfirmed" class="error">Aktivität nicht gefunden.</p>
 		<p v-else-if="!activity" class="loading">Aktivität wird geladen…</p>
+
+		<div v-else-if="mode === 'view' && showEvaluation" class="detail-view detail-view--evaluation">
+			<div class="detail-view-layout">
+				<div class="detail-view-main">
+					<ActivityEvaluationPanel
+						:activity-id="activity.id"
+						:planned-start-time="activity.start_time"
+						:planned-end-time="activity.end_time"
+					/>
+				</div>
+			</div>
+		</div>
 
 		<!-- ================================================================ VIEW -->
 		<div v-else-if="mode === 'view'" class="detail-view">
@@ -3290,6 +4140,7 @@ function copyShareLink() {
 										</ul>
 									</div>
 								</template>
+
 							</div>
 							<div class="detail-field">
 								<span class="detail-label">Verantwortlich</span>
@@ -3600,7 +4451,7 @@ function copyShareLink() {
 		</div>
 
 		<!-- =============================================================== EDIT -->
-		<div v-else class="detail-form">
+		<div v-else class="detail-form" :class="{ 'detail-form--guest': isGuestEdit }">
 			<div v-if="pendingLocalDraft" class="editors-banner" style="margin-bottom: 12px; gap: 10px; flex-wrap: wrap;">
 				<span class="editors-banner-icon"><Save :size="16" aria-hidden="true" /></span>
 				<span>Ungespeicherter Entwurf gefunden ({{ new Date(pendingLocalDraft.savedAt).toLocaleString('de-DE') }}).</span>
@@ -3619,7 +4470,7 @@ function copyShareLink() {
 			</div>
 
 			<!-- Titel -->
-			<div class="form-group lock-wrapper" :class="{ 'is-locked': isLockedByOther('title') }"
+			<div v-if="!isGuestEdit" class="form-group lock-wrapper" :class="{ 'is-locked': isLockedByOther('title') }"
 				@focusin="lockSection('title')" @focusout="unlockSection('title', $event)">
 				<div v-if="lockedBy('title')" class="lock-badge"><Lock :size="12" aria-hidden="true" /> {{ lockedBy('title') }}</div>
 				<label for="edit-title">Titel</label>
@@ -3637,7 +4488,7 @@ function copyShareLink() {
 			</div>
 
 			<!-- Datum + Zeiten -->
-			<div class="form-row form-row--3 lock-wrapper" :class="{ 'is-locked': isLockedByOther('datetime') }"
+			<div v-if="!isGuestEdit" class="form-row form-row--3 lock-wrapper" :class="{ 'is-locked': isLockedByOther('datetime') }"
 				@focusin="lockSection('datetime')" @focusout="unlockSection('datetime', $event)">
 				<div v-if="lockedBy('datetime')" class="lock-badge"><Lock :size="12" aria-hidden="true" /> {{ lockedBy('datetime') }}</div>
 				<div class="form-group">
@@ -3664,7 +4515,7 @@ function copyShareLink() {
 			</div>
 
 			<!-- Ort + Verantwortlich + Stufe -->
-			<div class="form-row form-row--3 lock-wrapper" :class="{ 'is-locked': isLockedByOther('location') }"
+			<div v-if="!isGuestEdit" class="form-row form-row--3 lock-wrapper" :class="{ 'is-locked': isLockedByOther('location') }"
 				@focusin="lockSection('location')" @focusout="unlockSection('location', $event)">
 				<div v-if="lockedBy('location')" class="lock-badge"><Lock :size="12" aria-hidden="true" /> {{ lockedBy('location') }}</div>
 				<div class="form-group">
@@ -3760,7 +4611,7 @@ function copyShareLink() {
 				</div>
 			</div>
 
-			<div class="form-group lock-wrapper" :class="{ 'is-locked': isLockedByOther('guiding_thread') }"
+			<div id="guest-edit-guiding-thread" class="form-group lock-wrapper" :class="{ 'is-locked': isLockedByOther('guiding_thread') }"
 				@focusin="lockSection('guiding_thread')" @focusout="unlockSection('guiding_thread', $event)">
 				<div v-if="lockedBy('guiding_thread')" class="lock-badge"><Lock :size="12" aria-hidden="true" /> {{ lockedBy('guiding_thread') }}</div>
 				<label for="edit-guiding-thread">Roter Faden</label>
@@ -3782,7 +4633,7 @@ function copyShareLink() {
 			</div>
 
 			<!-- Programmpunkte -->
-			<div class="form-section">
+			<div id="guest-edit-programs" class="form-section">
 				<div class="program-section-heading">
 					<p class="form-section-title">Programmpunkte</p>
 					<button
@@ -3840,7 +4691,7 @@ function copyShareLink() {
 						</button>
 						<div class="program-card__top-actions">
 							<button
-								v-if="canIdeenkisteAdd()"
+								v-if="!isGuestEdit && canIdeenkisteAdd()"
 								type="button"
 								class="program-card__save-idee"
 								:class="{ 'program-card__save-idee--saved': savedToIdeen.has(prog) }"
@@ -3913,7 +4764,7 @@ function copyShareLink() {
 								</div>
 								<div class="user-chips" v-if="prog.responsible.length">
 									<span v-for="(entry, ri) in prog.responsible" :key="entry" class="user-chip">
-										{{ resolveResponsibleName(entry) }}
+										{{ resolveEditPersonName(entry) }}
 										<button type="button" class="user-chip-remove" @click="removeProgResponsible(i, ri)" :disabled="isLockedByOther(`program_${i}`)" aria-label="Programm-Verantwortliche Person entfernen"><X :size="12" aria-hidden="true" /></button>
 									</span>
 								</div>
@@ -3961,8 +4812,12 @@ function copyShareLink() {
 										:ref="(el) => setProgEditorRef(el, prog)"
 										class="rich-editor rich-editor--compact"
 										:contenteditable="!isLockedByOther(`program_${i}`)"
+										:spellcheck="!proofreadingEnabled"
 										@input="onProgDescInput(i)"
 										@paste="onProgPaste(i, $event)"
+										@compositionstart="onProgCompositionStart(i)"
+										@compositionend="onProgCompositionEnd(i)"
+										@click="selectProofreadingAtPoint(i, $event)"
 										@focus="onProgEditorFocus(i)"
 										@mouseup="updateProgToolbar(i)"
 										@keyup="updateProgToolbar(i)"
@@ -3971,22 +4826,54 @@ function copyShareLink() {
 										aria-label="Beschreibung"
 										aria-multiline="true"
 									></div>
+									<template v-if="programProofreading[i]?.status === 'ready'">
+										<template v-for="(match, matchIndex) in programProofreading[i].matches" :key="`popover-${match.offset}-${matchIndex}`">
+										<div
+											v-if="selectedProofreadingMatch[i] === matchIndex"
+											class="program-proofreading__popover"
+											:style="proofreadingPopoverStyle[i]"
+										>
+											<div class="program-proofreading__results-header">
+												<p>{{ match.shortMessage || match.message }}</p>
+												<button type="button" class="toolbar-btn-sm" aria-label="Vorschlag schliessen"
+													@click="delete selectedProofreadingMatch[i]"><X :size="14" aria-hidden="true" /></button>
+											</div>
+											<div v-if="match.replacements.length" class="program-proofreading__suggestions">
+												<button
+													v-for="(replacement, replacementIndex) in match.replacements"
+													:key="`${replacement.value}-${replacementIndex}`"
+													type="button"
+													class="program-proofreading__suggestion"
+													:aria-label="`${replacement.value} übernehmen`"
+													:disabled="isLockedByOther(`program_${i}`)"
+													@mousedown.prevent
+													@click="applyProgProofreadingSuggestion(i, match, replacement.value)"
+												>{{ replacement.value }}</button>
+											</div>
+											<button v-if="dictionaryWord(i, match)" type="button"
+												class="program-proofreading__suggestion"
+												:disabled="dictionaryPending[i] || isLockedByOther(`program_${i}`)"
+												@mousedown.prevent @click="addKnownWord(i, match)"
+											>Zum persönlichen Wörterbuch hinzufügen</button>
+										</div>
+										</template>
+									</template>
 									<span v-if="savedFields[`prog_${i}_desc`]" class="field-saved-icon field-saved-icon--textarea" :key="savedFields[`prog_${i}_desc`]"><Save :size="12" aria-hidden="true" /></span>
 								</div>
 								<p v-if="programImageUploadCount" class="field-hint" role="status">Bilder werden hochgeladen…</p>
 							</div>
 						</div>
 					</div>
-					<div :class="canIdeenkiste() ? 'btn-add-split' : 'btn-add-single'">
+					<div :class="!isGuestEdit && canIdeenkiste() ? 'btn-add-split' : 'btn-add-single'">
 						<button
 							type="button"
 							class="btn-add"
-							:class="{ 'btn-add-split__main': canIdeenkiste() }"
+							:class="{ 'btn-add-split__main': !isGuestEdit && canIdeenkiste() }"
 							@click="addProgram"
 						>
 							+ Programmpunkt
 						</button>
-						<div v-if="canIdeenkiste()" class="btn-add-split__dropdown-wrap">
+						<div v-if="!isGuestEdit && canIdeenkiste()" class="btn-add-split__dropdown-wrap">
 							<button type="button" class="btn-add btn-add-split__caret" @click="openIdeenDropdown" title="Aus Ideenkiste">
 								<BookMarked :size="14" aria-hidden="true" />
 							</button>
@@ -4025,7 +4912,7 @@ function copyShareLink() {
 			</div>
 
 			<!-- Material -->
-			<div class="form-section">
+			<div id="guest-edit-material" class="form-section">
 				<p class="form-section-title">Material</p>
 				<div class="material-list">
 					<div v-for="(_, i) in editMaterial" :key="i" class="material-card lock-wrapper"
@@ -4084,7 +4971,7 @@ function copyShareLink() {
 								</div>
 								<div class="user-chips" v-if="editMaterial[i].responsible?.length">
 									<span v-for="(entry, ri) in editMaterial[i].responsible" :key="entry" class="user-chip">
-										{{ resolveResponsibleName(entry) }}
+										{{ resolveEditPersonName(entry) }}
 										<button type="button" class="user-chip-remove" @click="clearMaterialResp(i, ri)" :disabled="isLockedByOther(`material_${i}`)" aria-label="Material-Verantwortliche Person entfernen"><X :size="12" aria-hidden="true" /></button>
 									</span>
 								</div>
@@ -4095,7 +4982,7 @@ function copyShareLink() {
 			</div>
 
 				<!-- TN-Material -->
-				<div class="form-section">
+				<div id="guest-edit-tn-material" class="form-section">
 					<p class="form-section-title">TN-Material</p>
 					<div class="material-list">
 						<div v-for="(_, i) in editTnMaterial" :key="i" class="material-card material-card--tn lock-wrapper"
@@ -4133,7 +5020,7 @@ function copyShareLink() {
 				</div>
 
 			<!-- SiKo -->
-			<div class="form-section lock-wrapper" :class="{ 'is-locked': isLockedByOther('siko') }"
+			<div id="guest-edit-safety" class="form-section lock-wrapper" :class="{ 'is-locked': isLockedByOther('siko') }"
 				@focusin="lockSection('siko')" @focusout="unlockSection('siko', $event)">
 				<div v-if="lockedBy('siko')" class="lock-badge"><Lock :size="12" aria-hidden="true" /> {{ lockedBy('siko') }}</div>
 				<p class="form-section-title">Sicherheitskonzept</p>
@@ -4151,7 +5038,7 @@ function copyShareLink() {
 			</div>
 
 			<!-- Ziel + Schlechtwetter -->
-			<div class="form-row lock-wrapper" :class="{ 'is-locked': isLockedByOther('goal_weather') }"
+			<div id="guest-edit-goal-weather" class="form-row lock-wrapper" :class="{ 'is-locked': isLockedByOther('goal_weather') }"
 				@focusin="lockSection('goal_weather')" @focusout="unlockSection('goal_weather', $event)">
 				<div v-if="lockedBy('goal_weather')" class="lock-badge"><Lock :size="12" aria-hidden="true" /> {{ lockedBy('goal_weather') }}</div>
 				<div class="form-group">
@@ -4183,7 +5070,7 @@ function copyShareLink() {
 			</div>
 
 			<!-- Anhänge -->
-			<div class="form-section">
+			<div id="guest-edit-attachments" class="form-section">
 				<p class="form-section-title">Anhänge</p>
 				<div
 					class="drop-zone"
@@ -4240,18 +5127,18 @@ function copyShareLink() {
 				>
 					In Papierkorb
 				</button>
-				<button type="button" class="btn-secondary" @click="cancelEdit">
+				<button v-if="!isGuestEdit" type="button" class="btn-secondary" @click="cancelEdit">
 					Abbrechen
 				</button>
-				<button type="button" class="btn-secondary" @click="leaveEdit">
+				<button type="button" class="btn-secondary" @click="isGuestEdit ? closeGuestEdit() : leaveEdit()">
 					Schliessen
 				</button>
 			</div>
 
-			<div class="detail-stats-popout" :class="{ 'is-open': isStatsDrawerOpen }" @click.self="closeStatsDrawer">
+			<div v-if="!isGuestEdit" class="detail-stats-popout" :class="{ 'is-open': isStatsDrawerOpen }" @click.self="closeStatsDrawer">
 				<div class="detail-stats-popout__panel">
 					<button type="button" class="detail-stats-popout__close" @click="closeStatsDrawer" aria-label="Schliessen"><X :size="16" aria-hidden="true" /></button>
-			<aside class="detail-stats-sidebar detail-stats-sidebar--edit">
+			<aside v-if="!isGuestEdit" class="detail-stats-sidebar detail-stats-sidebar--edit">
 				<div class="detail-stats-card">
 					<p class="detail-stats-card-title">Aktuelle Informationen</p>
 					<div class="detail-stats-list">
@@ -4459,7 +5346,7 @@ function copyShareLink() {
 	</div>
 
 	<!-- Event publish preview modal -->
-	<div v-if="showEventPreview" class="modal-backdrop" @click.self="showEventPreview = false">
+	<div v-if="showEventPreview" class="modal-backdrop" @click.self="closeEventPreview">
 		<div class="modal" style="max-width: 640px;">
 			<div style="display: flex; align-items: center; justify-content: space-between;">
 				<h2 class="modal-title" style="margin: 0;">Event-Vorschau</h2>
@@ -4483,11 +5370,22 @@ function copyShareLink() {
 					<span v-if="activity?.date" class="event-preview-meta-item">{{ evtFormatDateLong(activity.date) }}</span>
 					<span v-if="activity?.start_time || activity?.end_time" class="event-preview-meta-item">{{ activity.start_time }}{{ activity.end_time ? ' – ' + activity.end_time : '' }}</span>
 				</div>
+				<ErrorAlert :error="eventError" />
+				<label class="event-preview-label" for="event-template-selector">Vorlage</label>
+				<select id="event-template-selector" class="event-preview-input" :value="selectedEventTemplateId"
+					:disabled="eventTemplatesLoading || eventPublishing" @change="onEventTemplateChange">
+					<option value="">{{ eventPublication ? 'Gespeicherter Event-Inhalt / keine Vorlage' : 'Keine Vorlage' }}</option>
+					<option v-for="template in eventTemplateOptions" :key="template.id" :value="template.id">
+						{{ template.name }}{{ template.is_default ? ' (Standard)' : '' }}
+					</option>
+				</select>
+				<p v-if="eventTemplatesLoading" class="loading">Vorlagen laden…</p>
 				<label class="event-preview-label">Titel</label>
 				<input
 					v-model="eventPreviewTitle"
 					class="event-preview-input"
 					placeholder="Event-Titel"
+					:disabled="eventTemplatesLoading || eventPublishing"
 				/>
 				<label class="event-preview-label" style="margin-top: 12px;">Beschreibung</label>
 				<div class="rich-editor-toolbar">
@@ -4528,7 +5426,7 @@ function copyShareLink() {
 				<div
 					ref="eventPreviewEditorRef"
 					class="rich-editor"
-					contenteditable="true"
+					:contenteditable="!eventTemplatesLoading && !eventPublishing"
 					@input="onEvtPreviewInput"
 					@focus="updateEvtPreviewToolbar"
 					@mouseup="updateEvtPreviewToolbar"
@@ -4537,7 +5435,7 @@ function copyShareLink() {
 				></div>
 			</div>
 			<div class="modal-actions">
-				<button class="btn-cancel" @click="showEventPreview = false">Abbrechen</button>
+				<button class="btn-cancel" :disabled="eventPublishing" @click="closeEventPreview">Abbrechen</button>
 				<button
 					v-if="eventPublication"
 					class="btn-danger"
@@ -4549,7 +5447,7 @@ function copyShareLink() {
 				</button>
 				<button
 					class="btn-primary"
-					:disabled="eventPublishing || eventUnpublishing || !eventPreviewTitle.trim()"
+					:disabled="eventPublishing || eventUnpublishing || eventTemplatesLoading || !eventPreviewTitle.trim()"
 					@click="confirmPublishEvent"
 				>
 					{{ eventPublishing ? 'Wird veröffentlicht…' : (eventPublication ? 'Aktualisieren' : 'Veröffentlichen') }}

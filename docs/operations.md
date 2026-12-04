@@ -60,7 +60,8 @@ A separate fresh PR environment supplies a canonical
 schema reference (tables, columns/defaults, constraints, indexes, views, triggers,
 functions, enums and sequences). The upgraded database must match it without
 manually replaying SQL. A backend restart checks schema-sync idempotence.
-Negative controls must detect changed data, schema drift and a stopped container.
+Negative controls must detect changed data (including Event-template metadata),
+schema drift and a stopped container.
 Logs, schema comparisons and expected negative-control failures are retained as
 the `upgrade-diagnostics` artifact, including on failure; test volumes are removed.
 
@@ -87,6 +88,92 @@ Quellen: [Upgrade-Workflow](../.github/workflows/upgrade.yml),
 [Testskript](../scripts/environment-upgrade-tests.sh),
 [isolierte Compose-Uebersteuerung](../scripts/upgrade-compose.yml).
 
+## Selbst gehostete Rechtschreibprüfung
+
+Produktions- und Entwicklungs-Compose starten einen internen LanguageTool-Server
+(Version 6.8 aus dem Community-Image
+[`erikvl87/languagetool`](https://github.com/Erikvl87/docker-languagetool);
+der Digest ist in Compose fixiert). Der Dienst ist nur im privaten Compose-Netz
+erreichbar und hat keinen veröffentlichten Host-Port. Der Backend-Endpunkt
+akzeptiert nur angemeldete Anfragen und begrenzt Textgrösse und parallele Anfragen.
+Geänderte Programmpunkt-Beschreibungen werden nach einer kurzen Schreibpause an
+den lokalen Dienst gesendet, ohne eine laufende Prüfung anzuzeigen. Ein Klick auf
+markierte Stellen öffnet Vorschläge; übernommen wird nur auf Klick, über den
+normalen Editor und dessen Autospeicherung. Die Markierungen benötigen die
+CSS Custom Highlight API.
+
+Die integrierte Prüfung ist pro Benutzer im Profil ein- oder ausschaltbar und
+standardmässig aktiviert, auch für bestehende Konten nach dem Upgrade. Bei
+aktivierter Prüfung ist die Browser-Rechtschreibprüfung im Programmpunkt-Editor
+ausgeschaltet; bei deaktivierter integrierter Prüfung übernimmt der Browser,
+sofern er diese Funktion unterstützt. Die Einstellung wird in PostgreSQL beim
+Benutzerkonto gespeichert und verändert weder Beschreibung noch Wörterbuch.
+
+Einzelne als Rechtschreibfehler markierte Wörter können ausdrücklich zum
+persönlichen Wörterbuch hinzugefügt werden. Dieses liegt benutzergebunden in
+PostgreSQL (höchstens 500 Wörter, jeweils höchstens 100 Zeichen und 256 Bytes),
+wird beim Löschen des Benutzerkontos entfernt und wirkt nur auf identische,
+Unicode-NFC-normalisierte Rechtschreibtreffer, nicht auf Grammatik- oder
+Stilregeln. Über `DELETE /api/proofreading/dictionary` mit JSON `{"word":"..."}`
+kann ein angemeldeter Benutzer ein eigenes Wort wieder entfernen; nach einer
+späteren Prüfung erscheint es gegebenenfalls erneut. Wörterbuchanfragen sind
+auf 30 pro Benutzer und Minute begrenzt.
+
+Die Prüfung verwendet Schweizer Standarddeutsch (`de-CH`) und die im Open-Source-
+Server enthaltenen Regeln, nicht die cloudbasierten AI-Regeln; Dialekt und
+Pfadi-Eigennamen können abweichen. Für den initialen Image-Pull ist Internetzugriff
+nötig; der laufende Korrekturdienst sendet keine Texte an externe Anbieter. Es
+gibt keinen gespeicherten Prüfverlauf oder LanguageTool-Datenträger. Die Compose-
+Ressourcenbegrenzung beträgt 2 CPUs und 1,5 GiB RAM; der Java-Heap ist auf 768 MiB
+begrenzt. Ist der Dienst nicht verfügbar, bleibt die Bearbeitung nutzbar; der
+Fehler wird nicht im Editor angezeigt. Nach einer weiteren Textänderung versucht
+die Prüfung es erneut. Nach einer Korrektur bleiben unveränderte Markierungen
+während der erneuten Prüfung erhalten; überlappende Markierungen werden entfernt.
+## Aktivitätsauswertung
+
+Die Schaltfläche **Auswertung** oben auf der Aktivität öffnet die separate
+Auswertungsansicht. Sie ist bis zum Aktivitätstag deaktiviert; am selben
+Kalenderdatum ist sie unabhängig von der Uhrzeit verfügbar. Dort sammelt die
+Aktivität einzelne kurze Punkte dazu, was gut lief, was verbessert werden kann
+und welche Massnahmen mitgenommen werden. Über **Weiteren Punkt hinzufügen**
+können pro Bereich weitere Einzelfelder ergänzt werden; pro Bereich gilt die
+bestehende Grenze von 4000 Zeichen. Das allgemeine
+optionale Rückmeldungsfeld steht am Ende. Bereits gespeicherte mehrzeilige
+Einträge werden zeilenweise in diese Punkte übernommen. Die kompakte
+Teilnehmendenzahl bleibt ein einzelner Zahlenwert; die angezeigte Zahl der
+Rückmeldungen wird aus den vorhandenen Beiträgen berechnet.
+
+Pro Aktivität und angemeldeter Person gibt es
+höchstens einen Eintrag; erneutes Speichern aktualisiert den eigenen Eintrag,
+und das Leeren aller Feedbackfelder (inklusive Bewertung) entfernt nur den
+eigenen Eintrag.
+
+Die Rückmeldung unterscheidet nach Rolle:
+
+| Wer | Darf |
+| --- | --- |
+| Aktivitätsverantwortliche (Eintrag in der Verantwortlichenliste; Admins als Übersteuerung) | Tatsächliche Teilnehmendenzahl sowie tatsächliche Start- und Endzeit erfassen (`PUT /activities/:id/evaluation/actuals`) und zusätzlich eigenes Feedback abgeben |
+| Alle anderen angemeldeten Personen mit Leserecht auf die Aktivität | Eigenes Feedback abgeben: Bewertung 0–10 («Wie gut war die Aktivität?»), dann die drei Punktelisten und das allgemeine Feld (`PUT /activities/:id/evaluation`); Ist-Werte sind schreibgeschützt |
+| Personen ohne Zugriff, öffentliche Freigabelinks, Formulare, Gäste | Kein Zugriff |
+
+Der Feedback-Endpunkt verlangt den Schlüssel `rating` (ganze Zahl 0–10 oder
+`null` für Altbestand) und weist `actual_*`-Felder mit 400 zurück. Alle Personen
+mit Leserecht sehen die gesammelten Beiträge samt Anzeigename als Tabelle mit
+Bewertung (farbig, zusätzlich als Zahl mit Beschriftung «Bewertung N von 10»),
+kurzen Zitaten und Änderungszeitpunkt; Zeile oder Schaltfläche klappt alle Details
+auf, **Alle aufklappen** öffnet alle Zeilen.
+
+Die tatsächliche Teilnehmendenzahl ist eine nichtnegative ganze Zahl oder
+unbekannt, bis sie eingetragen wird; Start- und Endzeit sind `HH:MM` oder leer
+und unabhängig voneinander (keine Reihenfolgeprüfung, damit Übernachtungen
+möglich bleiben). Alle Ist-Werte sind unabhängig von geplanter Zeit,
+Teilnehmendenzahl und Anmeldestatistiken und bleiben beim Löschen von Feedback
+erhalten. Bestehende Feedbackeinträge bleiben bei der Schemaerweiterung
+(`activities.actual_start_time/actual_end_time`, `activity_feedback.rating`)
+unverändert, die Bewertung ist dort leer. Rückmeldungen werden beim endgültigen
+Löschen der Aktivität mitgelöscht. Das Audit Log erfasst Änderungszeitpunkt,
+Ist-Zahl und Ist-Zeiten, aber weder Bewertung noch Feedbacktexte oder Massnahmen.
+
 ## Audit Log
 
 Unter **System > Audit Log** sehen Benutzer mit der Rolle `admin` ein persistentes,
@@ -100,7 +187,8 @@ Erfasst werden Anmeldung/Profil, Aktivitaeten inklusive Programmen und Material
 (auch indirekte/bulk Aenderungen innerhalb einer Anfrage), Anhaenge, Freigabelinks,
 Wetterort, Benutzer/Rollen/Abteilungen/Berechtigungen, Orte/Materialverantwortliche,
 Systemeinstellungen/Wartung/Ersteinrichtung, Mailversand und Entwuerfe,
-Eventveroeffentlichungen, Vorlagen, Formularverwaltung/Antwortloeschung,
+Eventveroeffentlichungen, Aktivitaetsimporte (Import, Einstellungen, Rueckgaengig,
+Website-Abgleich), Vorlagen, Formularverwaltung/Antwortloeschung,
 Ideenkiste und Fehlermeldungen. Eine Anfrage ergibt einen Journal-Eintrag, nicht
 einen Eintrag pro betroffenem Datensatz. Automatische Hintergrundjobs, Lesezugriffe,
 Polling, Push-Abonnements, Benachrichtigungs-Lesestatus und oeffentliche
@@ -183,6 +271,180 @@ Quellen: [Audit-Handler/Journal](../backend/src/infra/audit.cpp),
 [Audit-Aktionen](../backend/src/infra/audit_actions.cpp),
 [DB-Retention](../backend/src/db/db_audit.cpp),
 [Regressionstest](../scripts/test-audit.mjs).
+
+## Event-Vorlagen
+
+**Admin > Vorlagen > Events** verwaltet mehrere benannte Vorlagen je Stufe,
+alphabetisch nach Namen, mit Titel, Rich-Text-Inhalt und einem optionalen
+Standard. Anlegen, Bearbeiten, Standardwahl und Loeschen verwenden weiterhin
+`event_templates_scope` (`none`, `own_dept`, `all`); die API prueft diese
+Berechtigungen unabhaengig von der UI. Neue Vorlagen werden erst durch
+**Speichern** angelegt. Bestehende Vorlagen speichern automatisch und vor
+**Zurueck** oder einem Stufenwechsel. Schlaegt das Speichern fehl, bleibt der
+Editor mit den lokalen Aenderungen offen. Lokale Entwuerfe sind je Vorlage
+getrennt, neue Entwuerfe je Stufe; auch bisherige Stufen-Entwuerfe sind
+wiederherstellbar. Nicht verfuegbarer Browserspeicher wird als Fehler angezeigt.
+
+Listen, Standardmarkierung und Aktionsschaltflaechen folgen der Darstellung
+der Mail- und Formularvorlagen. Der Editor verwendet wie die Mailvorlagen
+eine Namenskarte, darunter Titel und Rich-Text-Inhalt sowie **Zurueck** und
+**Speichern** am Ende; die Stufenauswahl bleibt auch im Editor erreichbar.
+
+Beim Erstellen eines Events oeffnet **Als Event veroeffentlichen** die
+Vorschau mit der Standard-Vorlage der Aktivitaetsstufe. Ohne Standard bleibt
+die Auswahl **Keine Vorlage**, der Aktivitaetstitel wird uebernommen und der
+Inhalt bleibt leer. Alternativen sind alphabetisch auswaehlbar; geaenderter
+Titel/Inhalt wird erst nach Bestaetigung ersetzt. Bei bereits gespeicherten
+Events bleibt der gespeicherte Inhalt beim Oeffnen erhalten, unabhaengig von
+spaeteren Vorlagenaenderungen. Vorlage und Variablen werden nur in die Vorschau
+uebernommen; gespeichert/veroeffentlicht wird der abschliessend bearbeitete
+Event-Inhalt. Formularlinks, relative Datumsvariablen, `{{roter_faden}}` und
+die bestehende WordPress/EventON-Synchronisierung bleiben erhalten.
+Publizierende Benutzer laden die Auswahl ueber
+`GET /activities/:id/event-template-context`, das die konkrete Aktivitaet mit
+`event_publish_scope` prueft; Vorlagenverwaltung ist dafuer nicht erforderlich.
+
+Das Zeitfenster des Website-Events kommt aus Datum, Start- und Endzeit der
+Aktivitaet (bei jedem erneuten Veroeffentlichen aktualisiert; eine Endzeit vor
+der Startzeit endet am Folgetag). EventON liest `evcal_srow`/`evcal_erow` als
+Wanduhrzeit in UTC; 14:00 wird deshalb im Sommer wie im Winter als 14:00 UTC
+gesendet ([Umrechnung](../backend/src/utils/activity_helpers.cpp)). WordPress
+uebernimmt diese Felder nur, wenn sie fuer die REST-API registriert sind. Fehlt
+Start oder Ende in der Antwort, zeigt die Website die EventON-Standardzeit; das
+Backend protokolliert dann `did not store evcal_srow/evcal_erow` und markiert den
+Audit-Ausgang als `unknown`. Beim Import zaehlt die Abschlusszeile des
+Hintergrund-Abgleichs solche Events als `without EventON time`; sie bleiben mit
+WordPress verknuepft (kein Duplikat beim erneuten Versuch), bis die Website die
+Felder freigibt und das Event erneut veroeffentlicht wird.
+
+Der Schema-Sync ergaenzt `event_templates.name` und `is_default`, entfernt
+die bisherige Eindeutigkeit der Stufe und erhaelt bestehende IDs, Zeitstempel,
+Titel/Inhalte sowie Event-Veröffentlichungen. Alte Vorlagen heissen
+**Standard** und werden zum Standard ihrer Stufe. Ein partieller eindeutiger
+Index erlaubt hoechstens einen Standard pro Stufe; Standardwechsel werden
+transaktional ueber die Stufenzeile serialisiert. Loeschen oder Aufheben des
+Standards befoerdert keine Alternative und wiederholter Schema-Sync legt
+geloeschte Event-Vorlagen/Standards nicht erneut an.
+
+`POST /event-templates` legt benannte Vorlagen an, `PUT /event-templates/:id`
+aendert nur uebermittelte Felder, `DELETE /event-templates/:id` loescht eine
+Vorlage. Kollaborative Editorraeume verwenden Stufe **und** Vorlagen-ID;
+Sperren und Updates verschiedener Vorlagen sind getrennt. Nicht geaenderte
+Felder werden beim Speichern nicht mit aelteren Clientwerten ueberschrieben.
+Wird die geoeffnete Vorlage von jemand anderem geloescht, bleibt der eigene
+Inhalt als explizit speicherbarer neuer Entwurf erhalten.
+Die bisherigen Stufen-APIs bleiben kompatibel: `GET /event-templates/:department`
+liefert den Standard, andernfalls die alphabetisch erste Vorlage;
+der entsprechende `PUT` aktualisiert diese Vorlage und setzt sie zum Standard
+(oder legt **Standard** an, wenn keine existiert). Diese Kompatibilitaetswahl
+ist kein automatischer Standard fuer die neue Event-Vorschau.
+
+Regressionen: [SQL](../backend/tests/test_event_templates.sql),
+[Schema-Upgrade](../scripts/schema-upgrade-tests.sh),
+[Event-API](../scripts/api-event-template-tests.mjs) und
+[WebSocket-Berechtigungen](../scripts/api-websocket-tests.mjs).
+CI fuehrt sie im isolierten Teststack aus. Fuer die Event-API lokal nur
+einen **wegwerfbaren Debug-Stack** mit `db/seed.sql` und
+`scripts/api-auth-fixtures.sql` verwenden:
+`DPW_API_BASE_URL=http://127.0.0.1:<frontend-port>/api node --test scripts/api-event-template-tests.mjs`.
+Der Test aendert Standardauswahl und Testdaten; niemals gegen Produktion ausfuehren.
+
+## Aktivitäten-Import aus der Excel-Datenliste
+
+**Administration > Import** ist nur für Systemadministratoren sichtbar (Rolle
+`admin` oder `user_role_scope = all`); die API unter `/admin/activity-import`
+prüft dieselbe Berechtigung. Hochgeladen wird die jährliche Datenliste als `.xlsx`
+oder `.xlsm` (höchstens 10 MB, ältere `.xls` zuerst in Excel als `.xlsx` speichern).
+Die Datei wird nur im Browser gelesen ([Parser](../frontend/src/utils/activityImport.ts));
+Makros werden nicht ausgeführt und die Datei wird nicht gespeichert.
+
+Gelesen wird das erste Tabellenblatt. Die Kopfzeile wird über die Spalten
+«Termin», «Aktivität» und «Wer?» erkannt, das Jahr aus dem Titel (z.B.
+«Datenliste 2027»). Excel-Datumswerte werden mit ihrem eigenen Jahr übernommen;
+als Text erfasste Daten wie `09.01` erhalten das Jahr aus dem Feld
+**Jahr für Daten ohne Jahresangabe**. Monatszeilen, leere Zeilen und alles ab der
+Zeile «LEGENDE» werden übersprungen. Bei einem Zeitraum wird nur am Startdatum
+eine Aktivität erstellt.
+
+Einstellungen (im Tab **Einstellungen**, gespeichert in PostgreSQL):
+
+- **Aktivitätstypen**: Name, Suchbegriff, Start- und Endzeit, aktiv. Ein Termin
+  passt, wenn die Spalte «Aktivität» den Suchbegriff enthält (Gross-/Kleinschreibung
+  egal); bei mehreren Treffern gilt der oberste Typ. Standard bei neuen Installationen:
+  Schnuppertag («Schnupper», 13–16 Uhr), Plauschabig («Plauschabend», 18–21 Uhr),
+  Aktivität («Aktivität», 13–16 Uhr). Diese **Standardtypen** gelten für jede Stufe.
+  Die Typen sind aufklappbar nach **Standard für alle Stufen** und je Stufe
+  gegliedert; mit **Eigene Typen für diese Stufe** erhält eine Stufe eigene Typen: Sie starten als Kopie
+  der Standardtypen und ersetzen sie danach für diese Stufe vollständig (mindestens
+  ein Typ). Ausschalten führt die Stufe zu den Standardtypen zurück. Bestehende
+  Installationen behalten nach dem Schema-Sync für alle Stufen die Standardtypen.
+- **Legende**: Codes der Spalte «Wer?» (Standard: PI, P, W, B, PIL, PL, WL, BL,
+  AL, StL, L, ER, E, Präs, APV). In der Excel-Datei ist die Legende ein Bild und
+  wird daher hier gepflegt.
+- **Stufen**: Für eine Stufe wird eine Aktivität erstellt, wenn einer ihrer Codes
+  in «Wer?» steht. Einträge wie «Interessierte L» zählen mit dem letzten Wort.
+  Beim ersten Schema-Sync werden bestehende Stufen namens Pfadi (P, PI),
+  Wölfli/Wölfe (W) und Biber (B) zugeordnet; andere Stufen bleiben ohne Codes.
+
+Die Standards werden nur angelegt, wenn die Import-Tabellen neu entstehen;
+gelöschte Codes, Typen oder Zuordnungen legt ein späterer Schema-Sync nicht neu an.
+
+Vor dem Import zeigt eine Tabelle pro Termin (Datum, Titel, Typ/Zeit, «Wer?») und
+Stufe, welche Aktivitäten erstellt werden, mit Totalen pro Stufe. Jede Stufe wird
+mit ihren eigenen Typen geprüft: Unterscheiden sich die Zeiten, steht «je nach
+Stufe» und die Zeit in der Stufenspalte; passt kein Typ einer Stufe, wird sie für
+diesen Termin nicht angeboten («–»). Nicht passend ist ein Termin erst, wenn er zu
+keiner Stufe passt. Angewählt sind
+die Stufen laut «Wer?»; einzelne Einträge sind abwählbar, und weitere Stufen mit
+Import-Codes lassen sich per Klick zusätzlich anwählen. Nicht passende Termine sind aufklappbar aufgelistet,
+unbekannte Codes werden gemeldet. Eine Aktivität gilt als bereits vorhanden, wenn
+in derselben Stufe am selben Datum eine nicht gelöschte Aktivität mit gleichem Titel
+existiert (Gross-/Kleinschreibung egal); sie wird angezeigt, aber nicht erneut
+erstellt. Ausgefüllt werden nur Titel (Text der Spalte «Aktivität»), Datum, Start-
+und Endzeit und Stufe; Ziel und Ort bleiben leer. Ein Import ist eine Transaktion
+und erzeugt keine Benachrichtigungen.
+
+**Als Event veröffentlichen**: Ist die WordPress-Anbindung konfiguriert, kann beim
+Import gewählt werden, alle Aktivitäten zusätzlich als Event zu veröffentlichen.
+Titel und Inhalt kommen aus der **Standard**-Eventvorlage der Stufe, mit denselben
+Variablen wie bei «Als Event veröffentlichen» (Werte HTML-maskiert;
+`{{formular_link}}` wird zu seinem Linktext, da importierte Aktivitäten kein
+Formular haben). Ohne Standardvorlage erhält das Event den Aktivitätstitel und einen
+leeren Inhalt; die Vorschau warnt davor. Die Event-Einträge werden mit dem Import
+gespeichert, die Übertragung zu WordPress/EventON läuft danach im Hintergrund mit
+eigener Datenbankverbindung (pro Import höchstens ein Lauf). Der Verlauf zeigt
+«x von y Events veröffentlicht»; **Erneut versuchen** überträgt fehlende Events.
+Bei einem Neustart unterbrochene Läufe werden nicht automatisch fortgesetzt.
+
+**Verlauf & Rückgängig** listet die letzten 20 Importe. Innerhalb von 14 Tagen
+löscht **Rückgängig** alle noch vorhandenen Aktivitäten des Imports endgültig
+(ohne Papierkorb), auch inzwischen bearbeitete oder in den Papierkorb verschobene,
+mit allem, was an ihnen hängt (u. a. Anmeldeformulare mit Antworten, Programm,
+Anhänge, Event-Veröffentlichungen, Mailverlauf und Entwürfe); die Bestätigung nennt
+deren Anzahl. Veröffentlichte Website-Events dieser Aktivitäten werden im
+Hintergrund von WordPress gelöscht, auch solche, die ein noch laufender
+Veröffentlichungs-Abgleich erst nach dem Rückgängigmachen erstellt; nicht löschbare
+Events bleiben vermerkt und können mit **Erneut versuchen** nochmals entfernt werden.
+Importe ohne neue Aktivität werden nicht im Verlauf gespeichert.
+
+Endpunkte: `GET`/`PUT /admin/activity-import/config`,
+`POST /admin/activity-import/preview` (nur Duplikatprüfung, nicht im Audit Log),
+`POST /admin/activity-import`, `GET /admin/activity-import/batches`,
+`POST /admin/activity-import/batches/:id/undo` und
+`POST /admin/activity-import/batches/:id/website-sync`. Quellen:
+[Handler](../backend/src/handlers/activity_import.cpp),
+[Datenbank](../backend/src/db/db_activity_import.cpp),
+[Hintergrund-Abgleich](../backend/src/infra/activity_import_sync.cpp).
+Regressionen: [Backend](../backend/tests/test_activity_import.cpp),
+[Frontend](../frontend/src/utils/activityImport.test.ts),
+[Schema-Upgrade](../scripts/schema-upgrade-tests.sh) und
+[API](../scripts/api-activity-import-tests.mjs). Die API-Tests ändern Testdaten;
+nur gegen einen **wegwerfbaren Debug-Stack** mit `db/seed.sql` und
+`scripts/api-auth-fixtures.sql` ausführen:
+`DPW_API_BASE_URL=http://127.0.0.1:<frontend-port>/api node --test scripts/api-activity-import-tests.mjs`.
+Mit `DPW_ACTIVITY_IMPORT_WP_TESTS=1` prüft der Test zusätzlich das Veröffentlichen
+und Entfernen von Website-Events; das setzt eine WordPress-Anbindung an einen
+Test-Ersatz voraus, niemals an die echte Website.
 
 ## Relative Datumsvariablen in Vorlagen
 
@@ -532,6 +794,9 @@ steht in [.env.example](../.env.example), die Aufloesung in
 - Das Backend prüft unter anderem die Gültigkeitsdauer und die Signatur der
   Microsoft-ID-Tokens. Signaturschlüssel werden pro Tenant zwischengespeichert;
   fehlgeschlagene oder ungültige Antworten werden nicht übernommen.
+- Abgelehnte Tokens beantwortet das Backend nur mit **Nicht autorisiert**; der
+  Grund (z. B. abgelaufen, falscher Tenant oder Client) steht im Backend-Log als
+  `[auth] token rejected: …` (`make logs-backend` bzw. `docker compose logs backend`).
 - Interne Aktivitätszugriffe und Echtzeitmeldungen berücksichtigen den lokalen
   Benutzer und seine Rollen- und Stufenberechtigungen.
 
@@ -564,6 +829,56 @@ anderen Installationen müssen Betreibername, Kontakt und Hosting-Angaben sowie
 die tatsächlich aktivierten Integrationen vor einer öffentlichen Nutzung
 angepasst und durch die verantwortliche Stelle geprüft werden. Der Quellcode
 legt die Aufbewahrung von Hosting-Logs und Sicherungskopien nicht fest.
+
+### Aktivitäten extern bearbeiten
+
+Bearbeiter mit regulärem Schreibzugriff auf eine Aktivität öffnen in der
+Aktivitätsansicht **Teilen** und wählen dort standardmäßig den öffentlichen
+Leselink oder ausdrücklich den Gast-Editierlink. Nur die Gast-Auswahl bietet
+Erstellen, Laufzeitkonfiguration und Widerruf an; Leselinks bleiben davon
+unabhängig.
+Gäste öffnen `/guest-edit#<token>` ohne Anmeldung. Der Token steht im
+URL-Fragment und wird daher nicht als HTTP-Pfad oder Referrer übertragen; das
+Backend speichert nur seinen SHA-256-Hash. Pro Aktivität ist ein Gastlink
+gleichzeitig gültig. Ein neu erstellter Link ersetzt den vorherigen.
+
+Die Laufzeit ist standardmäßig **7 Tage**. Im Teilen-Dialog kann eine ganze Zahl
+zwischen **1** und der konfigurierten Höchstlaufzeit eingegeben werden.
+`DPW_GUEST_EDIT_MAX_DAYS` setzt diese Grenze per ENV; ohne ENV ist sie unter
+**System > Einstellungen > Allgemein > Maximale Gastlink-Gültigkeit (Tage)**
+pflegbar. Der Standardwert ist **30 Tage**, der erlaubte Bereich **1 bis 30**.
+Eine gesetzte ENV hat Vorrang und sperrt das Admin-Feld. Das Backend erzwingt
+die Grenze bei jeder Linkerstellung. Wird sie geändert oder gesenkt, behalten
+bereits ausgestellte Links ihr bisheriges Ablaufdatum; die neue Grenze gilt
+nur für neue Links. Das Backend prüft den Token und den Ablaufzeitpunkt bei
+jeder Gast-Lese- und Schreiboperation. Widerruf oder Ablauf sperren auch
+Datei- und Bildzugriffe. Die Gastansicht verwendet dieselben Bearbeitungsfelder
+und Rich-Text-/Bildfunktionen wie der normale Aktivitätseditor und bietet eine
+Sprungnavigation durch die freigegebenen Bereiche. Änderungen werden wie im
+normalen Editor automatisch gespeichert. Der Gast darf den Inhalt ab
+**Roter Faden** bearbeiten: Programmpunkte samt formatierten Beschreibungen und
+Bildern, Material, Teilnehmermaterial, Sicherheitskonzept, Ziel,
+Schlechtwetter-Information und Anhänge. Aktivitätstitel, Datum/Uhrzeit, Ort,
+Verantwortliche, Abteilung und Teilnehmerschätzung bleiben unverändert und
+werden nicht als bearbeitbare Felder angeboten. Nicht zum Gastzugriff gehörende
+Statistiken und Wetter-Einstellungen werden ausgeblendet. Formulare und
+Veröffentlichungen stehen Gästen weder in der Oberfläche noch über die Gast-API
+zur Verfügung.
+Schreibvorgänge prüfen die letzte Änderungszeit; bei konkurrierenden Änderungen
+muss der Gast neu laden, statt neuere Daten zu überschreiben.
+Gäste nehmen außerdem am selben Feld-Locking wie angemeldete Bearbeiter und
+andere Gäste teil. Lock-Zustände und -Ereignisse sind für Gäste auf die
+freigegebenen Bereiche beschränkt; die Aktivitätsmetadaten bleiben davon
+ausgeschlossen. Die Personensuche ist auf Personen begrenzt, die der Aktivität
+oder ihren Programm-/Material-Zuweisungen bereits zugeordnet sind, und liefert
+nur ID und Anzeigename. Sie verwendet denselben Gasttoken- und Ablaufcheck.
+
+Gastlinks sind getrennt von öffentlichen Lese-Freigaben unter
+`/shared/<token>` gespeichert und ändern deren Verhalten nicht. Der Gasttoken
+wird ausschließlich über den `X-Guest-Edit-Token`-Header an die eigens
+beschränkten Endpunkte gesendet; reguläre Bearbeitungs-, Formular- und
+Veröffentlichungsendpunkte akzeptieren ihn nicht. Antworten mit Gastdaten
+werden nicht zwischengespeichert.
 
 ## Redis Cache (optional)
 

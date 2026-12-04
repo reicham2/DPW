@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, computed, watch, nextTick } from 'vue'
-import { ChevronDown, Cog, Lock, Package, Trash2, Users } from 'lucide-vue-next'
+import { ChevronDown, Cog, FileSpreadsheet, Lock, Package, Trash2, Users } from 'lucide-vue-next'
 import { user as currentUser } from '../composables/useAuth'
 import { apiFetch } from '../composables/useApi'
 import ErrorAlert from '../components/ErrorAlert.vue'
@@ -11,6 +11,7 @@ import MaterialManager from '../components/MaterialManager.vue'
 import SystemConfigManager from '../components/SystemConfigManager.vue'
 import AuditLogPanel from '../components/AuditLogPanel.vue'
 import CronJobsPanel from '../components/CronJobsPanel.vue'
+import ActivityImportManager from '../components/ActivityImportManager.vue'
 import RoleBadge from '../components/RoleBadge.vue'
 import DepartmentBadge from '../components/DepartmentBadge.vue'
 import BadgeSelect from '../components/BadgeSelect.vue'
@@ -57,7 +58,7 @@ const systemTabLabel = computed(() => {
 })
 
 // ── Tab management ──────────────────────────────────────────────────────────
-const activeTab = ref<'users' | 'permissions' | 'resources' | 'trash' | 'system'>('users')
+const activeTab = ref<'users' | 'permissions' | 'resources' | 'import' | 'trash' | 'system'>('users')
 const resourcesTab = ref<'locations' | 'materials'>('locations')
 const resourcesMenuOpen = ref(false)
 const systemTab = ref<'settings' | 'maintenance' | 'logs' | 'audit' | 'jobs'>('settings')
@@ -526,6 +527,15 @@ onMounted(() => {
       </div>
     </div>
     <button
+      v-if="canSeePermissionsTab"
+      class="tab-btn"
+      :class="{ 'tab-btn--active': activeTab === 'import' }"
+      @click="activeTab = 'import'"
+    >
+      <FileSpreadsheet :size="16" aria-hidden="true" />
+      Import
+    </button>
+    <button
       v-if="canSeeTrashTab"
       class="tab-btn"
       :class="{ 'tab-btn--active': activeTab === 'trash' }"
@@ -680,6 +690,11 @@ onMounted(() => {
   <main v-else-if="activeTab === 'resources' && canSeeResourcesTab" class="main">
     <LocationManager v-if="resourcesTab === 'locations' && canSeeLocationsTab" />
     <MaterialManager v-else-if="resourcesTab === 'materials' && canSeeMaterialsTab" />
+  </main>
+
+  <!-- Tab: Import -->
+  <main v-else-if="activeTab === 'import' && canSeePermissionsTab" class="main">
+    <ActivityImportManager />
   </main>
 
   <main v-else-if="activeTab === 'trash' && canSeeTrashTab" class="main">
@@ -856,7 +871,7 @@ onMounted(() => {
 
         <ErrorAlert :error="saveError" />
 
-        <div class="modal-actions">
+        <div class="modal-actions modal-actions--split">
           <button type="button" class="btn-cancel" @click="closeEdit">Abbrechen</button>
           <button type="submit" class="btn-primary" :disabled="saving">
             {{ saving ? 'Speichern...' : 'Speichern' }}
@@ -875,7 +890,7 @@ onMounted(() => {
 
       <ErrorAlert :error="saveError" />
 
-      <div class="modal-actions">
+      <div class="modal-actions modal-actions--split">
         <button type="button" class="btn-cancel" @click="closeDeleteConfirm">Abbrechen</button>
         <button type="button" class="btn-danger" :disabled="saving || deleteTarget.id === currentUser?.id" @click="deleteUser">
           {{ saving ? 'Löschen...' : 'Löschen' }}
@@ -1000,7 +1015,6 @@ onMounted(() => {
 }
 .main {
   padding: 20px 24px;
-  max-width: 1000px;
 }
 .loading, .error-msg {
   padding: 24px;
@@ -1126,41 +1140,6 @@ onMounted(() => {
 .btn-delete:disabled { opacity: 0.45; cursor: default; }
 
 /* Modal */
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(0,0,0,0.35);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 100;
-}
-.modal {
-  background: var(--modal-bg);
-  border-radius: 16px;
-  padding: 32px;
-  width: 100%;
-  max-width: 420px;
-  box-shadow: 0 8px 40px rgba(0,0,0,0.18);
-}
-.modal--danger { border: 2px solid var(--error-border); }
-.modal-title {
-  font-size: 1.15rem;
-  font-weight: 700;
-  margin: 0 0 4px;
-  color: var(--text-primary);
-}
-.modal-title--danger { color: var(--error-color); }
-.modal-email {
-  font-size: 0.85rem;
-  color: var(--text-muted);
-  margin: 0 0 20px;
-}
-.modal-warning {
-  font-size: 0.88rem;
-  color: var(--text-muted);
-  margin: 0 0 16px;
-}
 .modal-form {
   display: flex;
   flex-direction: column;
@@ -1194,13 +1173,6 @@ onMounted(() => {
   padding: 8px 12px;
   border-radius: 6px;
 }
-.modal-actions {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-  margin-top: 4px;
-}
 .modal-actions-right {
   display: flex;
   gap: 10px;
@@ -1217,17 +1189,6 @@ onMounted(() => {
 }
 .btn-danger:hover:not(:disabled) { background: var(--btn-danger-bg-hover); }
 .btn-danger:disabled { opacity: 0.4; cursor: default; }
-.btn-cancel {
-  padding: 9px 20px;
-  border-radius: 8px;
-  border: 1.5px solid var(--border-strong);
-  background: var(--btn-secondary-bg);
-  font-size: 0.9rem;
-  cursor: pointer;
-  color: var(--text-secondary);
-  transition: background 0.12s;
-}
-.btn-cancel:hover { background: var(--bg-hover); }
 .btn-primary {
   padding: 9px 20px;
   background: var(--btn-primary-bg);

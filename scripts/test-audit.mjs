@@ -12,6 +12,7 @@ const container = process.env.AUDIT_DB_CONTAINER
 assert(base && container, 'Explicit disposable AUDIT_BASE_URL and AUDIT_DB_CONTAINER are required')
 const admin = 'a0000000-0000-0000-0000-000000000001'
 const member = 'a0000000-0000-0000-0000-000000000003'
+const otherMember = 'a0000000-0000-0000-0000-000000000004'
 const sql = query => execFileSync('docker', [
   'exec', '-i', container, 'psql', '-U', process.env.AUDIT_DB_USER || 'postgres', '-d', 'activities', '-v', 'ON_ERROR_STOP=1', '-Atc', query,
 ], { encoding: 'utf8' }).trim()
@@ -26,7 +27,9 @@ async function request(path, method = 'GET', body, actor = admin) {
 }
 const locationName = `audit-test-${randomUUID()}`
 const materialName = `audit-material-${randomUUID()}`
-let locationId, materialId, activityId, fixtureUserId
+let locationId, materialId, activityId, activityShareToken, fixtureUserId
+let previousPublicBaseUrl = null
+let publicBaseUrlChanged = false
 const count = () => Number(sql('SELECT count(*) FROM audit_events'))
 const latest = () => JSON.parse(sql("SELECT row_to_json(a) FROM audit_events a ORDER BY id DESC LIMIT 1"))
 const failTrigger = condition => sql(`
@@ -151,21 +154,133 @@ try {
   assert(jobs.some(job => job.id === 'audit-retention' && job.interval_minutes === 60))
 
   // Success for a compound activity mutation represents one whole request.
+  const publicBaseUrl = (await request('/admin/app-settings')).data.find(
+    setting => setting.key === 'frontend.public_base_url',
+  )
+  assert(publicBaseUrl, 'public base URL setting must be available')
+  if (!publicBaseUrl.locked_by_env) {
+    previousPublicBaseUrl = publicBaseUrl.source === 'db' ? publicBaseUrl.value : null
+    result = await request('/admin/app-settings/frontend.public_base_url', 'PUT', {
+      value: 'http://127.0.0.1:8000',
+    })
+    assert.equal(result.status, 200, result.text)
+    publicBaseUrlChanged = true
+  }
   result = await request('/activities', 'POST', {
     title: locationName, date: '2027-01-01', start_time: '14:00', end_time: '16:00',
-    department: 'Pfadi', responsible: [admin], programs: [],
+    department: 'Pfadi', responsible: [admin, member], programs: [],
   })
   assert.equal(result.status, 201, result.text)
   activityId = result.data.id
+  activityShareToken = result.data.share_token
   result = await request(`/activities/${activityId}`, 'PATCH', {
     title: `${locationName}-updated`, date: '2027-01-02', start_time: '14:00', end_time: '16:00',
-    department: 'Pfadi', responsible: [admin], programs: [], goal: secret,
+    department: 'Pfadi', responsible: [admin, member], programs: [], goal: secret,
   })
   assert.equal(result.status, 200, result.text)
   assert.equal(latest().details.changes.find(change => change.field === 'title').before, locationName)
   assert.equal(latest().details.changes.find(change => change.field === 'title').after, `${locationName}-updated`)
   assert.equal(latest().details.changes.find(change => change.field === 'goal').redacted, true)
   assert(!JSON.stringify(latest()).includes(secret), 'activity free text must be protected')
+
+  const evaluationPath = `/activities/${activityId}/evaluation`
+  assert.equal((await request(evaluationPath, 'GET', undefined, null)).status, 401)
+  const emptyFeedback = { rating: null, positive: '', improvements: '', action_items: '', notes: '' }
+  const actualsPath = `${evaluationPath}/actuals`
+  assert.equal((await request(evaluationPath, 'PUT', emptyFeedback, null)).status, 401,
+    'evaluation writes always require authentication')
+  assert.equal((await request(actualsPath, 'PUT', {
+    actual_participants: 18, actual_start_time: null, actual_end_time: null,
+  }, null)).status, 401)
+  assert.equal((await request(evaluationPath, 'GET', undefined, otherMember)).status, 403,
+    'users without activity read access cannot see feedback')
+  assert.equal((await request(evaluationPath, 'PUT', emptyFeedback, otherMember)).status, 403,
+    'users without activity access cannot write activity feedback')
+  assert.equal((await request(evaluationPath, 'GET', undefined, member)).status, 200,
+    'activity readers can see centrally collected feedback')
+  for (const invalidCount of [-1, 1.5, 2147483648]) {
+    const invalid = await request(actualsPath, 'PUT', {
+      actual_participants: invalidCount, actual_start_time: null, actual_end_time: null,
+    })
+    assert.equal(invalid.status, 400, `invalid actual participant count ${invalidCount}`)
+  }
+  for (const invalidTime of ['24:00', '9:5', 'abc']) {
+    assert.equal((await request(actualsPath, 'PUT', {
+      actual_participants: 18, actual_start_time: invalidTime, actual_end_time: null,
+    })).status, 400, `invalid actual time ${invalidTime}`)
+  }
+  for (const invalidRating of [-1, 11, 1.5]) {
+    assert.equal((await request(evaluationPath, 'PUT', { ...emptyFeedback, rating: invalidRating })).status,
+      400, `invalid rating ${invalidRating}`)
+  }
+  assert.equal((await request(evaluationPath, 'PUT', {
+    ...emptyFeedback, actual_participants: 18,
+  })).status, 400, 'feedback route must not accept responsible-only actual values')
+  const tooLong = await request(evaluationPath, 'PUT', {
+    ...emptyFeedback, rating: 5, improvements: 'é'.repeat(4001),
+  })
+  assert.equal(tooLong.status, 400, 'feedback field limits count Unicode characters')
+
+  const actuals = { actual_participants: 18, actual_start_time: '14:05', actual_end_time: '16:10' }
+  assert.equal((await request(actualsPath, 'PUT', actuals)).status, 200)
+  assert.equal(latest().resource_type, 'activity')
+  assert.equal(latest().details.changes.find(change => change.field === 'actual_participants').after, 18)
+  assert.equal(latest().details.changes.find(change => change.field === 'actual_start_time').after, '14:05')
+  const adminFeedback = {
+    rating: 0,
+    positive: 'Gute Stimmung',
+    improvements: 'Mehr Zeit einplanen',
+    action_items: 'Material früher bereitstellen',
+    notes: 'private feedback',
+  }
+  assert.equal((await request(evaluationPath, 'PUT', adminFeedback)).status, 200)
+  assert(!latest().details.changes.some(change => change.field === 'rating'))
+  assert(!JSON.stringify(latest()).includes('private feedback'), 'feedback content must not enter audit details')
+  adminFeedback.rating = 9
+  assert.equal((await request(evaluationPath, 'PUT', adminFeedback)).status, 200,
+    'repeated saves update rather than duplicate one author entry')
+  const legacyUnratedAuthor = randomUUID()
+  sql(`INSERT INTO activity_feedback (activity_id, author_id, author_name, rating)
+       VALUES ('${activityId}', '${legacyUnratedAuthor}', 'Altbestand', NULL)`)
+  const memberFeedback = {
+    rating: 3,
+    positive: '',
+    improvements: 'Wegweiser besser markieren',
+    action_items: 'Beschilderung vorbereiten',
+    notes: '',
+  }
+  assert.equal((await request(evaluationPath, 'PUT', memberFeedback, member)).status, 200)
+  let evaluation = (await request(evaluationPath, 'GET', undefined, member)).data
+  assert.equal(evaluation.actual_participants, 18)
+  assert.equal(evaluation.actual_start_time, '14:05')
+  assert.equal(evaluation.can_edit_actuals, true)
+  assert.equal(evaluation.feedback.length, 3)
+  assert.equal(evaluation.mine.improvements, memberFeedback.improvements)
+  assert.equal(evaluation.mine.rating, 3)
+
+  assert(activityId && activityShareToken)
+  const sharedActivity = await request(`/shared/${activityShareToken}`, 'GET', undefined, null)
+  assert.equal(sharedActivity.status, 200)
+  assert(!JSON.stringify(sharedActivity.data).includes('Wegweiser besser markieren'),
+    'public activity shares must not expose evaluation feedback')
+  for (const suffix of ['evaluation', 'evaluation/actuals']) {
+    const publicEvaluationWrite = await fetch(`${base}/shared/${activityShareToken}/${suffix}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(adminFeedback),
+    })
+    assert.equal(publicEvaluationWrite.status, 404,
+      'public share links must not expose writable evaluation routes')
+  }
+
+  assert.equal((await request(evaluationPath, 'PUT', emptyFeedback, member)).status, 200)
+  evaluation = (await request(evaluationPath, 'GET')).data
+  assert.equal(evaluation.feedback.length, 2, 'clearing a contribution removes only the current author entry')
+  assert.equal(evaluation.actual_participants, 18, 'attendance remains independent from clearing feedback')
+  assert.equal((await request(evaluationPath, 'PUT', emptyFeedback)).status, 200)
+  evaluation = (await request(evaluationPath, 'GET')).data
+  assert.equal(evaluation.feedback.length, 1, 'clearing the final rated response preserves the legacy entry')
+
   for (const [key, value] of [['wp.url', 'http://127.0.0.1:1'], ['wp.user', 'audit-test'], ['wp.app_password', 'audit-test-only']]) {
     assert.equal((await request(`/admin/app-settings/${key}`, 'PUT', { value })).status, 200)
   }
@@ -290,4 +405,7 @@ try {
   if (materialId) await request(`/admin/materials/${materialId}`, 'DELETE')
   if (activityId) await request(`/admin/activities/${activityId}/trash`, 'DELETE')
   if (fixtureUserId) await request(`/admin/users/${fixtureUserId}`, 'DELETE')
+  if (publicBaseUrlChanged) {
+    await request('/admin/app-settings/frontend.public_base_url', 'PUT', { value: previousPublicBaseUrl })
+  }
 }

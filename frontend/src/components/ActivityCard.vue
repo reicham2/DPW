@@ -17,6 +17,7 @@ function formatDate(d: string): string {
     month: 'long'
   })
 }
+
 </script>
 
 <template>

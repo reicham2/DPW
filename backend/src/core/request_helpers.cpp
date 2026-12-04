@@ -4,6 +4,7 @@
 #include "infra/audit.hpp"
 #include "db/database.hpp"
 #include "json.hpp"
+#include "utils/strings.hpp"
 #include <string>
 #include <stdexcept>
 #include <cstdio>
@@ -48,7 +49,7 @@ bool require_auth(HttpRes *res, HttpReq *req, TokenClaims &out_claims)
     }
     catch (std::exception &e)
     {
-        send_json(res, 401, nlohmann::json{{"error", e.what()}}.dump());
+        send_unauthorized(res, e);
         return false;
     }
     try
@@ -108,9 +109,15 @@ std::optional<ActivityAccess> require_activity_access(HttpRes *res, Database &db
     }
 }
 
+void send_unauthorized(HttpRes *res, const std::exception &e)
+{
+    fprintf(stderr, "[auth] token rejected: %s\n", sanitize_for_log(e.what()).c_str());
+    send_json(res, 401, R"({"error":"Nicht autorisiert"})");
+}
+
 void send_internal_error(HttpRes *res, const char *context, const std::exception &e)
 {
-    fprintf(stderr, "[error] %s: %s\n", context, e.what());
+    fprintf(stderr, "[error] %s: %s\n", context, sanitize_for_log(e.what()).c_str());
     if (std::string(e.what()) == "Öffentliche Basis-URL ist nicht konfiguriert")
     {
         send_json(res, 409, R"({"error":"Öffentliche Basis-URL ist nicht konfiguriert"})");

@@ -12,6 +12,7 @@ project="dpw-upgrade-${GITHUB_RUN_ID:-local}-$$"
 upgraded_project="$project"
 reference="${project}-reference"
 compose_file="$BASELINE_COMPOSE_FILE"
+upgraded=false
 output="${UPGRADE_RESULTS_DIR:-$(mktemp -d)}"
 mkdir -p "$output"
 output="$(cd "$output" && pwd)"
@@ -21,7 +22,7 @@ compose() {
         -f "$compose_file" -f scripts/upgrade-compose.yml "$@"
 }
 sql() {
-    compose exec -T db psql -X -qAt -v ON_ERROR_STOP=1 \
+    compose exec -T db psql -X -qAt -v ON_ERROR_STOP=1 -v upgraded="$upgraded" \
         -U activities_user -d activities "$@"
 }
 use_images() {
@@ -52,7 +53,11 @@ fi
 
 assert_services() {
     local service id state
-    for service in db redis backend frontend; do
+    local services="db redis backend frontend"
+    if compose config --services | grep -Fxq languagetool; then
+        services="$services languagetool"
+    fi
+    for service in $services; do
         id="$(compose ps -a -q "$service")"
         [ -n "$id" ] || { echo "Missing service: $service" >&2; return 1; }
         state="$(docker inspect --format \
@@ -97,12 +102,30 @@ sql < scripts/upgrade-schema.sql > "$output/baseline-schema.txt"
 compose stop
 compose_file=docker-compose.yml
 use_images "$CANDIDATE_BACKEND_IMAGE" "$CANDIDATE_FRONTEND_IMAGE"
+upgraded=true
 echo "Upgrading persisted environment to the PR images"
 compose up -d --force-recreate --wait --wait-timeout 180
 [ "$(volume)" = "$old_volume" ]
 [ "$(sql -c 'SELECT system_identifier FROM pg_control_system()')" = "$old_cluster" ]
 assert_services
 assert_data
+sql <<'SQL'
+INSERT INTO users (id, microsoft_oid, email, display_name)
+VALUES ('15500000-0000-0000-0000-000000000009', 'upgrade-proofreading-user',
+        'proofreading@example.invalid', 'Proofreading upgrade user');
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM users WHERE id='15500000-0000-0000-0000-000000000001' AND proofreading_enabled
+    ) OR NOT EXISTS (
+        SELECT 1 FROM users WHERE id='15500000-0000-0000-0000-000000000009' AND proofreading_enabled
+    ) THEN
+        RAISE EXCEPTION 'Existing and new users must default to enabled proofreading after upgrade';
+    END IF;
+END $$;
+UPDATE users SET proofreading_enabled=false WHERE id='15500000-0000-0000-0000-000000000009';
+SQL
+sql -c "INSERT INTO proofreading_dictionary(user_id, word) VALUES ('15500000-0000-0000-0000-000000000001', 'Pfadihüttli')"
 
 # Independent fresh environment is an oracle only, never the upgrade under test.
 project="$reference"
@@ -118,6 +141,29 @@ compose up -d --wait --wait-timeout 180
 assert_services
 assert_data
 assert_schema
+[ "$(sql -c "SELECT count(*) FROM proofreading_dictionary WHERE user_id='15500000-0000-0000-0000-000000000001' AND word='Pfadihüttli'")" = 1 ]
+sql <<'SQL'
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM users WHERE id='15500000-0000-0000-0000-000000000009' AND NOT proofreading_enabled
+    ) OR NOT EXISTS (
+        SELECT 1 FROM users WHERE id='15500000-0000-0000-0000-000000000001' AND proofreading_enabled
+    ) THEN
+        RAISE EXCEPTION 'Backend restart changed or leaked persisted proofreading preferences';
+    END IF;
+END $$;
+BEGIN;
+DELETE FROM users WHERE id='15500000-0000-0000-0000-000000000001';
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM proofreading_dictionary WHERE user_id='15500000-0000-0000-0000-000000000001') THEN
+        RAISE EXCEPTION 'Dictionary entries survived user deletion';
+    END IF;
+END;
+$$;
+ROLLBACK;
+SQL
 
 echo "Checking that the oracles detect data loss, schema drift and a stopped service"
 if {
@@ -128,6 +174,14 @@ if {
     exit 1
 fi
 # The rejected transaction above is rolled back when psql exits.
+assert_data
+if {
+    printf "BEGIN; UPDATE event_templates SET name = 'CORRUPTED' WHERE id = '15500000-0000-0000-0000-000000000009';\n"
+    cat scripts/upgrade-assert-data.sql
+} | sql > "$output/expected-event-template-failure.txt" 2>&1; then
+    echo "Event template metadata loss was not detected" >&2
+    exit 1
+fi
 assert_data
 {
     printf 'BEGIN; ALTER TABLE activities ADD COLUMN upgrade_ci_unexpected text;\n'

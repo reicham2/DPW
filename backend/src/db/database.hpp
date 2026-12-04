@@ -37,7 +37,18 @@ public:
     std::vector<Activity> list_activities();
     std::optional<Activity> get_activity_by_id(const std::string &id);
     std::optional<Activity> create_activity(const ActivityInput &input);
-    std::optional<std::pair<Activity, Activity>> update_activity(const std::string &id, const ActivityInput &input);
+    std::optional<std::pair<Activity, Activity>> update_activity(
+        const std::string &id, const ActivityInput &input,
+        const std::optional<std::string> &expected_updated_at = std::nullopt,
+        bool preserve_non_guest_fields = false, bool *conflict = nullptr);
+    std::optional<ActivityEvaluation> get_activity_evaluation(const std::string &activity_id);
+    bool save_activity_actuals(const std::string &activity_id, const std::optional<int> &actual_participants,
+                               const std::optional<std::string> &actual_start_time,
+                               const std::optional<std::string> &actual_end_time);
+    bool save_activity_feedback(const std::string &activity_id, const std::string &author_id,
+                                const std::string &author_name, const std::optional<int> &rating,
+                                const std::string &positive, const std::string &improvements,
+                                const std::string &action_items, const std::string &notes);
     bool delete_activity(const std::string &id);
     bool soft_delete_activity(const std::string &id, const std::string &deleted_by_user_id);
     bool restore_activity(const std::string &id);
@@ -94,6 +105,9 @@ public:
                                           bool force_role = false);
     std::optional<UserRecord> get_user_by_oid(const std::string &oid);
     std::optional<UserRecord> get_user_by_id(const std::string &id);
+    std::string add_proofreading_word(const std::string &user_id, const std::string &word);
+    bool delete_proofreading_word(const std::string &user_id, const std::string &word);
+    std::vector<int> known_proofreading_words(const std::string &user_id, const nlohmann::json &words);
     std::vector<UserRecord> get_users_by_ids(const std::vector<std::string> &ids);
     // Update own profile (display_name only; department blocked by role on handler level).
     std::optional<UserRecord> update_user(const std::string &oid,
@@ -109,7 +123,8 @@ public:
                                           const std::optional<bool> &notify_channel_email = std::nullopt,
                                           const std::optional<std::string> &avatar_color = std::nullopt,
                                           const std::optional<bool> &notify_activity_reminder = std::nullopt,
-                                          const std::optional<int> &activity_reminder_hours = std::nullopt);
+                                          const std::optional<int> &activity_reminder_hours = std::nullopt,
+                                          const std::optional<bool> &proofreading_enabled = std::nullopt);
     void create_due_activity_reminders();
     std::vector<NotificationRecord> claim_activity_reminder_deliveries();
     std::optional<NotificationRecord> get_current_activity_reminder(const std::string &notification_id);
@@ -151,7 +166,20 @@ public:
 
     // Event templates
     std::vector<EventTemplate> list_event_templates();
+    std::vector<EventTemplate> list_event_templates(const std::string &department);
     std::optional<EventTemplate> get_event_template_by_department(const std::string &department);
+    std::optional<EventTemplate> get_event_template_by_id(const std::string &id);
+    std::optional<EventTemplate> create_event_template(const std::string &name,
+                                                      const std::string &department,
+                                                      const std::string &title,
+                                                      const std::string &body,
+                                                      bool is_default = false);
+    std::optional<EventTemplate> update_event_template(const std::string &id,
+                                                      const std::optional<std::string> &name,
+                                                      const std::optional<std::string> &title,
+                                                      const std::optional<std::string> &body,
+                                                      const std::optional<bool> &is_default);
+    bool delete_event_template(const std::string &id);
     std::optional<EventTemplate> upsert_event_template(const std::string &department,
                                                        const std::string &title,
                                                        const std::string &body);
@@ -162,6 +190,7 @@ public:
                                                              const std::string &published_by,
                                                              const std::string &title,
                                                              const std::string &body_html);
+    // Returns false when no publication of the activity exists (anymore).
     bool update_event_publication_wp_id(const std::string &activity_id, const std::string &wp_event_id);
     bool delete_event_publication(const std::string &activity_id);
 
@@ -342,6 +371,56 @@ public:
     std::optional<ActivityShareLink> get_share_link(const std::string &activity_id);
     bool delete_share_link(const std::string &activity_id);
     std::optional<Activity> get_activity_by_share_token(const std::string &token);
+    std::optional<ActivityGuestEditLink> create_guest_edit_link(const std::string &activity_id,
+                                                                 const std::string &created_by,
+                                                                 const std::string &token_hash,
+                                                                 int expires_in_days);
+    std::optional<ActivityGuestEditLink> get_guest_edit_link(const std::string &activity_id);
+    std::optional<ActivityGuestEditLink> get_guest_edit_link_by_token_hash(const std::string &token_hash);
+    bool delete_guest_edit_link(const std::string &activity_id);
+
+    // Activity import from the annual Excel date list
+    ActivityImportConfig get_activity_import_config();
+    void replace_activity_import_config(const ActivityImportConfig &config);
+    // For each item: true when a non-deleted activity with the same department, date and title exists.
+    std::vector<bool> find_activity_import_duplicates(const std::vector<ActivityImportItem> &items);
+    struct ActivityImportCreateResult
+    {
+        std::string batch_id;
+        std::vector<Activity> created;
+        int skipped{0};
+    };
+    // With publish_events, an Event publication is stored for every created activity,
+    // rendered from the Stufe's default Event template (keyed by department).
+    ActivityImportCreateResult create_activity_import(const std::string &file_name,
+                                                      const std::string &user_id,
+                                                      const std::string &user_name,
+                                                      const std::vector<ActivityImportItem> &items,
+                                                      bool publish_events = false,
+                                                      const std::map<std::string, EventTemplate> &default_event_templates = {});
+    std::map<std::string, EventTemplate> default_event_templates();
+    std::vector<ActivityImportPendingEvent> list_activity_import_pending_events(const std::string &batch_id);
+    std::vector<std::string> list_activity_import_pending_deletions(const std::string &batch_id);
+    void remove_activity_import_pending_deletion(const std::string &batch_id, const std::string &wp_event_id);
+    void add_activity_import_pending_deletion(const std::string &batch_id, const std::string &wp_event_id);
+    void mark_activity_import_website_sync(const std::string &batch_id, bool finished);
+    bool activity_import_batch_exists(const std::string &batch_id);
+    std::vector<ActivityImportBatch> list_activity_import_batches(int limit, int undo_days);
+    enum class ActivityImportUndoStatus
+    {
+        Undone,
+        NotFound,
+        AlreadyUndone,
+        Expired,
+    };
+    struct ActivityImportUndoResult
+    {
+        ActivityImportUndoStatus status{ActivityImportUndoStatus::NotFound};
+        std::vector<Activity> deleted;
+    };
+    ActivityImportUndoResult undo_activity_import(const std::string &batch_id,
+                                                  const std::string &user_name,
+                                                  int undo_days);
 
     // App settings (supports encrypted secret values)
     bool set_app_setting(const std::string &key,

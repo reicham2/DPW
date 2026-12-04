@@ -9,6 +9,20 @@ void handle_get_admin_cron_jobs(HttpRes *res, HttpReq *req, Database &db, CronSc
 void handle_put_admin_cron_job(HttpRes *res, HttpReq *req, Database &db, CronScheduler &cron);
 
 void handle_get_admin_audit_log(HttpRes *res, HttpReq *req, Database &db);
+// Sends 403 and returns no value unless the user may manage the whole system.
+std::optional<UserRecord> require_admin(HttpRes *res, HttpReq *req, Database &db);
+
+void handle_get_activity_import_config(HttpRes *res, HttpReq *req, Database &db);
+void handle_put_activity_import_config(HttpRes *res, HttpReq *req, Database &db);
+void handle_post_activity_import_preview(HttpRes *res, HttpReq *req, Database &db);
+class ActivityImportSync;
+void handle_post_activity_import(HttpRes *res, HttpReq *req, Database &db, WebSocketManager &wm,
+                                 ActivityImportSync &sync);
+void handle_get_activity_import_batches(HttpRes *res, HttpReq *req, Database &db);
+void handle_post_activity_import_undo(HttpRes *res, HttpReq *req, Database &db, WebSocketManager &wm,
+                                      ActivityImportSync &sync);
+void handle_post_activity_import_website_sync(HttpRes *res, HttpReq *req, Database &db, ActivityImportSync &sync);
+
 void handle_get_departments(HttpRes *res, HttpReq *req, Database &db);
 void handle_get_setup_auth_config(HttpRes *res, HttpReq *req, Database &db);
 void handle_post_setup_auth_config(HttpRes *res, HttpReq *req, Database &db);
@@ -25,6 +39,9 @@ void handle_patch_department(HttpRes *res, HttpReq *req, Database &db);
 void handle_delete_department(HttpRes *res, HttpReq *req, Database &db, WebSocketManager &wm);
 void handle_get_activities(HttpRes *res, HttpReq *req, Database &db);
 void handle_get_activity(HttpRes *res, HttpReq *req, Database &db);
+void handle_get_activity_evaluation(HttpRes *res, HttpReq *req, Database &db);
+void handle_put_activity_evaluation(HttpRes *res, HttpReq *req, Database &db);
+void handle_put_activity_actuals(HttpRes *res, HttpReq *req, Database &db);
 void handle_get_activity_midata_children_count(HttpRes *res, HttpReq *req, Database &db);
 void handle_get_midata_children_counts(HttpRes *res, HttpReq *req, Database &db);
 void handle_get_activity_weather_location(HttpRes *res, HttpReq *req, Database &db);
@@ -84,7 +101,10 @@ void handle_post_push_payload(HttpRes *res, HttpReq *req, Database &db);
 
 void handle_get_event_templates(HttpRes *res, HttpReq *req, Database &db);
 void handle_get_event_template(HttpRes *res, HttpReq *req, Database &db);
+void handle_get_event_template_context(HttpRes *res, HttpReq *req, Database &db);
+void handle_post_event_template(HttpRes *res, HttpReq *req, Database &db, WebSocketManager &wm);
 void handle_put_event_template(HttpRes *res, HttpReq *req, Database &db, WebSocketManager &wm);
+void handle_delete_event_template(HttpRes *res, HttpReq *req, Database &db, WebSocketManager &wm);
 
 void handle_get_event_publication(HttpRes *res, HttpReq *req, Database &db);
 void handle_put_event_publication(HttpRes *res, HttpReq *req, Database &db);
@@ -133,8 +153,23 @@ void handle_post_share_link(HttpRes *res, HttpReq *req, Database &db);
 void handle_get_share_link(HttpRes *res, HttpReq *req, Database &db);
 void handle_delete_share_link(HttpRes *res, HttpReq *req, Database &db);
 void handle_get_shared_activity(HttpRes *res, HttpReq *req, Database &db);
+void handle_post_guest_edit_link(HttpRes *res, HttpReq *req, Database &db);
+void handle_get_guest_edit_link(HttpRes *res, HttpReq *req, Database &db);
+void handle_delete_guest_edit_link(HttpRes *res, HttpReq *req, Database &db);
+void handle_get_guest_edit_activity(HttpRes *res, HttpReq *req, Database &db);
+void handle_get_guest_edit_people(HttpRes *res, HttpReq *req, Database &db);
+void handle_patch_guest_edit_activity(HttpRes *res, HttpReq *req, Database &db, WebSocketManager &wm);
+void handle_get_guest_edit_attachments(HttpRes *res, HttpReq *req, Database &db);
+void handle_post_guest_edit_attachment(HttpRes *res, HttpReq *req, Database &db);
+void handle_get_guest_edit_attachment(HttpRes *res, HttpReq *req, Database &db);
+void handle_delete_guest_edit_attachment(HttpRes *res, HttpReq *req, Database &db);
+void handle_get_guest_edit_program_image(HttpRes *res, HttpReq *req, Database &db);
+void handle_post_guest_edit_program_image(HttpRes *res, HttpReq *req, Database &db);
+void handle_delete_guest_edit_program_image(HttpRes *res, HttpReq *req, Database &db);
 
 void handle_get_ideenkiste(HttpRes *res, HttpReq *req, Database &db);
 void handle_post_ideenkiste(HttpRes *res, HttpReq *req, Database &db);
 void handle_put_ideenkiste(HttpRes *res, HttpReq *req, Database &db);
 void handle_delete_ideenkiste(HttpRes *res, HttpReq *req, Database &db);
+void handle_post_proofreading_check(HttpRes *res, HttpReq *req, Database &db);
+void handle_proofreading_dictionary(HttpRes *res, HttpReq *req, Database &db, bool remove);

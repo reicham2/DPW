@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 import { flushPromises, shallowMount } from '@vue/test-utils';
+import { readFileSync } from 'node:fs';
+import { URL as NodeURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Activity, ActivityInput, IdeenkisteItem, User, WsEvent } from '../types';
+import type { Activity, ActivityInput, EventTemplate, IdeenkisteItem, User, WsEvent } from '../types';
+import PublicPageHeader from '../components/PublicPageHeader.vue';
 
 const mocks = vi.hoisted(() => ({
 	replace: vi.fn(),
@@ -9,19 +12,34 @@ const mocks = vi.hoisted(() => ({
 	updateActivity: vi.fn(),
 	uploadAttachment: vi.fn(),
 	fetchForm: vi.fn(),
-	fetchEventTemplate: vi.fn(),
+	fetchActivityTemplates: vi.fn(),
+	publishEvent: vi.fn(),
 	fetchPublication: vi.fn(),
 	setLastUpdated: undefined as ((activity: Activity | null) => void) | undefined,
 	setActivityError: undefined as ((message: string | null) => void) | undefined,
 	setConnected: undefined as ((connected: boolean) => void) | undefined,
 	onMessage: undefined as ((event: WsEvent) => void) | undefined,
+	guestSocketHandler: undefined as ((event: WsEvent) => void) | undefined,
+	guestSocket: null as null | {
+		sessionId: string;
+		join: (token: string, activityId: string) => void;
+		send: (message: Record<string, unknown>) => void;
+		disconnect: () => void;
+	},
 	editable: false,
+	isGuestEdit: false,
+	guestToken: '',
 	activities: [] as Activity[],
 	ideaItems: [] as IdeenkisteItem[],
 }));
 
 vi.mock('vue-router', () => ({
-	useRoute: () => ({ params: { id: 'activity-1' }, query: {} }),
+	useRoute: () => ({
+		params: { id: 'activity-1' },
+		query: {},
+		path: mocks.isGuestEdit ? '/guest-edit' : '/activities/activity-1',
+		hash: mocks.isGuestEdit ? `#${mocks.guestToken}` : '',
+	}),
 	useRouter: () => ({ replace: mocks.replace, push: vi.fn() }),
 }));
 
@@ -84,6 +102,16 @@ vi.mock('../composables/useAuth', async () => {
 });
 
 vi.mock('../composables/useWebSocket', () => ({
+	createGuestWebSocket: (handler: (event: WsEvent) => void) => {
+		mocks.guestSocketHandler = handler;
+		mocks.guestSocket = {
+			sessionId: '11111111-1111-4111-8111-111111111111',
+			join: vi.fn(),
+			send: vi.fn(),
+			disconnect: vi.fn(),
+		};
+		return mocks.guestSocket;
+	},
 	wsSend: vi.fn(),
 	wsRegister: vi.fn(),
 	wsJoin: vi.fn(),
@@ -95,14 +123,16 @@ vi.mock('../composables/useWebSocket', () => ({
 }));
 
 vi.mock('../composables/useForms', () => ({ useForms: () => ({ fetchForm: mocks.fetchForm }) }));
-vi.mock('../composables/useEventTemplates', () => ({
-	useEventTemplates: () => ({
-		fetchTemplate: mocks.fetchEventTemplate,
+vi.mock('../composables/useEventTemplates', async () => {
+	const { ref } = await vi.importActual<typeof import('vue')>('vue');
+	return { useEventTemplates: () => ({
+		fetchActivityTemplates: mocks.fetchActivityTemplates,
 		fetchPublication: mocks.fetchPublication,
-		publishEvent: vi.fn(),
+		publishEvent: mocks.publishEvent,
 		unpublishEvent: vi.fn(),
-	}),
-}));
+		error: ref<string | null>(null),
+	}) };
+});
 vi.mock('../composables/useApi', () => ({
 	apiFetch: vi.fn().mockResolvedValue(new Response('{}', { status: 200 })),
 	formatApiError: (error: unknown) => error instanceof Error ? error.message : String(error),
@@ -155,6 +185,55 @@ function makeActivity(overrides: Partial<Activity> = {}): Activity {
 	};
 }
 
+function stubInsertTextCommand(editor: HTMLElement) {
+	const descriptor = Object.getOwnPropertyDescriptor(document, 'execCommand');
+	const queryDescriptor = Object.getOwnPropertyDescriptor(document, 'queryCommandState');
+	const command = vi.fn((name: string, _showUI?: boolean, value?: string) => {
+		if (name !== 'insertText') return false;
+		const selection = document.getSelection();
+		if (!selection?.rangeCount) return false;
+		const range = selection.getRangeAt(0);
+		range.deleteContents();
+		const inserted = document.createTextNode(value ?? '');
+		range.insertNode(inserted);
+		range.setStartAfter(inserted);
+		range.collapse(true);
+		selection.removeAllRanges();
+		selection.addRange(range);
+		editor.dispatchEvent(new Event('input', { bubbles: true }));
+		return true;
+	});
+	Object.defineProperty(document, 'execCommand', {
+		configurable: true,
+		value: command,
+	});
+	Object.defineProperty(document, 'queryCommandState', {
+		configurable: true,
+		value: vi.fn(() => false),
+	});
+	return {
+		command,
+		restore() {
+			if (descriptor) Object.defineProperty(document, 'execCommand', descriptor);
+			else Reflect.deleteProperty(document, 'execCommand');
+			if (queryDescriptor) Object.defineProperty(document, 'queryCommandState', queryDescriptor);
+			else Reflect.deleteProperty(document, 'queryCommandState');
+		},
+	};
+}
+
+function stubProofreadingRects() {
+	const descriptor = Object.getOwnPropertyDescriptor(Range.prototype, 'getClientRects');
+	Object.defineProperty(Range.prototype, 'getClientRects', {
+		configurable: true,
+		value: () => [{ left: 10, right: 100, top: 10, bottom: 30 }],
+	});
+	return () => {
+		if (descriptor) Object.defineProperty(Range.prototype, 'getClientRects', descriptor);
+		else Reflect.deleteProperty(Range.prototype, 'getClientRects');
+	};
+}
+
 function allowEditing() {
 	mocks.editable = true;
 	const editableUser: User = {
@@ -165,6 +244,7 @@ function allowEditing() {
 		department: null,
 		role: 'leader',
 		time_display_mode: 'minutes',
+		proofreading_enabled: true,
 		notify_material_assigned: false,
 		notify_activity_assigned: false,
 		notify_activity_reminder: false,
@@ -181,6 +261,14 @@ function allowEditing() {
 	user.value = editableUser;
 }
 
+function makeEventTemplate(overrides: Partial<EventTemplate> = {}): EventTemplate {
+	return {
+		id: 'template-default', name: 'Standard', department: 'Pfadi', is_default: true,
+		title: '{{abteilung}}: {{titel}}', body: '<p>{{datum_kurz|-7}} / {{formular_link|Anmelden}}</p>',
+		created_at: '', updated_at: '', ...overrides,
+	};
+}
+
 describe('DetailPage activity access', () => {
 	beforeEach(() => {
 		vi.stubGlobal('URL', class extends URL {
@@ -192,6 +280,8 @@ describe('DetailPage activity access', () => {
 		config.WP_PUBLISHING_ENABLED = false;
 		config.PUBLIC_BASE_URL = '';
 		mocks.editable = false;
+		mocks.isGuestEdit = false;
+		mocks.guestToken = '';
 		mocks.activities = [];
 		mocks.ideaItems = [];
 		user.value = null;
@@ -199,11 +289,14 @@ describe('DetailPage activity access', () => {
 		vi.mocked(apiFetch).mockReset().mockResolvedValue(new Response('{}', { status: 200 }));
 		mocks.replace.mockReset().mockResolvedValue(undefined);
 		mocks.onMessage = undefined;
+		mocks.guestSocketHandler = undefined;
+		mocks.guestSocket = null;
 		mocks.fetchActivity.mockReset().mockResolvedValue(makeActivity());
 		mocks.updateActivity.mockReset().mockResolvedValue(true);
 		mocks.uploadAttachment.mockReset().mockResolvedValue(null);
 		mocks.fetchForm.mockReset().mockResolvedValue(null);
-		mocks.fetchEventTemplate.mockReset().mockResolvedValue(null);
+		mocks.fetchActivityTemplates.mockReset().mockResolvedValue([]);
+		mocks.publishEvent.mockReset().mockResolvedValue(null);
 		mocks.fetchPublication.mockReset().mockResolvedValue(null);
 		mocks.setLastUpdated?.(null);
 		mocks.setActivityError?.(null);
@@ -223,6 +316,211 @@ describe('DetailPage activity access', () => {
 		config.AUTOSAVE_DEBOUNCE = initialAutosaveDebounce;
 		user.value = null;
 		localStorage.removeItem('dpw:activity-edit-draft:activity-1');
+	});
+
+	it('uses the normal editor language for guests while showing only scoped editing controls', async () => {
+		mocks.isGuestEdit = true;
+		mocks.guestToken = 'a'.repeat(64);
+		const activity = makeActivity({
+			title: 'Sommerlager',
+			date: '2026-07-01',
+			start_time: '10:00',
+			end_time: '11:00',
+			guiding_thread: 'Gemeinsam unterwegs',
+			responsible: ['activity-person'],
+			material: [{ name: 'Seil', responsible: ['material-person'] }],
+			programs: [{
+				duration_minutes: 15,
+				title: 'Ankommen',
+				description: '<p>Gemeinsam starten</p>',
+				responsible: ['program-person'],
+			}],
+		});
+		const guestFetch = vi.fn().mockImplementation(async (url: string) => new Response(JSON.stringify(
+			url.endsWith('/people')
+				? { people: [
+					{ id: 'activity-person', display_name: 'Activity Person' },
+					{ id: 'program-person', display_name: 'Program Person' },
+					{ id: 'material-person', display_name: 'Material Person' },
+				] }
+				: { activity, expires_at: '2030-07-08T12:00:00Z' },
+		), { status: 200 }));
+		vi.stubGlobal('fetch', guestFetch);
+
+		const wrapper = shallowMount(DetailPage);
+		await flushPromises();
+
+		expect(wrapper.get('.guest-edit-intro').text()).toContain('Sommerlager');
+		expect(wrapper.get('.guest-edit-intro').text()).toContain('Änderungen werden automatisch gespeichert');
+		expect(wrapper.get('.guest-edit-intro').text()).toContain('Link gültig bis');
+		expect(wrapper.get('.guest-edit-intro').classes()).toContain('guest-edit-intro--spaced');
+		expect(wrapper.findComponent(PublicPageHeader).props('label')).toBe('Gastbearbeitung');
+		expect(wrapper.find('.header').exists()).toBe(false);
+		expect(wrapper.find('.btn-back').exists()).toBe(false);
+		expect(wrapper.find('.header-right').exists()).toBe(false);
+		expect(wrapper.find('#edit-title').exists()).toBe(false);
+		expect(wrapper.find('#edit-guiding-thread').exists()).toBe(true);
+		expect(wrapper.find('#edit-goal').exists()).toBe(true);
+		expect(wrapper.find('#edit-attachment').exists()).toBe(true);
+		expect(wrapper.find('.program-section-heading').exists()).toBe(true);
+		expect(wrapper.get('.detail-form').classes()).toContain('detail-form--guest');
+		expect(wrapper.find('.detail-stats-sidebar--edit').exists()).toBe(false);
+		expect(wrapper.find('.detail-stats-popout__panel').exists()).toBe(false);
+		expect(wrapper.text()).toContain('Program Person');
+		expect(wrapper.text()).toContain('Material Person');
+		expect(wrapper.text()).not.toContain('Veröffentlichen');
+		expect(wrapper.text()).not.toContain('Formular');
+		expect(wrapper.findAll('.guest-edit-sections__item').map((button) => button.text())).toEqual([
+			'Roter Faden',
+			'Programmpunkte',
+			'Material',
+			'TN-Material',
+			'Sicherheit',
+			'Ziel & Wetter',
+			'Anhänge',
+		]);
+		expect(guestFetch).toHaveBeenCalledWith('/api/guest-edit/activity', expect.objectContaining({
+			headers: expect.any(Headers),
+			cache: 'no-store',
+		}));
+		const guestRequestOptions = guestFetch.mock.calls[0]?.[1] as RequestInit;
+		expect(new Headers(guestRequestOptions.headers).get('X-Guest-Edit-Token')).toBe(mocks.guestToken);
+		const peopleRequest = guestFetch.mock.calls.find(([url]) => url.endsWith('/people'));
+		expect(peopleRequest).toBeDefined();
+		expect(new Headers((peopleRequest?.[1] as RequestInit).headers).get('X-Guest-Edit-Token')).toBe(mocks.guestToken);
+		expect(mocks.guestSocket?.join).toHaveBeenCalledWith(mocks.guestToken, activity.id);
+
+		const programSearch = wrapper.find('input[placeholder="Person suchen oder eingeben…"]');
+		await programSearch.trigger('focus');
+		await programSearch.trigger('focusin');
+		await flushPromises();
+		expect(mocks.guestSocket?.send).toHaveBeenCalledWith({
+			type: 'lock',
+			activity_id: activity.id,
+			section: 'program_0',
+		});
+		const searchResults = wrapper.findAll('.user-dropdown-item').map((item) => item.text());
+		expect(searchResults).toContain('Activity Person');
+		expect(searchResults).toContain('Material Person');
+		expect(searchResults).not.toContain('Outside Person');
+
+		mocks.guestSocketHandler?.({
+			event: 'lock',
+			activity_id: activity.id,
+			section: 'program_0',
+			user: 'Gast',
+			owner_id: mocks.guestSocket?.sessionId,
+		});
+		await flushPromises();
+		expect(programSearch.attributes('disabled')).toBeUndefined();
+		mocks.guestSocketHandler?.({
+			event: 'lock',
+			activity_id: activity.id,
+			section: 'program_0',
+			user: 'Gast',
+			owner_id: '22222222-2222-4222-8222-222222222222',
+		});
+		await flushPromises();
+		expect(programSearch.attributes('disabled')).toBeDefined();
+		wrapper.unmount();
+		expect(mocks.guestSocket?.disconnect).toHaveBeenCalledOnce();
+	});
+
+	it('opens one sharing dialog with the read-only link selected by default and guest editing as an explicit option', async () => {
+		allowEditing();
+		config.PUBLIC_BASE_URL = 'https://dpw.test';
+		vi.mocked(apiFetch).mockImplementation(async (url, options) => {
+			if (url.endsWith('/share')) {
+				return new Response(JSON.stringify({
+					share_token: 'read-token',
+					share_url: 'https://dpw.test/shared/read-token',
+				}), { status: 200 });
+			}
+			if (url.endsWith('/guest-edit-link') && options?.method !== 'POST') {
+				return new Response(JSON.stringify({ expires_at: null, max_expires_in_days: 4 }), { status: 200 });
+			}
+			if (url.endsWith('/guest-edit-link') && options?.method === 'POST') {
+				return new Response(JSON.stringify({
+					share_url: 'https://dpw.test/guest-edit#guest-token',
+					expires_at: '2026-07-09T12:00:00Z',
+				}), { status: 200 });
+			}
+			return new Response('{}', { status: 200 });
+		});
+		const wrapper = shallowMount(DetailPage);
+		await flushPromises();
+		await wrapper.get('.activity-actions-desktop button[title="Freigabelink auswählen"]').trigger('click');
+
+		const dialog = wrapper.get('[role="dialog"]');
+		expect(dialog.attributes('aria-modal')).toBe('true');
+		expect((dialog.get('input[value="read"]').element as HTMLInputElement).checked).toBe(true);
+		expect(dialog.get('input[value="guest"]').exists()).toBe(true);
+		expect(dialog.text()).toContain('Leselink kopieren');
+		expect(dialog.findAll('button').filter((button) => button.text() === 'Schliessen')).toHaveLength(1);
+
+		await dialog.get('input[value="guest"]').setValue();
+		const expiryInput = dialog.get('input[type="number"]');
+		expect(expiryInput.element).toHaveProperty('value', '4');
+		expect(expiryInput.attributes('max')).toBe('4');
+		expect(dialog.text()).toContain('Gültigkeit:');
+		expect(dialog.text()).toContain('Tage (höchstens 4 Tage)');
+		expect(dialog.findAll('button').some((button) => button.text() === 'Gast-Editierlink')).toBe(false);
+		await expiryInput.setValue('5');
+		expect(dialog.get('button.btn-primary').attributes('disabled')).toBeDefined();
+		await expiryInput.setValue('4');
+		await dialog.get('button.btn-primary').trigger('click');
+		await flushPromises();
+
+		expect(apiFetch).toHaveBeenCalledWith(
+			'/api/activities/activity-1/guest-edit-link',
+			expect.objectContaining({ method: 'POST', body: JSON.stringify({ expires_in_days: 4 }) }),
+		);
+		expect(dialog.text()).toContain('Link kopieren');
+		wrapper.unmount();
+	});
+
+	it('keeps the read-only share dialog available without exposing guest-link controls to non-editors', async () => {
+		config.PUBLIC_BASE_URL = 'https://dpw.test';
+		vi.mocked(apiFetch).mockImplementation(async (url) => {
+			if (url.endsWith('/share')) {
+				return new Response(JSON.stringify({
+					share_token: 'read-token',
+					share_url: 'https://dpw.test/shared/read-token',
+				}), { status: 200 });
+			}
+			return new Response('{}', { status: 200 });
+		});
+		const wrapper = shallowMount(DetailPage);
+		await flushPromises();
+		await wrapper.get('.activity-actions-desktop button[title="Freigabelink auswählen"]').trigger('click');
+
+		const dialog = wrapper.get('[role="dialog"]');
+		expect((dialog.get('input[value="read"]').element as HTMLInputElement).checked).toBe(true);
+		expect(dialog.find('input[value="guest"]').exists()).toBe(false);
+		expect(dialog.find('select').exists()).toBe(false);
+		wrapper.unmount();
+	});
+
+	it('opens the same sharing dialog from the mobile actions menu', async () => {
+		config.PUBLIC_BASE_URL = 'https://dpw.test';
+		vi.mocked(apiFetch).mockImplementation(async (url) => {
+			if (url.endsWith('/share')) {
+				return new Response(JSON.stringify({
+					share_token: 'read-token',
+					share_url: 'https://dpw.test/shared/read-token',
+				}), { status: 200 });
+			}
+			return new Response('{}', { status: 200 });
+		});
+		const wrapper = shallowMount(DetailPage);
+		await flushPromises();
+		await wrapper.get('.activity-actions-mobile-toggle').trigger('click');
+		const shareAction = wrapper.get('.activity-actions-mobile-menu').findAll('button')
+			.find((button) => button.text().trim() === 'Teilen');
+		expect(shareAction).toBeDefined();
+		await shareAction?.trigger('click');
+		expect(wrapper.get('[role="dialog"]').text()).toContain('Leselink kopieren');
+		wrapper.unmount();
 	});
 
 	it('uploads inline at the caret and autosaves durable references, not blob URLs', async () => {
@@ -384,6 +682,692 @@ describe('DetailPage activity access', () => {
 		wrapper.unmount();
 	});
 
+	it('keeps proofreading open and rechecks offsets after successive corrections', async () => {
+		allowEditing();
+		const description = 'Ich habe ein Fehler und ein Fehler.';
+		mocks.fetchActivity.mockResolvedValue(makeActivity({
+			programs: [{
+				id: 'program-1',
+				activity_id: 'activity-1',
+				duration_minutes: 10,
+				title: 'Start',
+				description,
+				responsible: [],
+			}],
+		}));
+		const requestTexts: string[] = [];
+		vi.mocked(apiFetch).mockImplementation(async (url, options) => {
+			if (url !== '/api/proofreading/check') return new Response('{}', { status: 200 });
+			const text = JSON.parse(options?.body as string).text as string;
+			requestTexts.push(text);
+			const matches = [...text.matchAll(/ein Fehler/g)].map((match) => ({
+				offset: match.index!,
+				length: match[0].length,
+				message: 'Kasus prüfen',
+				shortMessage: 'Kasus',
+				replacements: [{ value: 'einen Fehler' }, { value: 'den Fehler' }],
+				rule: { id: 'OBJECT_AGREEMENT' },
+			}));
+			return new Response(JSON.stringify({ language: 'de-CH', matches }), { status: 200 });
+		});
+
+		const wrapper = shallowMount(DetailPage, { attachTo: document.body });
+		await flushPromises();
+		await wrapper.get('button[title="Aktivität bearbeiten"]').trigger('click');
+		await wrapper.get('.program-card__toggle').trigger('click');
+		await flushPromises();
+		const editor = wrapper.get('.rich-editor').element as HTMLElement;
+		const execCommand = stubInsertTextCommand(editor);
+		const restoreRects = stubProofreadingRects();
+		try {
+			vi.useFakeTimers();
+			editor.textContent = description + ' ';
+			editor.dispatchEvent(new Event('input', { bubbles: true }));
+			await vi.advanceTimersByTimeAsync(1500);
+			expect(wrapper.find('.program-proofreading__popover').exists()).toBe(false);
+			await wrapper.get('.rich-editor').trigger('click', { clientX: 20, clientY: 20 });
+			const suggestions = wrapper.get('.program-proofreading__suggestions');
+			expect(suggestions.findAll('button').map(button => button.text())).toEqual(['einen Fehler', 'den Fehler']);
+			expect(suggestions.findAll('button').map(button => button.attributes('aria-label')))
+				.toEqual(['einen Fehler übernehmen', 'den Fehler übernehmen']);
+			expect(suggestions.text()).not.toContain('übernehmen');
+			const style = document.createElement('style');
+			const mainCss = readFileSync(new NodeURL('../assets/main.css', import.meta.url), 'utf8');
+			const suggestionRule = mainCss.match(/\.program-proofreading__suggestion\s*\{[^}]*\}/);
+			const layoutRule = mainCss.match(/\.program-proofreading__suggestions\s*\{[^}]*\}/);
+			expect(suggestionRule).not.toBeNull();
+			expect(layoutRule).not.toBeNull();
+			style.textContent = `${suggestionRule![0]}\n${layoutRule![0]}`;
+			document.head.appendChild(style);
+			try {
+				expect(getComputedStyle(suggestions.element).display).toBe('flex');
+				expect(getComputedStyle(suggestions.element).flexWrap).toBe('wrap');
+				expect(getComputedStyle(suggestions.element).gap).toBe('6px');
+				const buttonStyle = getComputedStyle(suggestions.get('button').element);
+				expect(buttonStyle.maxWidth).toBe('100%');
+				expect(buttonStyle.overflowWrap).toBe('anywhere');
+			} finally {
+				style.remove();
+			}
+			expect(wrapper.text()).not.toContain('Zum persönlichen Wörterbuch hinzufügen');
+
+			await wrapper.findAll('.program-proofreading__suggestion')[0].trigger('click');
+			expect(execCommand.command).toHaveReturnedWith(true);
+			expect(editor.textContent).toBe('Ich habe einen Fehler und ein Fehler. ');
+			await vi.advanceTimersByTimeAsync(1500);
+			expect(editor.textContent).toBe('Ich habe einen Fehler und ein Fehler. ');
+			expect(wrapper.find('.program-proofreading__results').exists()).toBe(false);
+			await wrapper.get('.rich-editor').trigger('click', { clientX: 20, clientY: 20 });
+			expect(wrapper.findAll('.program-proofreading__suggestion')).toHaveLength(2);
+			expect(requestTexts[1]).toBe(editor.textContent);
+
+			await wrapper.find('.program-proofreading__suggestion').trigger('click');
+			await vi.advanceTimersByTimeAsync(1500);
+			expect(editor.textContent).toBe('Ich habe einen Fehler und einen Fehler. ');
+			expect(wrapper.find('.program-proofreading__results').exists()).toBe(false);
+			expect(requestTexts).toEqual([
+				description + ' ',
+				'Ich habe einen Fehler und ein Fehler. ',
+				'Ich habe einen Fehler und einen Fehler. ',
+			]);
+			expect(execCommand.command).toHaveBeenCalledTimes(2);
+		} finally {
+			restoreRects();
+			execCommand.restore();
+			wrapper.unmount();
+		}
+	});
+
+	it('preserves and shifts unaffected marks during rechecks without applying stale results', async () => {
+		allowEditing();
+		mocks.fetchActivity.mockResolvedValue(makeActivity({ programs: [{
+			id: 'program-1', activity_id: 'activity-1', duration_minutes: 10,
+			title: 'Start', description: '<strong>🐾 Tset und Tset</strong>', responsible: [],
+		}] }));
+		const pending: Array<(response: Response) => void> = [];
+		const requests: string[] = [];
+		vi.mocked(apiFetch).mockImplementation((url, options) => {
+			if (url !== '/api/proofreading/check') return Promise.resolve(new Response('{}'));
+			const text = JSON.parse(options?.body as string).text as string;
+			requests.push(text);
+			if (requests.length > 1) return new Promise<Response>(resolve => pending.push(resolve));
+			const matches = [...text.matchAll(/Tset/g)].map(result => ({
+				offset: result.index, length: 4, message: 'Rechtschreibung', shortMessage: '',
+				replacements: [{ value: 'Testen' }], rule: { id: 'SPELLING', issueType: 'misspelling' },
+			}));
+			matches.push({ ...matches[0], length: 8 });
+			return Promise.resolve(new Response(JSON.stringify({ matches })));
+		});
+		const highlights = new Map<string, { ranges: Range[] }>();
+		vi.stubGlobal('CSS', { highlights });
+		vi.stubGlobal('Highlight', class {
+			constructor(...ranges: Range[]) { Object.assign(this, { ranges }); }
+		});
+		const wrapper = shallowMount(DetailPage, { attachTo: document.body });
+		await flushPromises();
+		await wrapper.get('button[title="Aktivität bearbeiten"]').trigger('click');
+		await wrapper.get('.program-card__toggle').trigger('click');
+		await flushPromises();
+		const editor = wrapper.get('.rich-editor').element as HTMLElement;
+		const command = stubInsertTextCommand(editor);
+		const restoreRects = stubProofreadingRects();
+		vi.useFakeTimers();
+		try {
+			editor.innerHTML = '<strong>🐾 Tset und Tset!</strong>';
+			editor.dispatchEvent(new Event('input', { bubbles: true }));
+			await vi.advanceTimersByTimeAsync(1500);
+			expect(highlights.get('program-proofreading')?.ranges.map(range => range.toString()))
+				.toEqual(['Tset', 'Tset', 'Tset und']);
+			await wrapper.get('.rich-editor').trigger('click', { clientX: 20, clientY: 20 });
+			await wrapper.get('.program-proofreading__suggestion').trigger('click');
+			expect(editor.innerHTML).toBe('<strong>🐾 Testen und Tset!</strong>');
+			expect(highlights.get('program-proofreading')?.ranges.map(range => range.toString())).toEqual(['Tset']);
+			await vi.advanceTimersByTimeAsync(1500);
+			expect(requests[1]).toBe('🐾 Testen und Tset!');
+			expect(highlights.get('program-proofreading')?.ranges.map(range => range.toString())).toEqual(['Tset']);
+			await wrapper.get('.rich-editor').trigger('click', { clientX: 20, clientY: 20 });
+			expect(wrapper.find('.program-proofreading__popover').exists()).toBe(true);
+			await wrapper.get('.program-proofreading__suggestion').trigger('click');
+			expect(editor.innerHTML).toBe('<strong>🐾 Testen und Testen!</strong>');
+			expect(highlights.has('program-proofreading')).toBe(false);
+			pending[0](new Response(JSON.stringify({ matches: [{
+				offset: 14, length: 4, message: 'stale', shortMessage: '',
+				replacements: [{ value: 'falsch' }], rule: {},
+			}] })));
+			await vi.advanceTimersByTimeAsync(1500);
+			expect(highlights.has('program-proofreading')).toBe(false);
+			expect(requests[2]).toBe('🐾 Testen und Testen!');
+			pending[1](new Response(JSON.stringify({ matches: [] })));
+			await vi.advanceTimersByTimeAsync(0);
+			expect(editor.innerHTML).toBe('<strong>🐾 Testen und Testen!</strong>');
+			expect(highlights.has('program-proofreading')).toBe(false);
+			expect(command.command).toHaveBeenCalledTimes(2);
+		} finally {
+			restoreRects();
+			command.restore();
+			wrapper.unmount();
+		}
+	});
+
+	it('keeps an unaffected selected issue open after refresh and a failed recheck', async () => {
+		allowEditing();
+		mocks.fetchActivity.mockResolvedValue(makeActivity({ programs: [{
+			id: 'program-1', activity_id: 'activity-1', duration_minutes: 10,
+			title: 'Start', description: 'Tset und Tset und Tset', responsible: [],
+		}] }));
+		let resolveRefresh: ((response: Response) => void) | undefined;
+		let checks = 0;
+		const makeMatch = (offset: number) => ({
+			offset, length: 4, message: 'Rechtschreibung', shortMessage: '',
+			replacements: [{ value: 'Test' }], rule: { id: 'SPELLING', issueType: 'misspelling' },
+		});
+		vi.mocked(apiFetch).mockImplementation((url) => {
+			if (url !== '/api/proofreading/check') return Promise.resolve(new Response('{}'));
+			checks++;
+			if (checks === 1) return Promise.resolve(new Response(JSON.stringify({ matches: [makeMatch(0), makeMatch(9), makeMatch(18)] })));
+			if (checks === 2) return new Promise<Response>(resolve => { resolveRefresh = resolve; });
+			return Promise.reject(new Error('service failure'));
+		});
+		vi.spyOn(console, 'warn').mockImplementation(() => {});
+		const highlights = new Map<string, { ranges: Range[] }>();
+		vi.stubGlobal('CSS', { highlights });
+		vi.stubGlobal('Highlight', class {
+			constructor(...ranges: Range[]) { Object.assign(this, { ranges }); }
+		});
+		const wrapper = shallowMount(DetailPage, { attachTo: document.body });
+		await flushPromises();
+		await wrapper.get('button[title="Aktivität bearbeiten"]').trigger('click');
+		await wrapper.get('.program-card__toggle').trigger('click');
+		await flushPromises();
+		const editor = wrapper.get('.rich-editor').element as HTMLElement;
+		const command = stubInsertTextCommand(editor);
+		const restoreRects = stubProofreadingRects();
+		vi.useFakeTimers();
+		try {
+			editor.textContent = 'Tset und Tset und Tset!';
+			editor.dispatchEvent(new Event('input', { bubbles: true }));
+			await vi.advanceTimersByTimeAsync(1500);
+			await wrapper.get('.rich-editor').trigger('click', { clientX: 20, clientY: 20 });
+			await wrapper.get('.program-proofreading__suggestion').trigger('click');
+			await vi.advanceTimersByTimeAsync(1500);
+			await wrapper.get('.rich-editor').trigger('click', { clientX: 20, clientY: 20 });
+			resolveRefresh!(new Response(JSON.stringify({ matches: [makeMatch(9), makeMatch(18)] })));
+			await vi.advanceTimersByTimeAsync(0);
+			expect(wrapper.find('.program-proofreading__popover').exists()).toBe(true);
+			expect(highlights.get('program-proofreading')?.ranges.map(range => range.toString())).toEqual(['Tset', 'Tset']);
+			await wrapper.get('.program-proofreading__suggestion').trigger('click');
+			await vi.advanceTimersByTimeAsync(1500);
+			expect(editor.textContent).toBe('Test und Test und Tset!');
+			expect(highlights.get('program-proofreading')?.ranges.map(range => range.toString())).toEqual(['Tset']);
+			expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+			expect(checks).toBe(3);
+		} finally {
+			restoreRects();
+			command.restore();
+			wrapper.unmount();
+		}
+	});
+
+	it('debounces changed text, hides stale suggestions, and checks silently', async () => {
+		allowEditing();
+		mocks.fetchActivity.mockResolvedValue(makeActivity({
+			programs: [{
+				id: 'program-1',
+				activity_id: 'activity-1',
+				duration_minutes: 10,
+				title: 'Start',
+				description: 'Ich habe ein Fehler.',
+				responsible: [],
+			}],
+		}));
+		const requestTexts: string[] = [];
+		vi.mocked(apiFetch).mockImplementation(async (url, options) => {
+			if (url !== '/api/proofreading/check') return new Response('{}', { status: 200 });
+			const text = JSON.parse(options?.body as string).text as string;
+			requestTexts.push(text);
+			const offset = text.indexOf('ein Fehler');
+			return new Response(JSON.stringify({
+				language: 'de-CH',
+				matches: offset < 0 ? [] : [{
+					offset,
+					length: 'ein Fehler'.length,
+					message: 'Kasus prüfen',
+					shortMessage: 'Kasus',
+					replacements: [{ value: 'einen Fehler' }],
+					rule: { id: 'OBJECT_AGREEMENT' },
+				}],
+			}), { status: 200 });
+		});
+
+		const wrapper = shallowMount(DetailPage);
+		await flushPromises();
+		await wrapper.get('button[title="Aktivität bearbeiten"]').trigger('click');
+		await wrapper.get('.program-card__toggle').trigger('click');
+		await flushPromises();
+		const editor = wrapper.get('.rich-editor').element as HTMLElement;
+		const execCommand = stubInsertTextCommand(editor);
+		const restoreRects = stubProofreadingRects();
+		try {
+			vi.useFakeTimers();
+			editor.textContent = 'Ich habe ein Fehler. ';
+			editor.dispatchEvent(new Event('input', { bubbles: true }));
+			await vi.advanceTimersByTimeAsync(1500);
+			expect(wrapper.find('button[aria-label="Rechtschreibung prüfen"]').exists()).toBe(false);
+			expect(wrapper.find('.program-proofreading__results').exists()).toBe(false);
+			await wrapper.get('.rich-editor').trigger('click', { clientX: 20, clientY: 20 });
+			expect(wrapper.findAll('.program-proofreading__suggestion')).toHaveLength(1);
+
+			editor.innerHTML = 'Ich habe ein Fehler geändert.';
+			editor.dispatchEvent(new Event('input', { bubbles: true }));
+			await wrapper.vm.$nextTick();
+			expect(editor.textContent).toBe('Ich habe ein Fehler geändert.');
+			expect(wrapper.findAll('.program-proofreading__suggestion')).toHaveLength(0);
+			expect(wrapper.find('.program-proofreading__results').exists()).toBe(false);
+			expect(requestTexts).toHaveLength(1);
+
+			await vi.advanceTimersByTimeAsync(1000);
+			expect(requestTexts).toHaveLength(1);
+			editor.innerHTML = 'Ich habe ein Fehler nochmals geändert.';
+			editor.dispatchEvent(new Event('input', { bubbles: true }));
+			await vi.advanceTimersByTimeAsync(1499);
+			expect(requestTexts).toHaveLength(1);
+			editor.dispatchEvent(new Event('input', { bubbles: true }));
+			await vi.advanceTimersByTimeAsync(1);
+			expect(requestTexts[1]).toBe('Ich habe ein Fehler nochmals geändert.');
+			await wrapper.get('.rich-editor').trigger('click', { clientX: 20, clientY: 20 });
+			expect(wrapper.findAll('.program-proofreading__suggestion')).toHaveLength(1);
+			editor.dispatchEvent(new Event('input', { bubbles: true }));
+			await vi.advanceTimersByTimeAsync(2000);
+			expect(requestTexts).toHaveLength(2);
+			expect(editor.textContent).toBe('Ich habe ein Fehler nochmals geändert.');
+		} finally {
+			restoreRects();
+			execCommand.restore();
+			wrapper.unmount();
+		}
+	});
+
+	it('switches browser spellcheck and rejects a pending result when proofreading is disabled', async () => {
+		allowEditing();
+		mocks.fetchActivity.mockResolvedValue(makeActivity({
+			programs: [{
+				id: 'program-1', activity_id: 'activity-1', duration_minutes: 10,
+				title: 'Start', description: '<b>Ein Tset</b>', responsible: [],
+			}],
+		}));
+		let resolveFirst: ((response: Response) => void) | undefined;
+		vi.mocked(apiFetch).mockImplementation((url) => {
+			if (url !== '/api/proofreading/check') return Promise.resolve(new Response('{}', { status: 200 }));
+			if (!resolveFirst) return new Promise<Response>(resolve => { resolveFirst = resolve; });
+			return Promise.resolve(new Response(JSON.stringify({ matches: [] }), { status: 200 }));
+		});
+		const wrapper = shallowMount(DetailPage);
+		await flushPromises();
+		await wrapper.get('button[title="Aktivität bearbeiten"]').trigger('click');
+		await wrapper.get('.program-card__toggle').trigger('click');
+		await flushPromises();
+		const editor = wrapper.get('.rich-editor');
+		vi.useFakeTimers();
+		try {
+			expect(editor.attributes('spellcheck')).toBe('false');
+			editor.element.innerHTML = '<b>Ein Tset!</b>';
+			await editor.trigger('input');
+			await vi.advanceTimersByTimeAsync(1500);
+			expect(resolveFirst).toBeDefined();
+			const first = vi.mocked(apiFetch).mock.calls.filter(([url]) => url === '/api/proofreading/check')[0];
+			const signal = first[1]?.signal as AbortSignal;
+			user.value!.proofreading_enabled = false;
+			await wrapper.vm.$nextTick();
+			expect(signal.aborted).toBe(true);
+			expect(editor.attributes('spellcheck')).toBe('true');
+			resolveFirst!(new Response(JSON.stringify({ matches: [{
+				offset: 4, length: 4, message: 'Fehler', replacements: [{ value: 'Test' }], rule: { id: 'TEST' },
+			}] }), { status: 200 }));
+			await vi.advanceTimersByTimeAsync(0);
+			expect(wrapper.find('.program-proofreading__popover').exists()).toBe(false);
+			expect(wrapper.find('.program-proofreading__results').exists()).toBe(false);
+			editor.element.innerHTML = '<b>Ein Tset!!</b>';
+			await editor.trigger('input');
+			await vi.advanceTimersByTimeAsync(3000);
+			expect(vi.mocked(apiFetch).mock.calls.filter(([url]) => url === '/api/proofreading/check')).toHaveLength(1);
+			user.value!.proofreading_enabled = true;
+			await wrapper.vm.$nextTick();
+			expect(editor.attributes('spellcheck')).toBe('false');
+			await vi.advanceTimersByTimeAsync(1499);
+			expect(vi.mocked(apiFetch).mock.calls.filter(([url]) => url === '/api/proofreading/check')).toHaveLength(1);
+			await vi.advanceTimersByTimeAsync(1);
+			const checks = vi.mocked(apiFetch).mock.calls.filter(([url]) => url === '/api/proofreading/check');
+			expect(checks).toHaveLength(2);
+			expect(JSON.parse(checks[1][1]?.body as string).text).toBe('Ein Tset!!');
+			expect(editor.element.innerHTML).toBe('<b>Ein Tset!!</b>');
+		} finally {
+			wrapper.unmount();
+		}
+	});
+
+	it('clears an open suggestion when proofreading is turned off', async () => {
+		allowEditing();
+		mocks.fetchActivity.mockResolvedValue(makeActivity({
+			programs: [{
+				id: 'program-1', activity_id: 'activity-1', duration_minutes: 10,
+				title: 'Start', description: 'Ein Tset', responsible: [],
+			}],
+		}));
+		vi.mocked(apiFetch).mockImplementation(async (url) => new Response(JSON.stringify(
+			url === '/api/proofreading/check' ? { matches: [{
+				offset: 4, length: 4, message: 'Fehler', replacements: [{ value: 'Test' }], rule: { id: 'TEST' },
+			}] } : {},
+		), { status: 200 }));
+		const wrapper = shallowMount(DetailPage);
+		await flushPromises();
+		await wrapper.get('button[title="Aktivität bearbeiten"]').trigger('click');
+		await wrapper.get('.program-card__toggle').trigger('click');
+		await flushPromises();
+		const editor = wrapper.get('.rich-editor');
+		const restoreRects = stubProofreadingRects();
+		vi.useFakeTimers();
+		try {
+			editor.element.textContent = 'Ein Tset!';
+			await editor.trigger('input');
+			await vi.advanceTimersByTimeAsync(1500);
+			await editor.trigger('click', { clientX: 20, clientY: 20 });
+			expect(wrapper.find('.program-proofreading__popover').exists()).toBe(true);
+			user.value!.proofreading_enabled = false;
+			await wrapper.vm.$nextTick();
+			expect(wrapper.find('.program-proofreading__popover').exists()).toBe(false);
+			expect(editor.attributes('spellcheck')).toBe('true');
+			expect(editor.element.textContent).toBe('Ein Tset!');
+		} finally {
+			restoreRects();
+			wrapper.unmount();
+		}
+	});
+
+	it('waits for composition to finish and cancels pending checks on editor close', async () => {
+		allowEditing();
+		mocks.fetchActivity.mockResolvedValue(makeActivity({
+			programs: [{
+				id: 'program-1', activity_id: 'activity-1', duration_minutes: 10,
+				title: 'Start', description: 'Text', responsible: [],
+			}],
+		}));
+		const wrapper = shallowMount(DetailPage);
+		await flushPromises();
+		await wrapper.get('button[title="Aktivität bearbeiten"]').trigger('click');
+		await wrapper.get('.program-card__toggle').trigger('click');
+		await flushPromises();
+		const editor = wrapper.get('.rich-editor');
+		vi.useFakeTimers();
+		try {
+			await vi.advanceTimersByTimeAsync(3000);
+			expect(vi.mocked(apiFetch).mock.calls.filter(([url]) => url === '/api/proofreading/check')).toHaveLength(0);
+			await editor.trigger('compositionstart');
+			editor.element.textContent = 'Text geändert';
+			await editor.trigger('input');
+			user.value!.proofreading_enabled = false;
+			user.value!.proofreading_enabled = true;
+			await vi.advanceTimersByTimeAsync(3000);
+			expect(vi.mocked(apiFetch).mock.calls.filter(([url]) => url === '/api/proofreading/check')).toHaveLength(0);
+			await editor.trigger('compositionend');
+			await vi.advanceTimersByTimeAsync(1500);
+			expect(vi.mocked(apiFetch).mock.calls.filter(([url]) => url === '/api/proofreading/check')).toHaveLength(1);
+			editor.element.textContent = 'Nochmals geändert';
+			await editor.trigger('input');
+			wrapper.unmount();
+			await vi.advanceTimersByTimeAsync(2000);
+			expect(vi.mocked(apiFetch).mock.calls.filter(([url]) => url === '/api/proofreading/check')).toHaveLength(1);
+		} finally {
+			wrapper.unmount();
+		}
+	});
+
+	it('silently handles failures and timeouts and retries on later changes', async () => {
+		allowEditing();
+		mocks.fetchActivity.mockResolvedValue(makeActivity({
+			programs: [{
+				id: 'program-1', activity_id: 'activity-1', duration_minutes: 10,
+				title: 'Start', description: 'Text', responsible: [],
+			}],
+		}));
+		let rejectFirst: ((error: Error) => void) | undefined;
+		let checks = 0;
+		vi.mocked(apiFetch).mockImplementation((url, options) => {
+			if (url !== '/api/proofreading/check') return Promise.resolve(new Response('{}', { status: 200 }));
+			checks++;
+			if (checks === 1) return new Promise<Response>((_resolve, reject) => { rejectFirst = reject; });
+			if (checks === 2) return new Promise<Response>((_resolve, reject) => {
+				options?.signal?.addEventListener('abort', () => reject(new Error('timeout')));
+			});
+			return Promise.resolve(new Response(JSON.stringify({ matches: [] }), { status: 200 }));
+		});
+		const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		const wrapper = shallowMount(DetailPage);
+		await flushPromises();
+		await wrapper.get('button[title="Aktivität bearbeiten"]').trigger('click');
+		await wrapper.get('.program-card__toggle').trigger('click');
+		await flushPromises();
+		const editor = wrapper.get('.rich-editor');
+		vi.useFakeTimers();
+		try {
+			editor.element.textContent = 'Text geändert';
+			await editor.trigger('input');
+			await vi.advanceTimersByTimeAsync(1500);
+			expect(rejectFirst).toBeDefined();
+			expect(wrapper.find('.program-proofreading__results').exists()).toBe(false);
+			expect(wrapper.find('button[aria-label="Rechtschreibung prüfen"]').exists()).toBe(false);
+			rejectFirst!(new Error('Dienst nicht erreichbar'));
+			await vi.advanceTimersByTimeAsync(0);
+			expect(wrapper.find('.program-proofreading__results').exists()).toBe(false);
+			expect(wrapper.text()).not.toContain('Dienst nicht erreichbar');
+			editor.element.textContent = 'Text nochmals geändert';
+			await editor.trigger('input');
+			expect(wrapper.find('.program-proofreading__results').exists()).toBe(false);
+			await vi.advanceTimersByTimeAsync(1500);
+			expect(vi.mocked(apiFetch).mock.calls.filter(([url]) => url === '/api/proofreading/check')).toHaveLength(2);
+			await vi.advanceTimersByTimeAsync(35000);
+			expect(wrapper.find('.program-proofreading__results').exists()).toBe(false);
+			expect(wrapper.text()).not.toContain('timeout');
+			editor.element.textContent = 'Text weiterhin bearbeitbar';
+			await editor.trigger('input');
+			await vi.advanceTimersByTimeAsync(1500);
+			expect(checks).toBe(3);
+			expect(editor.element.textContent).toBe('Text weiterhin bearbeitbar');
+			expect(wrapper.find('.program-proofreading__results').exists()).toBe(false);
+			const proofreadWarnings = warning.mock.calls.filter(call => call[0] === 'Proofreading check failed or timed out.');
+			expect(proofreadWarnings).toHaveLength(2);
+			expect(proofreadWarnings.flat().join(' ')).not.toContain('Text');
+		} finally {
+			wrapper.unmount();
+		}
+	});
+
+	it('adds only an explicitly selected spelling word and rechecks after persistence', async () => {
+		allowEditing();
+		mocks.fetchActivity.mockResolvedValue(makeActivity({
+			programs: [{
+				id: 'program-1', activity_id: 'activity-1', duration_minutes: 10,
+				title: 'Start', description: 'Ein einfahcer Text', responsible: [],
+			}],
+		}));
+		let added = false;
+		let fail = true;
+		vi.mocked(apiFetch).mockImplementation(async (url, options) => {
+			if (url === '/api/proofreading/dictionary') {
+				expect(JSON.parse(options?.body as string)).toEqual({ word: 'einfahcer' });
+				if (fail) return new Response(JSON.stringify({ error: 'Wörterbuch nicht verfügbar' }), { status: 503 });
+				added = true;
+				return new Response(JSON.stringify({ added: true }), { status: 200 });
+			}
+			if (url !== '/api/proofreading/check') return new Response('{}', { status: 200 });
+			return new Response(JSON.stringify({ matches: added ? [] : [{
+				offset: 4, length: 9, message: 'Rechtschreibfehler', shortMessage: '',
+				replacements: [{ value: 'einfacher' }], rule: { issueType: 'misspelling' },
+			}] }), { status: 200 });
+		});
+		const wrapper = shallowMount(DetailPage);
+		await flushPromises();
+		await wrapper.get('button[title="Aktivität bearbeiten"]').trigger('click');
+		await wrapper.get('.program-card__toggle').trigger('click');
+		await flushPromises();
+		const restoreRects = stubProofreadingRects();
+		const editor = wrapper.get('.rich-editor');
+		vi.useFakeTimers();
+		try {
+			editor.element.textContent = 'Ein einfahcer Text!';
+			await editor.trigger('input');
+			await vi.advanceTimersByTimeAsync(1500);
+			expect(wrapper.find('.program-proofreading__popover').exists()).toBe(false);
+			expect(vi.mocked(apiFetch).mock.calls.filter(([url]) => url === '/api/proofreading/dictionary')).toHaveLength(0);
+			await editor.trigger('click', { clientX: 20, clientY: 20 });
+			const addButton = () => wrapper.findAll('.program-proofreading__popover button')
+				.find(button => button.text().includes('Wörterbuch'))!;
+			await addButton().trigger('click');
+			await vi.advanceTimersByTimeAsync(0);
+			expect(wrapper.find('.program-proofreading__popover [role="alert"]').exists()).toBe(false);
+			expect(wrapper.text()).not.toContain('Wörterbuch nicht verfügbar');
+			expect(editor.element.textContent).toBe('Ein einfahcer Text!');
+			fail = false;
+			await addButton().trigger('click');
+			await vi.advanceTimersByTimeAsync(0);
+			expect(wrapper.find('.program-proofreading__popover').exists()).toBe(false);
+			await vi.advanceTimersByTimeAsync(1500);
+			await editor.trigger('click', { clientX: 20, clientY: 20 });
+			expect(wrapper.find('.program-proofreading__popover').exists()).toBe(false);
+			expect(editor.element.textContent).toBe('Ein einfahcer Text!');
+		} finally {
+			restoreRects();
+			wrapper.unmount();
+		}
+	});
+
+	it('does not apply a late dictionary response to an edited description', async () => {
+		allowEditing();
+		mocks.fetchActivity.mockResolvedValue(makeActivity({ programs: [{
+			id: 'program-1', activity_id: 'activity-1', duration_minutes: 10,
+			title: 'Start', description: 'einfahcer', responsible: [],
+		}] }));
+		let resolveAdd: ((value: Response) => void) | undefined;
+		vi.mocked(apiFetch).mockImplementation((url) => {
+			if (url === '/api/proofreading/dictionary') return new Promise(resolve => { resolveAdd = resolve; });
+			if (url !== '/api/proofreading/check') return Promise.resolve(new Response('{}', { status: 200 }));
+			return Promise.resolve(new Response(JSON.stringify({ matches: [{
+				offset: 0, length: 9, message: 'Rechtschreibfehler', shortMessage: '',
+				replacements: [], rule: { issueType: 'misspelling' },
+			}] }), { status: 200 }));
+		});
+		const wrapper = shallowMount(DetailPage);
+		await flushPromises();
+		await wrapper.get('button[title="Aktivität bearbeiten"]').trigger('click');
+		await wrapper.get('.program-card__toggle').trigger('click');
+		await flushPromises();
+		const restoreRects = stubProofreadingRects();
+		const editor = wrapper.get('.rich-editor');
+		vi.useFakeTimers();
+		try {
+			editor.element.textContent = 'einfahcer!';
+			await editor.trigger('input');
+			await vi.advanceTimersByTimeAsync(1500);
+			await editor.trigger('click', { clientX: 20, clientY: 20 });
+			await wrapper.get('.program-proofreading__popover .program-proofreading__suggestion').trigger('click');
+			expect(resolveAdd).toBeDefined();
+			editor.element.textContent = 'Neu geschrieben';
+			await editor.trigger('input');
+			resolveAdd!(new Response(JSON.stringify({ added: true }), { status: 200 }));
+			await vi.advanceTimersByTimeAsync(1500);
+			expect(editor.element.textContent).toBe('Neu geschrieben');
+			expect(wrapper.find('.program-proofreading__popover').exists()).toBe(false);
+			const checks = vi.mocked(apiFetch).mock.calls.filter(([url]) => url === '/api/proofreading/check');
+			expect(JSON.parse(checks.at(-1)?.[1]?.body as string).text).toBe('Neu geschrieben');
+		} finally {
+			restoreRects();
+			wrapper.unmount();
+		}
+	});
+
+	it('ignores late responses for old text and opens the inline suggestion at the clicked range', async () => {
+		allowEditing();
+		const imageId = '12345678-1234-1234-1234-123456789abc';
+		const imagePath = `/api/program-images/${imageId}`;
+		const imageHtml = `<img src="blob:program-image" data-program-image="${imageId}">`;
+		mocks.fetchActivity.mockResolvedValue(makeActivity({
+			programs: [{
+				id: 'program-1', activity_id: 'activity-1', duration_minutes: 10,
+				title: 'Start', description: `<strong>🐾 ein Fehler</strong><img src="${imagePath}">`,
+				responsible: [],
+			}],
+		}));
+		const pending: Array<(response: Response) => void> = [];
+		vi.mocked(apiFetch).mockImplementation((url) => {
+			if (url === imagePath) return Promise.resolve(new Response('image', { headers: { 'Content-Type': 'image/png' } }));
+			if (url !== '/api/proofreading/check') return Promise.resolve(new Response('{}', { status: 200 }));
+			return new Promise<Response>(resolve => pending.push(resolve));
+		});
+		const response = (offset: number) => new Response(JSON.stringify({
+			language: 'de-CH',
+			matches: [{
+				offset, length: 10, message: 'Kasus prüfen', shortMessage: 'Kasus',
+				replacements: [{ value: 'einen Fehler' }], rule: { id: 'TEST' },
+			}],
+		}), { status: 200 });
+
+		const wrapper = shallowMount(DetailPage, { attachTo: document.body });
+		await flushPromises();
+		await wrapper.get('button[title="Aktivität bearbeiten"]').trigger('click');
+		await wrapper.get('.program-card__toggle').trigger('click');
+		await flushPromises();
+		const editor = wrapper.get('.rich-editor').element as HTMLElement;
+		const command = stubInsertTextCommand(editor);
+		const highlights = { set: vi.fn(), delete: vi.fn() };
+		vi.stubGlobal('CSS', { highlights });
+		vi.stubGlobal('Highlight', class {
+			ranges: Range[];
+			constructor(...ranges: Range[]) { this.ranges = ranges; }
+		});
+		const descriptor = Object.getOwnPropertyDescriptor(Range.prototype, 'getClientRects');
+		Object.defineProperty(Range.prototype, 'getClientRects', {
+			configurable: true,
+			value: () => [{ left: 10, right: 100, top: 10, bottom: 30 }],
+		});
+		try {
+			vi.useFakeTimers();
+			editor.innerHTML = `<strong>🐾 ein Fehler geändert</strong>${imageHtml}`;
+			editor.dispatchEvent(new Event('input', { bubbles: true }));
+			await vi.advanceTimersByTimeAsync(1500);
+			expect(pending).toHaveLength(1);
+			editor.innerHTML = `<strong>🐾 ein Fehler nochmals geändert</strong>${imageHtml}`;
+			editor.dispatchEvent(new Event('input', { bubbles: true }));
+			await vi.advanceTimersByTimeAsync(1500);
+			expect(pending).toHaveLength(2);
+			pending[1](response(3));
+			await vi.advanceTimersByTimeAsync(0);
+			expect(wrapper.find('.program-proofreading__popover').exists()).toBe(false);
+			expect(highlights.set).toHaveBeenCalledWith('program-proofreading', expect.objectContaining({
+				ranges: expect.arrayContaining([expect.any(Range)]),
+			}));
+			const highlightCalls = highlights.set.mock.calls.length;
+			pending[0](response(0));
+			await vi.advanceTimersByTimeAsync(0);
+			expect(highlights.set).toHaveBeenCalledTimes(highlightCalls);
+			await wrapper.get('.rich-editor').trigger('click', { clientX: 20, clientY: 20 });
+			expect(wrapper.find('.program-proofreading__popover').exists()).toBe(true);
+			await wrapper.get('.program-proofreading__suggestion').trigger('click');
+			expect(command.command).toHaveBeenCalled();
+			expect(editor.innerHTML).toContain('<strong>🐾 einen Fehler nochmals geändert</strong>');
+			expect(editor.querySelector('img')?.getAttribute('data-program-image')).toBe(imageId);
+			await vi.advanceTimersByTimeAsync(config.AUTOSAVE_INTERVAL);
+			const saved = mocks.updateActivity.mock.lastCall?.[1].programs[0].description as string;
+			expect(saved).toContain(imagePath);
+			expect(saved).toContain('einen Fehler');
+			expect(saved).not.toContain('blob:');
+		} finally {
+			if (descriptor) Object.defineProperty(Range.prototype, 'getClientRects', descriptor);
+			else Reflect.deleteProperty(Range.prototype, 'getClientRects');
+			command.restore();
+			wrapper.unmount();
+			vi.unstubAllGlobals();
+		}
+	});
+
 	it('shows the guiding thread as escaped multiline text', async () => {
 		const story = 'Erste Zeile\n<b>Zweite Zeile</b>';
 		mocks.fetchActivity.mockResolvedValue(makeActivity({ guiding_thread: story }));
@@ -444,6 +1428,45 @@ describe('DetailPage activity access', () => {
 			card.get('.program-card__toggle').attributes('aria-expanded') === 'false'
 		)).toBe(true);
 		expect(toggleAll.text()).toBe('Alle öffnen');
+		wrapper.unmount();
+	});
+
+	it('keeps the evaluation entry point disabled until the activity date', async () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(new Date('2026-07-01T12:00:00'));
+		mocks.fetchActivity.mockResolvedValue(makeActivity({ date: '2026-07-02' }));
+
+		const wrapper = shallowMount(DetailPage);
+		await flushPromises();
+
+		const button = wrapper.get('button[title="Auswertung ist erst am Aktivitätstag verfügbar"]');
+		expect((button.element as HTMLButtonElement).disabled).toBe(true);
+		await button.trigger('click');
+		expect(wrapper.find('.detail-view--evaluation').exists()).toBe(false);
+		vi.setSystemTime(new Date('2026-07-02T00:01:00'));
+		await vi.advanceTimersByTimeAsync(60_000);
+		const availableButton = wrapper.get('button[title="Auswertung öffnen"]');
+		expect((availableButton.element as HTMLButtonElement).disabled).toBe(false);
+		wrapper.unmount();
+	});
+
+	it('opens the evaluation on the activity date regardless of its start time', async () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(new Date('2026-07-01T00:01:00'));
+		mocks.fetchActivity.mockResolvedValue(makeActivity({
+			date: '2026-07-01',
+			start_time: '23:59',
+		}));
+
+		const wrapper = shallowMount(DetailPage);
+		await flushPromises();
+
+		const button = wrapper.get('button[title="Auswertung öffnen"]');
+		expect((button.element as HTMLButtonElement).disabled).toBe(false);
+		await button.trigger('click');
+		expect(wrapper.find('.detail-view--evaluation').exists()).toBe(true);
+		await wrapper.get('button[title="Zur Aktivität zurückkehren"]').trigger('click');
+		expect(wrapper.find('.detail-view--evaluation').exists()).toBe(false);
 		wrapper.unmount();
 	});
 
@@ -1074,21 +2097,164 @@ describe('DetailPage activity access', () => {
 		const story = 'Erste Zeile\n<script>Beispiel</script>';
 		mocks.fetchActivity.mockResolvedValue(makeActivity({ department: 'Pfadi', guiding_thread: story }));
 		mocks.fetchForm.mockResolvedValue({ public_slug: 'form-1' });
-		mocks.fetchEventTemplate.mockResolvedValue({
+		mocks.fetchActivityTemplates.mockResolvedValue([makeEventTemplate({
 			title: 'Motto: {{roter_faden}}',
 			body: '<p>{{roter_faden}} / {{formular_link|Anmelden}}</p>',
-		});
+		})]);
 		const wrapper = shallowMount(DetailPage);
 		await flushPromises();
 		await wrapper.get('button[title="Als Event veröffentlichen"]').trigger('click');
 		await flushPromises();
-		expect((wrapper.get('.event-preview-input').element as HTMLInputElement).value).toContain('Erste Zeile');
-		expect((wrapper.get('.event-preview-input').element as HTMLInputElement).value).not.toContain('{{roter_faden}}');
+		expect((wrapper.get('input.event-preview-input').element as HTMLInputElement).value).toContain('Erste Zeile');
+		expect((wrapper.get('input.event-preview-input').element as HTMLInputElement).value).not.toContain('{{roter_faden}}');
 		const editor = wrapper.get('.event-preview-form .rich-editor');
 		expect(editor.element.textContent).toContain(story.replace('\n', ''));
 		expect(editor.find('br').exists()).toBe(true);
 		expect(editor.find('script').exists()).toBe(false);
 		expect(editor.get('a').attributes('href')).toBe('https://example.test/forms/form-1');
+		wrapper.unmount();
+	});
+
+	it('selects only the Stufe default and exposes alphabetically sorted alternatives in Event creation', async () => {
+		allowEditing();
+		config.WP_PUBLISHING_ENABLED = true;
+		config.PUBLIC_BASE_URL = 'https://example.test';
+		mocks.fetchActivity.mockResolvedValue(makeActivity({ department: 'Pfadi' }));
+		mocks.fetchForm.mockResolvedValue({ public_slug: 'form-1' });
+		mocks.fetchActivityTemplates.mockResolvedValue([
+			makeEventTemplate(),
+			makeEventTemplate({ id: 'template-alt', name: 'Abend', is_default: false, title: 'Abend: {{titel}}' }),
+			makeEventTemplate({ id: 'other-dept', department: 'Leiter', name: 'Andere Stufe' }),
+		]);
+		const wrapper = shallowMount(DetailPage);
+		await flushPromises();
+		await wrapper.get('button[title="Als Event veröffentlichen"]').trigger('click');
+		await flushPromises();
+		expect(mocks.fetchActivityTemplates).toHaveBeenCalledWith('activity-1');
+		expect(wrapper.get('#event-template-selector').element).toHaveProperty('value', 'template-default');
+		expect(wrapper.findAll('#event-template-selector option').map(option => option.text()))
+			.toEqual(['Keine Vorlage', 'Abend', 'Standard (Standard)']);
+		expect(wrapper.get('.event-preview-input[placeholder="Event-Titel"]').element)
+			.toHaveProperty('value', 'Pfadi: Test activity');
+		expect(wrapper.get('.event-preview-form .rich-editor').text()).toContain('24.06.2026');
+		await wrapper.get('#event-template-selector').setValue('template-alt');
+		await flushPromises();
+		expect(wrapper.get('.event-preview-input[placeholder="Event-Titel"]').element)
+			.toHaveProperty('value', 'Abend: Test activity');
+		wrapper.unmount();
+	});
+
+	it('leaves Event creation without a template when no default exists', async () => {
+		allowEditing();
+		config.WP_PUBLISHING_ENABLED = true;
+		config.PUBLIC_BASE_URL = 'https://example.test';
+		mocks.fetchActivity.mockResolvedValue(makeActivity({ department: 'Pfadi' }));
+		mocks.fetchForm.mockResolvedValue({ public_slug: 'form-1' });
+		mocks.fetchActivityTemplates.mockResolvedValue([makeEventTemplate({ is_default: false })]);
+		const wrapper = shallowMount(DetailPage);
+		await flushPromises();
+		await wrapper.get('button[title="Als Event veröffentlichen"]').trigger('click');
+		await flushPromises();
+		expect(wrapper.get('#event-template-selector').element).toHaveProperty('value', '');
+		expect(wrapper.get('.event-preview-input[placeholder="Event-Titel"]').element).toHaveProperty('value', 'Test activity');
+		expect(wrapper.get('.event-preview-form .rich-editor').text()).toBe('');
+		wrapper.unmount();
+	});
+
+	it('requires confirmation before a template replaces edited Event title or body and restores a cancelled selection', async () => {
+		allowEditing();
+		config.WP_PUBLISHING_ENABLED = true;
+		config.PUBLIC_BASE_URL = 'https://example.test';
+		mocks.fetchActivity.mockResolvedValue(makeActivity({ department: 'Pfadi' }));
+		mocks.fetchForm.mockResolvedValue({ public_slug: 'form-1' });
+		mocks.fetchActivityTemplates.mockResolvedValue([
+			makeEventTemplate(),
+			makeEventTemplate({ id: 'alternate', name: 'Alternative', is_default: false, title: 'Alternative' }),
+		]);
+		const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+		const wrapper = shallowMount(DetailPage);
+		await flushPromises();
+		await wrapper.get('button[title="Als Event veröffentlichen"]').trigger('click');
+		await flushPromises();
+		await wrapper.get('.event-preview-input[placeholder="Event-Titel"]').setValue('Eigener Titel');
+		const editor = wrapper.get('.event-preview-form .rich-editor');
+		editor.element.innerHTML = '<p>Eigener Inhalt</p>';
+		await editor.trigger('input');
+		await wrapper.get('#event-template-selector').setValue('alternate');
+		expect(confirm).toHaveBeenCalledOnce();
+		expect(wrapper.get('#event-template-selector').element).toHaveProperty('value', 'template-default');
+		expect(wrapper.get('.event-preview-input[placeholder="Event-Titel"]').element).toHaveProperty('value', 'Eigener Titel');
+		expect(editor.element.innerHTML).toBe('<p>Eigener Inhalt</p>');
+		confirm.mockReturnValue(true);
+		await wrapper.get('#event-template-selector').setValue('alternate');
+		await flushPromises();
+		expect(wrapper.get('.event-preview-input[placeholder="Event-Titel"]').element).toHaveProperty('value', 'Alternative');
+		wrapper.unmount();
+	});
+
+	it('waits for templates before allowing edits and ignores a response after the preview is closed', async () => {
+		allowEditing();
+		config.WP_PUBLISHING_ENABLED = true;
+		config.PUBLIC_BASE_URL = 'https://example.test';
+		mocks.fetchActivity.mockResolvedValue(makeActivity({ department: 'Pfadi' }));
+		mocks.fetchForm.mockResolvedValue({ public_slug: 'form-1' });
+		let resolveTemplates!: (value: EventTemplate[]) => void;
+		mocks.fetchActivityTemplates.mockImplementationOnce(() =>
+			new Promise<EventTemplate[]>(resolve => { resolveTemplates = resolve; }));
+		const wrapper = shallowMount(DetailPage);
+		await flushPromises();
+		await wrapper.get('button[title="Als Event veröffentlichen"]').trigger('click');
+		await flushPromises();
+		expect(wrapper.get('#event-template-selector').element).toHaveProperty('disabled', true);
+		expect(wrapper.get('.event-preview-form .rich-editor').attributes('contenteditable')).toBe('false');
+		await wrapper.get('.modal .btn-cancel').trigger('click');
+		resolveTemplates([makeEventTemplate()]);
+		await flushPromises();
+		expect(wrapper.find('#event-template-selector').exists()).toBe(false);
+		wrapper.unmount();
+	});
+
+	it('publishes the selected template and the final edited preview instead of the template source', async () => {
+		allowEditing();
+		config.WP_PUBLISHING_ENABLED = true;
+		config.PUBLIC_BASE_URL = 'https://example.test';
+		mocks.fetchActivity.mockResolvedValue(makeActivity({ department: 'Pfadi' }));
+		mocks.fetchForm.mockResolvedValue({ public_slug: 'form-1' });
+		mocks.fetchActivityTemplates.mockResolvedValue([makeEventTemplate()]);
+		const wrapper = shallowMount(DetailPage);
+		await flushPromises();
+		await wrapper.get('button[title="Als Event veröffentlichen"]').trigger('click');
+		await flushPromises();
+		await wrapper.get('.event-preview-input[placeholder="Event-Titel"]').setValue('Fertiger Titel');
+		wrapper.get('.event-preview-form .rich-editor').element.innerHTML = '<p>Bearbeiteter Inhalt</p>';
+		await wrapper.get('.modal-actions .btn-primary').trigger('click');
+		await flushPromises();
+		expect(mocks.publishEvent).toHaveBeenCalledWith('activity-1', 'Fertiger Titel', '<p>Bearbeiteter Inhalt</p>');
+		wrapper.unmount();
+	});
+
+	it('retains saved Event content when opening, even without a configured form URL, and confirms replacing it', async () => {
+		allowEditing();
+		config.WP_PUBLISHING_ENABLED = true;
+		mocks.fetchActivity.mockResolvedValue(makeActivity({ department: 'Pfadi' }));
+		mocks.fetchForm.mockResolvedValue({ public_slug: 'form-1' });
+		mocks.fetchPublication.mockResolvedValue({
+			id: 'publication-1', activity_id: 'activity-1', published_by: 'user-1',
+			title: 'Gespeicherter eigener Titel', body_html: '<p>Gespeicherter Inhalt</p>',
+			wp_event_id: null, published_at: '',
+		});
+		mocks.fetchActivityTemplates.mockResolvedValue([makeEventTemplate()]);
+		const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+		const wrapper = shallowMount(DetailPage);
+		await flushPromises();
+		await wrapper.get('.activity-actions-desktop .btn-mail--active').trigger('click');
+		await flushPromises();
+		expect(wrapper.get('input.event-preview-input').element).toHaveProperty('value', 'Gespeicherter eigener Titel');
+		expect(wrapper.get('.event-preview-form .rich-editor').element.innerHTML).toBe('<p>Gespeicherter Inhalt</p>');
+		await wrapper.get('#event-template-selector').setValue('template-default');
+		expect(confirm).toHaveBeenCalledOnce();
+		expect(wrapper.get('#event-template-selector').element).toHaveProperty('value', '');
+		expect(wrapper.get('input.event-preview-input').element).toHaveProperty('value', 'Gespeicherter eigener Titel');
 		wrapper.unmount();
 	});
 

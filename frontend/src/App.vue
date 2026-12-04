@@ -2,11 +2,14 @@
   <div>
     <!-- Public routes (e.g. /forms/:id) render without nav and without auth -->
     <template v-if="isPublicRoute || isSetupRoute">
-      <router-view />
+      <div v-if="route.path === '/guest-edit'" class="app">
+        <router-view />
+      </div>
+      <router-view v-else />
     </template>
     <template v-else>
     <nav class="global-nav">
-      <div class="global-nav-inner">
+      <div class="global-nav-inner" :class="{ 'global-nav-inner--wide': isWideLayout }">
         <button
           v-if="user"
           class="global-nav-burger"
@@ -110,7 +113,7 @@
     </div>
 
     <!-- App content -->
-    <div v-else class="app" :class="{ 'app--force-drawer-stats': statsDisplayMode === 'always-drawer' }">
+    <div v-else class="app" :class="{ 'app--force-drawer-stats': statsDisplayMode === 'always-drawer', 'app--wide': isWideLayout }">
       <MaintenanceBanner />
       <router-view />
       <BugReportButton v-if="config.GITHUB_BUG_REPORT_ENABLED" />
@@ -144,6 +147,8 @@ import {
 } from './composables/useMaintenance'
 
 const route = useRoute()
+// Admin tables (users, import preview, logs) use the full width of large screens.
+const isWideLayout = computed(() => route.path === '/admin')
 const { myPermissions, fetchMyPermissions, resetMyPermissions } = usePermissions()
 const { startMidataAutoRefresh, stopMidataAutoRefresh, resetMidataCounts } = useMidataCounts()
 const { connected } = useWebSocket((event) => {

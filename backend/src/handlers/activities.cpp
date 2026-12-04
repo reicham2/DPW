@@ -1,8 +1,11 @@
 #include "handlers/handler_deps.hpp"
+#include "infra/notification_delivery.hpp"
 #include "infra/audit.hpp"
 #include "handlers/program_images.hpp"
 #include "utils/program_images.hpp"
 #include <atomic>
+#include <cstdint>
+#include <limits>
 #include <memory>
 #include <thread>
 
@@ -31,6 +34,339 @@ static bool validate_guiding_thread(HttpRes *res, const nlohmann::json &j)
         return false;
     }
     return true;
+}
+
+static size_t utf8_character_count(const std::string &value)
+{
+    size_t count = 0;
+    for (unsigned char byte : value)
+        if ((byte & 0xc0) != 0x80)
+            ++count;
+    return count;
+}
+
+static nlohmann::json activity_evaluation_to_json(const ActivityEvaluation &evaluation,
+                                                  const std::string &current_user_id,
+                                                  bool can_edit_actuals)
+{
+    nlohmann::json feedback = nlohmann::json::array();
+    nlohmann::json mine = nullptr;
+    for (const auto &entry : evaluation.feedback)
+    {
+        nlohmann::json item = {
+            {"author", entry.author_name},
+            {"rating", entry.rating ? nlohmann::json(*entry.rating) : nlohmann::json(nullptr)},
+            {"positive", entry.positive},
+            {"improvements", entry.improvements},
+            {"action_items", entry.action_items},
+            {"notes", entry.notes},
+            {"created_at", entry.created_at},
+            {"updated_at", entry.updated_at}};
+        feedback.push_back(item);
+        if (entry.author_id == current_user_id)
+        {
+            item.erase("author");
+            item.erase("created_at");
+            item.erase("updated_at");
+            mine = std::move(item);
+        }
+    }
+
+    return {
+        {"actual_participants", evaluation.actual_participants ? nlohmann::json(*evaluation.actual_participants) : nlohmann::json(nullptr)},
+        {"actual_start_time", evaluation.actual_start_time ? nlohmann::json(*evaluation.actual_start_time) : nlohmann::json(nullptr)},
+        {"actual_end_time", evaluation.actual_end_time ? nlohmann::json(*evaluation.actual_end_time) : nlohmann::json(nullptr)},
+        {"can_edit_actuals", can_edit_actuals},
+        {"feedback", std::move(feedback)},
+        {"mine", std::move(mine)}};
+}
+
+// Only people actually assigned as responsible (and admins) record the real values.
+static bool can_record_activity_actuals(const UserRecord &user, const Activity &activity, const std::string &email)
+{
+    return is_admin(user) || is_activity_responsible(activity, user, email);
+}
+
+static bool valid_clock_time(const std::string &value)
+{
+    return value.size() == 5 && value[2] == ':' &&
+           std::isdigit(static_cast<unsigned char>(value[0])) && std::isdigit(static_cast<unsigned char>(value[1])) &&
+           std::isdigit(static_cast<unsigned char>(value[3])) && std::isdigit(static_cast<unsigned char>(value[4])) &&
+           ((value[0] - '0') * 10 + (value[1] - '0')) < 24 && (value[3] - '0') < 6;
+}
+
+void handle_get_activity_evaluation(HttpRes *res, HttpReq *req, Database &db)
+{
+    TokenClaims claims;
+    if (!require_auth(res, req, claims))
+        return;
+
+    const std::string activity_id{req->getParameter(0)};
+    try
+    {
+        auto access = require_activity_access(res, db, claims);
+        if (!access)
+            return;
+        auto activity = db.get_activity_by_id(activity_id);
+        if (!activity)
+        {
+            send_json(res, 404, R"({"error":"Nicht gefunden"})");
+            return;
+        }
+        if (!can_read_activity(access->permission, access->user, access->dept_access, *activity))
+        {
+            send_json(res, 403, R"({"error":"Keine Berechtigung"})");
+            return;
+        }
+
+        auto evaluation = db.get_activity_evaluation(activity_id);
+        if (!evaluation)
+        {
+            send_json(res, 404, R"({"error":"Nicht gefunden"})");
+            return;
+        }
+        send_json(res, 200, activity_evaluation_to_json(*evaluation, access->user.id,
+                                                        can_record_activity_actuals(access->user, *activity, claims.email)).dump());
+    }
+    catch (std::exception &e)
+    {
+        send_internal_error(res, "activity evaluation", e);
+    }
+}
+
+void handle_put_activity_evaluation(HttpRes *res, HttpReq *req, Database &db)
+{
+    TokenClaims claims;
+    if (!require_auth(res, req, claims))
+        return;
+
+    const std::string activity_id{req->getParameter(0)};
+    try
+    {
+        auto access = require_activity_access(res, db, claims);
+        if (!access)
+            return;
+        auto activity = db.get_activity_by_id(activity_id);
+        if (!activity)
+        {
+            send_json(res, 404, R"({"error":"Nicht gefunden"})");
+            return;
+        }
+        if (!can_read_activity(access->permission, access->user, access->dept_access, *activity))
+        {
+            send_json(res, 403, R"({"error":"Keine Berechtigung"})");
+            return;
+        }
+        const bool can_actuals = can_record_activity_actuals(access->user, *activity, claims.email);
+
+        auto buffer = std::make_shared<std::string>();
+        res->onAborted([] {});
+        res->onData([res, buffer, activity_id, user = access->user, can_actuals, &db](std::string_view chunk, bool last) mutable
+                    {
+            buffer->append(chunk.data(), chunk.size());
+            if (!last)
+                return;
+
+            auto body = nlohmann::json::parse(*buffer, nullptr, false);
+            if (body.is_discarded() || !body.is_object())
+            {
+                send_json(res, 400, R"({"error":"Ungueltiges JSON"})");
+                return;
+            }
+
+            if (body.contains("actual_participants") || body.contains("actual_start_time") ||
+                body.contains("actual_end_time"))
+            {
+                send_json(res, 400, R"({"error":"Tatsächliche Werte werden separat gespeichert"})");
+                return;
+            }
+
+            std::optional<int> rating;
+            if (!body.contains("rating"))
+            {
+                send_json(res, 400, R"({"error":"Bewertung fehlt"})");
+                return;
+            }
+            if (!body["rating"].is_null())
+            {
+                if (!body["rating"].is_number_integer() && !body["rating"].is_number_unsigned())
+                {
+                    send_json(res, 400, R"({"error":"Bewertung muss eine ganze Zahl von 0 bis 10 sein"})");
+                    return;
+                }
+                const auto value = body["rating"].is_number_unsigned()
+                                       ? static_cast<int64_t>(std::min<uint64_t>(body["rating"].get<uint64_t>(), 1000))
+                                       : body["rating"].get<int64_t>();
+                if (value < 0 || value > 10)
+                {
+                    send_json(res, 400, R"({"error":"Bewertung muss zwischen 0 und 10 liegen"})");
+                    return;
+                }
+                rating = static_cast<int>(value);
+            }
+
+            const char *fields[] = {"positive", "improvements", "action_items", "notes"};
+            std::string values[4];
+            for (size_t i = 0; i < 4; ++i)
+            {
+                const std::string key = fields[i];
+                if (!body.contains(key) || !body[key].is_string())
+                {
+                    send_json(res, 400, R"({"error":"Feedback muss Text enthalten"})");
+                    return;
+                }
+                values[i] = trim_ascii(body[key].get<std::string>());
+                if (utf8_character_count(values[i]) > 4000)
+                {
+                    send_json(res, 400, R"({"error":"Feedback darf höchstens 4000 Zeichen pro Feld enthalten"})");
+                    return;
+                }
+            }
+
+            try
+            {
+                if (!db.save_activity_feedback(activity_id, user.id, user.display_name,
+                                               rating, values[0], values[1], values[2], values[3]))
+                {
+                    send_json(res, 404, R"({"error":"Nicht gefunden"})");
+                    return;
+                }
+                auto evaluation = db.get_activity_evaluation(activity_id);
+                if (!evaluation)
+                {
+                    send_json(res, 404, R"({"error":"Nicht gefunden"})");
+                    return;
+                }
+                send_json(res, 200, activity_evaluation_to_json(*evaluation, user.id, can_actuals).dump());
+            }
+            catch (std::exception &e)
+            {
+                send_internal_error(res, "activity evaluation", e);
+            }
+        });
+    }
+    catch (std::exception &e)
+    {
+        send_internal_error(res, "activity evaluation", e);
+    }
+}
+
+void handle_put_activity_actuals(HttpRes *res, HttpReq *req, Database &db)
+{
+    TokenClaims claims;
+    if (!require_auth(res, req, claims))
+        return;
+
+    const std::string activity_id{req->getParameter(0)};
+    try
+    {
+        auto user = resolve_user(db, claims);
+        auto activity = db.get_activity_by_id(activity_id);
+        if (!activity)
+        {
+            send_json(res, 404, R"({"error":"Nicht gefunden"})");
+            return;
+        }
+        if (!user || !can_record_activity_actuals(*user, *activity, claims.email))
+        {
+            send_json(res, 403, R"({"error":"Nur Aktivitätsverantwortliche dürfen tatsächliche Werte erfassen"})");
+            return;
+        }
+
+        auto buffer = std::make_shared<std::string>();
+        res->onAborted([] {});
+        res->onData([res, buffer, activity_id, user = *user, &db](std::string_view chunk, bool last) mutable
+                    {
+            buffer->append(chunk.data(), chunk.size());
+            if (!last)
+                return;
+
+            auto body = nlohmann::json::parse(*buffer, nullptr, false);
+            if (body.is_discarded() || !body.is_object())
+            {
+                send_json(res, 400, R"({"error":"Ungueltiges JSON"})");
+                return;
+            }
+            for (const char *key : {"actual_participants", "actual_start_time", "actual_end_time"})
+            {
+                if (!body.contains(key))
+                {
+                    send_json(res, 400, R"({"error":"Tatsächliche Werte sind unvollständig"})");
+                    return;
+                }
+            }
+
+            std::optional<int> actual_participants;
+            const auto &participant_value = body["actual_participants"];
+            if (!participant_value.is_null())
+            {
+                if (!participant_value.is_number_integer() && !participant_value.is_number_unsigned())
+                {
+                    send_json(res, 400, R"({"error":"Ist-Teilnehmendenzahl muss eine ganze Zahl sein"})");
+                    return;
+                }
+                if (participant_value.is_number_unsigned())
+                {
+                    auto value = participant_value.get<uint64_t>();
+                    if (value > static_cast<uint64_t>(std::numeric_limits<int>::max()))
+                    {
+                        send_json(res, 400, R"({"error":"Ist-Teilnehmendenzahl ist zu gross"})");
+                        return;
+                    }
+                    actual_participants = static_cast<int>(value);
+                }
+                else
+                {
+                    auto value = participant_value.get<int64_t>();
+                    if (value < 0 || value > std::numeric_limits<int>::max())
+                    {
+                        send_json(res, 400, R"({"error":"Ist-Teilnehmendenzahl muss mindestens 0 sein"})");
+                        return;
+                    }
+                    actual_participants = static_cast<int>(value);
+                }
+            }
+
+            std::optional<std::string> times[2];
+            const char *time_keys[] = {"actual_start_time", "actual_end_time"};
+            for (size_t i = 0; i < 2; ++i)
+            {
+                const auto &value = body[time_keys[i]];
+                if (value.is_null())
+                    continue;
+                if (!value.is_string() || !valid_clock_time(value.get<std::string>()))
+                {
+                    send_json(res, 400, R"({"error":"Tatsächliche Zeiten müssen im Format HH:MM angegeben werden"})");
+                    return;
+                }
+                times[i] = value.get<std::string>();
+            }
+
+            try
+            {
+                if (!db.save_activity_actuals(activity_id, actual_participants, times[0], times[1]))
+                {
+                    send_json(res, 404, R"({"error":"Nicht gefunden"})");
+                    return;
+                }
+                auto evaluation = db.get_activity_evaluation(activity_id);
+                if (!evaluation)
+                {
+                    send_json(res, 404, R"({"error":"Nicht gefunden"})");
+                    return;
+                }
+                send_json(res, 200, activity_evaluation_to_json(*evaluation, user.id, true).dump());
+            }
+            catch (std::exception &e)
+            {
+                send_internal_error(res, "activity actuals", e);
+            }
+        });
+    }
+    catch (std::exception &e)
+    {
+        send_internal_error(res, "activity actuals", e);
+    }
 }
 
 // ---- GET /departments -------------------------------------------------------
@@ -500,7 +836,8 @@ void handle_get_activity_expected_weather(HttpRes *res, HttpReq *req, Database &
                 }
                 catch (const std::exception &e)
                 {
-                    weather_error = std::string("weather-fetch-failed: ") + e.what();
+                    fprintf(stderr, "[weather] fetch failed for activity %s: %s\n", sanitize_for_log(id).c_str(), sanitize_for_log(e.what()).c_str());
+                    weather_error = "weather-fetch-failed";
                 }
                 catch (...)
                 {
@@ -617,7 +954,7 @@ void handle_get_locations_admin(HttpRes *res, HttpReq *req, Database &db)
     }
     catch (std::exception &e)
     {
-        send_json(res, 500, nlohmann::json{{"error", e.what()}}.dump());
+        send_internal_error(res, "locations", e);
     }
 }
 
@@ -644,7 +981,7 @@ void handle_post_location(HttpRes *res, HttpReq *req, Database &db)
             cache_bump_version(db, "locations_admin");
             send_json(res, 201, location_to_json(*loc).dump());
         } catch (std::exception &e) {
-            send_json(res, 500, nlohmann::json{{"error", e.what()}}.dump());
+            send_internal_error(res, "locations", e);
         } });
 }
 
@@ -674,7 +1011,7 @@ void handle_patch_location(HttpRes *res, HttpReq *req, Database &db)
             cache_bump_version(db, "locations_admin");
             send_json(res, 200, location_to_json(*loc).dump());
         } catch (std::exception &e) {
-            send_json(res, 500, nlohmann::json{{"error", e.what()}}.dump());
+            send_internal_error(res, "locations", e);
         } });
 }
 
@@ -701,7 +1038,7 @@ void handle_delete_location(HttpRes *res, HttpReq *req, Database &db)
     }
     catch (std::exception &e)
     {
-        send_json(res, 500, nlohmann::json{{"error", e.what()}}.dump());
+        send_internal_error(res, "locations", e);
     }
 }
 
@@ -939,7 +1276,7 @@ void handle_post_activity(HttpRes *res, HttpReq *req, Database &db, WebSocketMan
     }
     catch (std::exception &e)
     {
-        send_json(res, 401, nlohmann::json{{"error", e.what()}}.dump());
+        send_unauthorized(res, e);
         return;
     }
 
@@ -1014,31 +1351,21 @@ void handle_post_activity(HttpRes *res, HttpReq *req, Database &db, WebSocketMan
                         {"triggered_by_email", current_user->email},
                         {"activity_url", full_link}
                     };
-                    auto note = db.create_notification(
-                        u.id,
-                        "material_assigned",
-                        "Material dir zugewiesen",
-                        "Neue Materialverantwortung in \"" + activity->title + "\" am " + date_short + ". Empfänger: " + recipients_text,
-                        full_link,
-                        payload
-                    );
-                    if (note) {
-                        if (u.notify_channel_websocket) {
-                            nlohmann::json ws_msg = {{"event", "notification"}, {"notification", notification_to_json(*note)}};
-                            wm.send_to_user_ids({u.id}, ws_msg.dump());
-                            deliver_web_push_for_user(db, u, *note);
-                        }
-                        if (u.notify_channel_email && !notification_graph_token.empty() && !u.email.empty()) {
-                            std::string mail_subject = "[DPWeb] Material dir zugewiesen: " + activity->title;
-                            std::string mail_body = "<p><strong>" + current_user->display_name + "</strong> hat dir Material zugewiesen.</p>"
-                                "<p><strong>Aktivität:</strong> <a href=\"" + full_link + "\">" + activity->title + "</a><br/>"
-                                "<strong>Datum:</strong> " + date_short + " " + time_range + "<br/>"
-                                "<strong>Ort:</strong> " + activity->location + "<br/>"
-                                "<strong>Ausgelöst von:</strong> " + current_user->display_name + " (" + current_user->email + ")</p>"
-                                "<p>Weitere Details findest du direkt in der Aktivität.</p>";
-                            db.send_mail(notification_graph_token, current_user->email, {u.email}, {}, mail_subject, mail_body);
-                        }
-                    }
+                    NotificationContent content{
+                        .category = "material_assigned",
+                        .title = "Material dir zugewiesen",
+                        .message = "Neue Materialverantwortung in \"" + activity->title + "\" am " + date_short + ". Empfänger: " + recipients_text,
+                        .link = full_link,
+                        .payload = payload,
+                        .mail_subject = "[DPWeb] Material dir zugewiesen: " + activity->title,
+                        .mail_body_html = "<p><strong>" + current_user->display_name + "</strong> hat dir Material zugewiesen.</p>"
+                            "<p><strong>Aktivität:</strong> <a href=\"" + full_link + "\">" + activity->title + "</a><br/>"
+                            "<strong>Datum:</strong> " + date_short + " " + time_range + "<br/>"
+                            "<strong>Ort:</strong> " + activity->location + "<br/>"
+                            "<strong>Ausgelöst von:</strong> " + current_user->display_name + " (" + current_user->email + ")</p>"
+                            "<p>Weitere Details findest du direkt in der Aktivität.</p>",
+                    };
+                    deliver_notification(db, wm, u, content, {current_user->email, notification_graph_token});
                 }
 
                 // Notify users added as responsible to the activity
@@ -1068,31 +1395,21 @@ void handle_post_activity(HttpRes *res, HttpReq *req, Database &db, WebSocketMan
                             {"triggered_by_email", current_user->email},
                             {"activity_url", full_link}
                         };
-                        auto note = db.create_notification(
-                            u.id,
-                            "activity_assigned",
-                            "Aktivität dir zugewiesen",
-                            "Du wurdest zur Aktivität \"" + activity->title + "\" am " + date_short + " hinzugefügt. Verantwortliche: " + recipients_text,
-                            full_link,
-                            payload
-                        );
-                        if (note) {
-                            if (u.notify_channel_websocket) {
-                                nlohmann::json ws_msg = {{"event", "notification"}, {"notification", notification_to_json(*note)}};
-                                wm.send_to_user_ids({u.id}, ws_msg.dump());
-                                deliver_web_push_for_user(db, u, *note);
-                            }
-                            if (u.notify_channel_email && !notification_graph_token.empty() && !u.email.empty()) {
-                                std::string mail_subject = "[DPWeb] Aktivität dir zugewiesen: " + activity->title;
-                                std::string mail_body = "<p><strong>" + current_user->display_name + "</strong> hat dich zur Aktivität hinzugefügt.</p>"
-                                    "<p><strong>Aktivität:</strong> <a href=\"" + full_link + "\">" + activity->title + "</a><br/>"
-                                    "<strong>Datum:</strong> " + date_short + " " + time_range + "<br/>"
-                                    "<strong>Ort:</strong> " + activity->location + "<br/>"
-                                    "<strong>Ausgelöst von:</strong> " + current_user->display_name + " (" + current_user->email + ")</p>"
-                                    "<p>Weitere Details findest du direkt in der Aktivität.</p>";
-                                db.send_mail(notification_graph_token, current_user->email, {u.email}, {}, mail_subject, mail_body);
-                            }
-                        }
+                        NotificationContent content{
+                            .category = "activity_assigned",
+                            .title = "Aktivität dir zugewiesen",
+                            .message = "Du wurdest zur Aktivität \"" + activity->title + "\" am " + date_short + " hinzugefügt. Verantwortliche: " + recipients_text,
+                            .link = full_link,
+                            .payload = payload,
+                            .mail_subject = "[DPWeb] Aktivität dir zugewiesen: " + activity->title,
+                            .mail_body_html = "<p><strong>" + current_user->display_name + "</strong> hat dich zur Aktivität hinzugefügt.</p>"
+                                "<p><strong>Aktivität:</strong> <a href=\"" + full_link + "\">" + activity->title + "</a><br/>"
+                                "<strong>Datum:</strong> " + date_short + " " + time_range + "<br/>"
+                                "<strong>Ort:</strong> " + activity->location + "<br/>"
+                                "<strong>Ausgelöst von:</strong> " + current_user->display_name + " (" + current_user->email + ")</p>"
+                                "<p>Weitere Details findest du direkt in der Aktivität.</p>",
+                        };
+                        deliver_notification(db, wm, u, content, {current_user->email, notification_graph_token});
                     }
                 }
 
@@ -1124,32 +1441,22 @@ void handle_post_activity(HttpRes *res, HttpReq *req, Database &db, WebSocketMan
                             {"triggered_by_email", current_user->email},
                             {"activity_url", full_link}
                         };
-                        auto note = db.create_notification(
-                            u.id,
-                            "program_assigned",
-                            "Programmblock dir zugewiesen",
-                            "Du wurdest zum Programmblock \"" + prog.title + "\" in \"" + activity->title + "\" am " + date_short + " hinzugefügt.",
-                            full_link,
-                            payload
-                        );
-                        if (note) {
-                            if (u.notify_channel_websocket) {
-                                nlohmann::json ws_msg = {{"event", "notification"}, {"notification", notification_to_json(*note)}};
-                                wm.send_to_user_ids({u.id}, ws_msg.dump());
-                                deliver_web_push_for_user(db, u, *note);
-                            }
-                            if (u.notify_channel_email && !notification_graph_token.empty() && !u.email.empty()) {
-                                std::string mail_subject = "[DPWeb] Programmblock dir zugewiesen: " + prog.title;
-                                std::string mail_body = "<p><strong>" + current_user->display_name + "</strong> hat dich zum Programmblock hinzugefügt.</p>"
-                                    "<p><strong>Aktivität:</strong> <a href=\"" + full_link + "\">" + activity->title + "</a><br/>"
-                                    "<strong>Programmblock:</strong> " + prog.title + "<br/>"
-                                    "<strong>Datum:</strong> " + date_short + " " + time_range + "<br/>"
-                                    "<strong>Ort:</strong> " + activity->location + "<br/>"
-                                    "<strong>Ausgelöst von:</strong> " + current_user->display_name + " (" + current_user->email + ")</p>"
-                                    "<p>Weitere Details findest du direkt in der Aktivität.</p>";
-                                db.send_mail(notification_graph_token, current_user->email, {u.email}, {}, mail_subject, mail_body);
-                            }
-                        }
+                        NotificationContent content{
+                            .category = "program_assigned",
+                            .title = "Programmblock dir zugewiesen",
+                            .message = "Du wurdest zum Programmblock \"" + prog.title + "\" in \"" + activity->title + "\" am " + date_short + " hinzugefügt.",
+                            .link = full_link,
+                            .payload = payload,
+                            .mail_subject = "[DPWeb] Programmblock dir zugewiesen: " + prog.title,
+                            .mail_body_html = "<p><strong>" + current_user->display_name + "</strong> hat dich zum Programmblock hinzugefügt.</p>"
+                                "<p><strong>Aktivität:</strong> <a href=\"" + full_link + "\">" + activity->title + "</a><br/>"
+                                "<strong>Programmblock:</strong> " + prog.title + "<br/>"
+                                "<strong>Datum:</strong> " + date_short + " " + time_range + "<br/>"
+                                "<strong>Ort:</strong> " + activity->location + "<br/>"
+                                "<strong>Ausgelöst von:</strong> " + current_user->display_name + " (" + current_user->email + ")</p>"
+                                "<p>Weitere Details findest du direkt in der Aktivität.</p>",
+                        };
+                        deliver_notification(db, wm, u, content, {current_user->email, notification_graph_token});
                     }
                 }
             }
@@ -1186,7 +1493,7 @@ void handle_patch_activity(HttpRes *res, HttpReq *req, Database &db, WebSocketMa
     }
     catch (std::exception &e)
     {
-        send_json(res, 401, nlohmann::json{{"error", e.what()}}.dump());
+        send_unauthorized(res, e);
         return;
     }
 
@@ -1297,31 +1604,21 @@ void handle_patch_activity(HttpRes *res, HttpReq *req, Database &db, WebSocketMa
                             {"activity_url", full_link}
                         };
 
-                        auto note = db.create_notification(
-                            u.id,
-                            "material_assigned",
-                            "Material dir zugewiesen",
-                            "Neue Materialverantwortung in \"" + activity->title + "\" am " + date_short + ". Empfänger: " + recipients_text,
-                            full_link,
-                            payload
-                        );
-                        if (note) {
-                            if (u.notify_channel_websocket) {
-                                nlohmann::json ws_msg = {{"event", "notification"}, {"notification", notification_to_json(*note)}};
-                                wm.send_to_user_ids({u.id}, ws_msg.dump());
-                                deliver_web_push_for_user(db, u, *note);
-                            }
-                            if (u.notify_channel_email && !notification_graph_token.empty() && !u.email.empty()) {
-                                std::string mail_subject = "[DPWeb] Material dir zugewiesen: " + activity->title;
-                                std::string mail_body = "<p><strong>" + current_user->display_name + "</strong> hat dir Material zugewiesen.</p>"
-                                    "<p><strong>Aktivität:</strong> <a href=\"" + full_link + "\">" + activity->title + "</a><br/>"
-                                    "<strong>Datum:</strong> " + date_short + " " + time_range + "<br/>"
-                                    "<strong>Ort:</strong> " + activity->location + "<br/>"
-                                    "<strong>Ausgelöst von:</strong> " + current_user->display_name + " (" + current_user->email + ")</p>"
-                                    "<p>Weitere Details findest du direkt in der Aktivität.</p>";
-                                db.send_mail(notification_graph_token, current_user->email, {u.email}, {}, mail_subject, mail_body);
-                            }
-                        }
+                        NotificationContent content{
+                            .category = "material_assigned",
+                            .title = "Material dir zugewiesen",
+                            .message = "Neue Materialverantwortung in \"" + activity->title + "\" am " + date_short + ". Empfänger: " + recipients_text,
+                            .link = full_link,
+                            .payload = payload,
+                            .mail_subject = "[DPWeb] Material dir zugewiesen: " + activity->title,
+                            .mail_body_html = "<p><strong>" + current_user->display_name + "</strong> hat dir Material zugewiesen.</p>"
+                                "<p><strong>Aktivität:</strong> <a href=\"" + full_link + "\">" + activity->title + "</a><br/>"
+                                "<strong>Datum:</strong> " + date_short + " " + time_range + "<br/>"
+                                "<strong>Ort:</strong> " + activity->location + "<br/>"
+                                "<strong>Ausgelöst von:</strong> " + current_user->display_name + " (" + current_user->email + ")</p>"
+                                "<p>Weitere Details findest du direkt in der Aktivität.</p>",
+                        };
+                        deliver_notification(db, wm, u, content, {current_user->email, notification_graph_token});
                     }
                 }
 
@@ -1359,31 +1656,21 @@ void handle_patch_activity(HttpRes *res, HttpReq *req, Database &db, WebSocketMa
                                 {"triggered_by_email", current_user->email},
                                 {"activity_url", full_link}
                             };
-                            auto note = db.create_notification(
-                                u.id,
-                                "activity_assigned",
-                                "Aktivität dir zugewiesen",
-                                "Du wurdest zur Aktivität \"" + activity->title + "\" am " + date_short + " hinzugefügt. Verantwortliche: " + recipients_text,
-                                full_link,
-                                payload
-                            );
-                            if (note) {
-                                if (u.notify_channel_websocket) {
-                                    nlohmann::json ws_msg = {{"event", "notification"}, {"notification", notification_to_json(*note)}};
-                                    wm.send_to_user_ids({u.id}, ws_msg.dump());
-                                    deliver_web_push_for_user(db, u, *note);
-                                }
-                                if (u.notify_channel_email && !notification_graph_token.empty() && !u.email.empty()) {
-                                    std::string mail_subject = "[DPWeb] Aktivität dir zugewiesen: " + activity->title;
-                                    std::string mail_body = "<p><strong>" + current_user->display_name + "</strong> hat dich zur Aktivität hinzugefügt.</p>"
-                                        "<p><strong>Aktivität:</strong> <a href=\"" + full_link + "\">" + activity->title + "</a><br/>"
-                                        "<strong>Datum:</strong> " + date_short + " " + time_range + "<br/>"
-                                        "<strong>Ort:</strong> " + activity->location + "<br/>"
-                                        "<strong>Ausgelöst von:</strong> " + current_user->display_name + " (" + current_user->email + ")</p>"
-                                        "<p>Weitere Details findest du direkt in der Aktivität.</p>";
-                                    db.send_mail(notification_graph_token, current_user->email, {u.email}, {}, mail_subject, mail_body);
-                                }
-                            }
+                            NotificationContent content{
+                                .category = "activity_assigned",
+                                .title = "Aktivität dir zugewiesen",
+                                .message = "Du wurdest zur Aktivität \"" + activity->title + "\" am " + date_short + " hinzugefügt. Verantwortliche: " + recipients_text,
+                                .link = full_link,
+                                .payload = payload,
+                                .mail_subject = "[DPWeb] Aktivität dir zugewiesen: " + activity->title,
+                                .mail_body_html = "<p><strong>" + current_user->display_name + "</strong> hat dich zur Aktivität hinzugefügt.</p>"
+                                    "<p><strong>Aktivität:</strong> <a href=\"" + full_link + "\">" + activity->title + "</a><br/>"
+                                    "<strong>Datum:</strong> " + date_short + " " + time_range + "<br/>"
+                                    "<strong>Ort:</strong> " + activity->location + "<br/>"
+                                    "<strong>Ausgelöst von:</strong> " + current_user->display_name + " (" + current_user->email + ")</p>"
+                                    "<p>Weitere Details findest du direkt in der Aktivität.</p>",
+                            };
+                            deliver_notification(db, wm, u, content, {current_user->email, notification_graph_token});
                         }
                     }
                 }
@@ -1435,32 +1722,22 @@ void handle_patch_activity(HttpRes *res, HttpReq *req, Database &db, WebSocketMa
                                     {"triggered_by_email", current_user->email},
                                     {"activity_url", full_link}
                                 };
-                                auto note = db.create_notification(
-                                    u.id,
-                                    "program_assigned",
-                                    "Programmblock dir zugewiesen",
-                                    "Du wurdest zum Programmblock \"" + prog.title + "\" in \"" + activity->title + "\" am " + date_short + " hinzugefügt.",
-                                    full_link,
-                                    payload
-                                );
-                                if (note) {
-                                    if (u.notify_channel_websocket) {
-                                        nlohmann::json ws_msg = {{"event", "notification"}, {"notification", notification_to_json(*note)}};
-                                        wm.send_to_user_ids({u.id}, ws_msg.dump());
-                                        deliver_web_push_for_user(db, u, *note);
-                                    }
-                                    if (u.notify_channel_email && !notification_graph_token.empty() && !u.email.empty()) {
-                                        std::string mail_subject = "[DPWeb] Programmblock dir zugewiesen: " + prog.title;
-                                        std::string mail_body = "<p><strong>" + current_user->display_name + "</strong> hat dich zum Programmblock hinzugefügt.</p>"
-                                            "<p><strong>Aktivität:</strong> <a href=\"" + full_link + "\">" + activity->title + "</a><br/>"
-                                            "<strong>Programmblock:</strong> " + prog.title + "<br/>"
-                                            "<strong>Datum:</strong> " + date_short + " " + time_range + "<br/>"
-                                            "<strong>Ort:</strong> " + activity->location + "<br/>"
-                                            "<strong>Ausgelöst von:</strong> " + current_user->display_name + " (" + current_user->email + ")</p>"
-                                            "<p>Weitere Details findest du direkt in der Aktivität.</p>";
-                                        db.send_mail(notification_graph_token, current_user->email, {u.email}, {}, mail_subject, mail_body);
-                                    }
-                                }
+                                NotificationContent content{
+                                    .category = "program_assigned",
+                                    .title = "Programmblock dir zugewiesen",
+                                    .message = "Du wurdest zum Programmblock \"" + prog.title + "\" in \"" + activity->title + "\" am " + date_short + " hinzugefügt.",
+                                    .link = full_link,
+                                    .payload = payload,
+                                    .mail_subject = "[DPWeb] Programmblock dir zugewiesen: " + prog.title,
+                                    .mail_body_html = "<p><strong>" + current_user->display_name + "</strong> hat dich zum Programmblock hinzugefügt.</p>"
+                                        "<p><strong>Aktivität:</strong> <a href=\"" + full_link + "\">" + activity->title + "</a><br/>"
+                                        "<strong>Programmblock:</strong> " + prog.title + "<br/>"
+                                        "<strong>Datum:</strong> " + date_short + " " + time_range + "<br/>"
+                                        "<strong>Ort:</strong> " + activity->location + "<br/>"
+                                        "<strong>Ausgelöst von:</strong> " + current_user->display_name + " (" + current_user->email + ")</p>"
+                                        "<p>Weitere Details findest du direkt in der Aktivität.</p>",
+                                };
+                                deliver_notification(db, wm, u, content, {current_user->email, notification_graph_token});
                                 break; // one notification per user per program block
                             }
                         }

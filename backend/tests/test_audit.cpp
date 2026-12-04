@@ -25,12 +25,44 @@ TEST(audit_covers_bulk_indirect_and_sensitive_setting_actions_without_values)
 {
     ASSERT_TRUE(audit_action("DELETE", "/admin/roles/:name").has_value());
     ASSERT_TRUE(audit_action("PATCH", "/activities/:id").has_value());
+    auto evaluation = audit_action("PUT", "/activities/:id/evaluation");
+    ASSERT_TRUE(evaluation.has_value());
+    ASSERT_STR_EQ(evaluation->resource_type, "activity");
     ASSERT_TRUE(audit_action("POST", "/send-mail").has_value());
     auto setting = audit_action("PUT", "/admin/app-settings/:key");
     ASSERT_TRUE(setting.has_value());
     ASSERT_STR_EQ(setting->resource_type, "system");
     ASSERT_TRUE(setting->label.find(":key") == std::string::npos);
     ASSERT_TRUE(audit_action("POST", "/future-mutation").has_value());
+}
+
+TEST(audit_details_show_proofreading_preference_changes)
+{
+    auto details = audit_change_details("user", {{"proofreading_enabled", true}}, {{"proofreading_enabled", false}});
+    ASSERT_EQ((int)details["changes"].size(), 1);
+    ASSERT_STR_EQ(details["changes"][0]["field"].get<std::string>(), "proofreading_enabled");
+    ASSERT_TRUE(details["changes"][0]["before"].get<bool>());
+    ASSERT_FALSE(details["changes"][0]["after"].get<bool>());
+}
+
+TEST(audit_details_record_actual_attendance_without_feedback_text)
+{
+    auto details = audit_change_details("activity", nullptr,
+        {{"actual_participants", 18}, {"improvements", "private feedback text"},
+         {"action_items", "private action"}});
+    ASSERT_EQ(details["changes"].size(), static_cast<size_t>(1));
+    ASSERT_STR_EQ(details["changes"][0]["label"].get<std::string>(), "Tatsächliche Teilnehmendenzahl");
+    ASSERT_TRUE(details.dump().find("private") == std::string::npos);
+}
+
+TEST(audit_details_record_actual_times_without_feedback_text)
+{
+    auto details = audit_change_details("activity", nullptr,
+        {{"actual_start_time", "14:05"}, {"actual_end_time", "16:10"}, {"rating", 8},
+         {"notes", "private note"}});
+    ASSERT_EQ(details["changes"].size(), static_cast<size_t>(2));
+    ASSERT_TRUE(details.dump().find("private") == std::string::npos);
+    ASSERT_TRUE(audit_action("PUT", "/activities/:id/evaluation/actuals").has_value());
 }
 
 TEST(audit_details_show_actual_user_changes_without_credentials)
