@@ -205,6 +205,8 @@ Verantwortliche erfassen tatsächliche Teilnehmendenzahl sowie Start- und Endzei
 alle anderen Personen bewerten die Aktivität von 0 bis 10 und ergänzen einzelne
 Punkte zu Erfolgen, Verbesserungen und Massnahmen sowie allgemeines Feedback.
 Die gesammelten Rückmeldungen erscheinen als Tabelle mit farbiger Bewertung.
+Unter **Statistik** lassen sich Rückmeldungen gefilterter oder ausgewählter
+Aktivitäten gemeinsam ansehen und als Markdown herunterladen.
 Details zu Zugriff und Speicherung stehen in der
 [Betriebsreferenz](docs/operations.md).
 

@@ -163,6 +163,14 @@ Bewertung (farbig, zusätzlich als Zahl mit Beschriftung «Bewertung N von 10»)
 kurzen Zitaten und Änderungszeitpunkt; Zeile oder Schaltfläche klappt alle Details
 auf, **Alle aufklappen** öffnet alle Zeilen.
 
+Unter **Statistik** werden Rückmeldungen aller gefilterten oder manuell aus
+diesen ausgewählten Aktivitäten über denselben berechtigungsgeschützten Zugriff
+geladen. Die Ansicht und der lokale Markdown-Download enthalten Anzeigenamen und
+Feedbacktexte; ein fehlgeschlagener Abruf verhindert eine unvollständige Ausgabe.
+Es erfolgt keine automatische Übertragung an einen KI-Dienst. Vor dem Teilen
+ist zu prüfen, ob persönliche Angaben an den gewählten Dienst weitergegeben
+werden dürfen; auch Feedbacktexte können Personen identifizieren.
+
 Die tatsächliche Teilnehmendenzahl ist eine nichtnegative ganze Zahl oder
 unbekannt, bis sie eingetragen wird; Start- und Endzeit sind `HH:MM` oder leer
 und unabhängig voneinander (keine Reihenfolgeprüfung, damit Übernachtungen

@@ -7,6 +7,7 @@ import type { Activity } from '../types'
 import ErrorAlert from '../components/ErrorAlert.vue'
 import BadgeSelect from '../components/BadgeSelect.vue'
 import DepartmentBadge from '../components/DepartmentBadge.vue'
+import ActivityFeedbackSummary from '../components/ActivityFeedbackSummary.vue'
 
 const { departments, fetchDepartments, fetchMyPermissions, readableDepts } = usePermissions()
 const { activities, loading, error, fetchActivities } = useActivities()
@@ -323,6 +324,7 @@ function applyPreset(days: number) {
     <p v-if="loading" class="stats-loading">Statistiken werden geladen…</p>
 
     <template v-else>
+      <ActivityFeedbackSummary :activities="filteredActivities" />
       <section v-if="filteredActivities.length" class="stats-summary">
         <article class="stats-card">
           <p class="stats-card__label">Aktivitäten</p>
