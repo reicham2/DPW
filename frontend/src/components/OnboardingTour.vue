@@ -149,8 +149,10 @@ async function locate() {
   targetEl.value = null
   rect.value = null
   if (!step) return
-  if (step.route && route.path !== step.route) {
+  if (route.path !== step.route) {
     try { await router.push(step.route) } catch { /* navigation guard redirected */ }
+    // The router keeps the old scroll position; start the new page at the top.
+    window.scrollTo({ top: 0 })
   }
   if (!step.targets?.length) { await nextTick(); measure(); return }
   // Pages load data asynchronously: wait up to 3s for the element, then show the text alone.

@@ -104,6 +104,19 @@ describe('onboarding tour chapters', () => {
 		expect(detail.steps[0].targets).toBeUndefined();
 	});
 
+	it('gives every step a route so no step is shown over an unrelated page', () => {
+		const full = ctx({
+			readableDeptCount: 3,
+			wpPublishingEnabled: true,
+			permissions: perms({ ideenkiste_scope: 'all', ideenkiste_add_scope: 'all', mail_templates_scope: 'all' }),
+		});
+		for (const c of [full, ctx({ sampleActivityId: null })]) {
+			const steps = tourSteps(buildTourChapters(c), null);
+			expect(steps.every((s) => typeof s.route === 'string' && s.route.startsWith('/'))).toBe(true);
+			expect(steps[0].route).toBe('/');
+		}
+	});
+
 	it('flattens one chapter or the whole tour', () => {
 		const chapters = buildTourChapters(ctx());
 		expect(tourSteps(chapters, 'stats').every((s) => s.chapterId === 'stats')).toBe(true);

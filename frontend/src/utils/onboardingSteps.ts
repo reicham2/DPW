@@ -18,8 +18,11 @@ export interface TourStep {
 	id: string;
 	title: string;
 	text: string;
-	/** Route to open for this step; omitted = stay on the current page. */
-	route?: string;
+	/**
+	 * Route to open for this step. Required so a tour started elsewhere (for
+	 * example from the profile) never explains a screen over an unrelated page.
+	 */
+	route: string;
 	/** `data-tour` names, tried in order; the first visible element is highlighted. */
 	targets?: string[];
 }
@@ -68,6 +71,7 @@ function welcomeChapter(ctx: TourContext): TourChapter {
 		steps: [
 			{
 				id: 'welcome-intro',
+				route: '/',
 				title: 'Willkommen bei DPWeb!',
 				text:
 					'In DPWeb planst du die Aktivitäten deiner Stufe: Programm, Material, Mails, Formulare und mehr. ' +
@@ -76,6 +80,7 @@ function welcomeChapter(ctx: TourContext): TourChapter {
 			},
 			{
 				id: 'welcome-menu',
+				route: '/',
 				title: 'Hauptmenü',
 				text: ctx.isMobile
 					? `Über dieses Menü-Symbol öffnest du die Navigation. Dort findest du ${list(menu)}.`
@@ -84,6 +89,7 @@ function welcomeChapter(ctx: TourContext): TourChapter {
 			},
 			{
 				id: 'welcome-status',
+				route: '/',
 				title: 'Verbindungsstatus',
 				text:
 					'Zeigt, ob du mit dem Server verbunden bist. Bei **Online** siehst du Änderungen anderer sofort. ' +
@@ -92,12 +98,14 @@ function welcomeChapter(ctx: TourContext): TourChapter {
 			},
 			{
 				id: 'welcome-help',
+				route: '/',
 				title: 'Hilfe',
 				text: 'Das Fragezeichen öffnet die Anleitung im Wiki mit weiteren Erklärungen.',
 				targets: ['nav-help'],
 			},
 			{
 				id: 'welcome-avatar',
+				route: '/',
 				title: 'Dein Konto',
 				text:
 					'Über deinen Avatar erreichst du **Benachrichtigungen** (die Zahl zeigt ungelesene), ' +
