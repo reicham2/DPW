@@ -1,6 +1,7 @@
 ## Summary
 
-Describe the behavior change and link the issue.
+Describe the behavior change and link the issue. For features, confirm the
+checklist in the [coding guidelines](../docs/development/coding-guidelines.md#feature-checklist).
 
 ## Documentation impact
 
