@@ -61,7 +61,7 @@ watch([canSeeMailTab, canSeeFormTab, canSeeEventTab], ([mailVisible, formVisible
     <h1>Vorlagen</h1>
   </header>
 
-  <nav class="tab-bar">
+  <nav class="tab-bar" data-tour="templates-tabs">
     <button
       v-if="canSeeMailTab"
       class="tab-btn"

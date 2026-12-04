@@ -124,7 +124,11 @@ public:
                                           const std::optional<std::string> &avatar_color = std::nullopt,
                                           const std::optional<bool> &notify_activity_reminder = std::nullopt,
                                           const std::optional<int> &activity_reminder_hours = std::nullopt,
-                                          const std::optional<bool> &proofreading_enabled = std::nullopt);
+                                          const std::optional<bool> &proofreading_enabled = std::nullopt,
+                                          const std::optional<bool> &onboarding_pending = std::nullopt);
+    // Admin: mark the onboarding tour as pending for all users (empty ids) or the given ids.
+    // Returns the ids of the users that were updated.
+    std::vector<std::string> assign_onboarding(const std::vector<std::string> &user_ids, bool all_users);
     void create_due_activity_reminders();
     std::vector<NotificationRecord> claim_activity_reminder_deliveries();
     std::optional<NotificationRecord> get_current_activity_reminder(const std::string &notification_id);

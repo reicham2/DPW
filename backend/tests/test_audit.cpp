@@ -124,3 +124,13 @@ TEST(audit_retention_rejects_invalid_or_unbounded_values)
         ASSERT_TRUE(rejected);
     }
 }
+
+TEST(audit_labels_onboarding_assignment_and_preference)
+{
+    auto assign = audit_action("POST", "/admin/onboarding/assign");
+    ASSERT_TRUE(assign.has_value());
+    ASSERT_STR_EQ(assign->resource_type, "user");
+    ASSERT_TRUE(assign->label.find("Einführungstour zuweisen") == 0);
+    auto details = audit_change_details("user", {{"onboarding_pending", true}}, {{"onboarding_pending", false}});
+    ASSERT_TRUE(details.dump().find("Einführungstour offen") != std::string::npos);
+}

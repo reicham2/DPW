@@ -29,6 +29,7 @@ rather than relying on this summary. General rules are in the
 | Send a mail via Microsoft Graph | `db.send_mail(graph_token, …)` | [handlers/mail.cpp](../../backend/src/handlers/mail.cpp) |
 | Runtime config in the frontend | `config` | [config.ts](../../frontend/src/config.ts) |
 | Icons | `lucide-vue-next` | any component |
+| Explain a screen in the onboarding tour | `data-tour="<name>"` on the element + a step in `onboardingSteps.ts` | [onboardingSteps.ts](../../frontend/src/utils/onboardingSteps.ts) |
 
 ## Calling the API
 
@@ -249,6 +250,20 @@ Read handlers that are expensive and permission-scoped cache their JSON:
 `cache_key(db, "<domain>", scope)`, `redis_cache().get/setex`. Every mutation of
 that data must call `cache_bump_version(db, "<domain>")`. Redis is optional; code
 must work when it is disabled. Copy `handle_get_activities`.
+
+## Onboarding tour
+
+The guided tour (`OnboardingTour.vue`, loaded on demand from `App.vue`) highlights
+elements marked with `data-tour="<name>"`. A new screen or important button gets
+a step in [onboardingSteps.ts](../../frontend/src/utils/onboardingSteps.ts):
+give it a `route` and `targets` (first visible match wins, so list a mobile
+fallback), and gate the step or its text with `tourPermissions` the same way the
+UI gates the feature. Keep `data-tour` names stable; renaming one silently drops
+the highlight (the step then shows its text without one). Steps never click,
+save or send anything for the user: use `clickToContinue` when the user should
+click the highlighted button or link themselves. A disabled target is skipped;
+`actionsIntro` lists only the enabled `data-tour-action` children of the target
+(see the action bar in `DetailPage.vue`). Texts never mention permissions.
 
 ## Rich text and templates
 

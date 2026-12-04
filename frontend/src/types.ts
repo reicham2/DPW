@@ -112,6 +112,7 @@ export type WsEvent =
 	| { event: 'unlock'; activity_id: string; section: EditSection }
 	| { event: 'editors'; activity_id: string; users: string[] }
 	| { event: 'locks_state'; activity_id: string; locks: SectionLock[] }
+	| { event: 'onboarding_assigned' }
 	| {
 			event: 'maintenance_status';
 			active: boolean;
@@ -143,6 +144,8 @@ export interface User {
 	notify_channel_websocket: boolean;
 	notify_channel_email: boolean;
 	avatar_color: string;
+	/** True until the user finishes or dismisses the guided onboarding tour. */
+	onboarding_pending?: boolean;
 	created_at: string;
 	updated_at: string;
 }

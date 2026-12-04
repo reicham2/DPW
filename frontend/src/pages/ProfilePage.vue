@@ -21,7 +21,7 @@
           <input class="form-input form-input--readonly" type="text" :value="user?.email" readonly />
         </div>
 
-        <div class="form-row-3">
+        <div class="form-row-3" data-tour="profile-display">
           <div class="form-group">
             <label class="form-label">Zeitanzeige der Programmpunkte</label>
             <div class="time-mode-toggle" role="tablist">
@@ -165,7 +165,7 @@
           </div>
         </div>
 
-        <div class="form-row-2">
+        <div class="form-row-2" data-tour="profile-notify">
           <div class="form-group">
             <label class="form-label">Benachrichtigungen abonnieren</label>
             <label class="notify-option">

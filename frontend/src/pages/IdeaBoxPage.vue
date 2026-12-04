@@ -532,7 +532,7 @@ function openNewForm() {
   </header>
 
   <main class="main">
-    <div class="filter-bar">
+    <div class="filter-bar" data-tour="ideas-filter">
       <div class="filter-search">
         <span class="filter-search-icon"><Search :size="16" aria-hidden="true" /></span>
         <input
@@ -576,7 +576,7 @@ function openNewForm() {
       </div>
 
       <div class="ideenkiste-filter-actions">
-        <button v-if="canEdit" class="btn-primary ideenkiste-add-btn" @click="openNewForm">
+        <button v-if="canEdit" class="btn-primary ideenkiste-add-btn" data-tour="ideas-add" @click="openNewForm">
           <Plus :size="16" aria-hidden="true" />
           Neuer Eintrag
         </button>

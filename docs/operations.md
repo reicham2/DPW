@@ -174,6 +174,33 @@ unverändert, die Bewertung ist dort leer. Rückmeldungen werden beim endgültig
 Löschen der Aktivität mitgelöscht. Das Audit Log erfasst Änderungszeitpunkt,
 Ist-Zahl und Ist-Zeiten, aber weder Bewertung noch Feedbacktexte oder Massnahmen.
 
+## Einführungstour
+
+Die Spalte `users.onboarding_pending` (Standard `true`) steuert die Einladung zur
+Einführungstour. Neue Personen sehen sie beim ersten Login; beim Schema-Sync
+erhalten auch bestehende Personen den Wert `true` und damit einmal die Einladung.
+
+| Aktion | Wirkung auf `onboarding_pending` |
+| --- | --- |
+| **Tour starten**, dann **Fertig** oder **Tour beenden** | `false` |
+| **Nicht mehr anzeigen** | `false` |
+| **Später** | unverändert; die Karte erscheint in der nächsten Browsersitzung wieder |
+| Neustart über das **Fragezeichen** oben rechts | unverändert |
+| **Admin > System > Einstellungen > Einführungstour** (nur Systemadministratoren, `POST /admin/onboarding/assign`) | `true` für alle oder die ausgewählten Personen |
+
+Online-Personen erhalten eine Zuweisung sofort per WebSocket, alle anderen beim
+nächsten Öffnen. Zuweisungen erscheinen im Audit Log als
+«Einführungstour zuweisen», ohne die Namen der betroffenen Personen. Kapitel und Schritte
+stehen in [onboardingSteps.ts](../frontend/src/utils/onboardingSteps.ts); jedes
+Kapitel und jede Aktionsliste wird anhand der Rollenberechtigungen gefiltert, die
+Administration ist nicht Teil der Tour. Deaktivierte Knöpfe (zum Beispiel
+**Auswertung** vor dem Aktivitätstag) werden übersprungen, und die Texte erwähnen
+keine Berechtigungen. Der aktuelle Schritt wird pro Person im `localStorage` des
+Browsers gespeichert. Die Tour verdunkelt alles ausser dem erklärten Element;
+Knöpfe wie **Neue Aktivität** oder **Bearbeiten** klickt die Person selbst an,
+**Erstellen** wird nur erklärt. Der Tour-Code wird nur geladen, solange die
+Einladung oder die Tour sichtbar ist.
+
 ## Audit Log
 
 Unter **System > Audit Log** sehen Benutzer mit der Rolle `admin` ein persistentes,

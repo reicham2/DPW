@@ -187,6 +187,17 @@ im neuen Programmblock zur Bearbeitung bereit; ein Neuladen ist nicht erforderli
 Weitere Aenderungen werden wie bei manuell angelegten Programmpunkten automatisch
 gespeichert.
 
+## Einführungstour
+
+Beim ersten Login lädt eine Karte zur **Einführungstour** ein. Die Tour erklärt
+Kapitel für Kapitel Navigation, Aktivitätenliste, Erstellen und Bearbeiten,
+Statistik, Ideenkiste, Vorlagen und Profil, jeweils nur mit den Bereichen, auf
+die die Person Zugriff hat. Bei Knöpfen klickt die Person selbst. Über das
+**Fragezeichen** oben rechts lässt sich die Tour ganz oder pro Kapitel neu
+starten; Systemadministratoren weisen sie unter **Admin > System >
+Einstellungen** allen oder ausgewählten Personen erneut zu. Details stehen in der
+[Betriebsreferenz](docs/operations.md#einführungstour).
+
 ## Aktivitäten aus der Excel-Datenliste importieren
 
 Unter **Administration > Import** laden Systemadministratoren die jährliche

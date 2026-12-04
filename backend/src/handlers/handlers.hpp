@@ -80,6 +80,7 @@ void handle_patch_me(HttpRes *res, HttpReq *req, Database &db);
 void handle_get_users(HttpRes *res, HttpReq *req, Database &db);
 void handle_patch_admin_user(HttpRes *res, HttpReq *req, Database &db);
 void handle_delete_admin_user(HttpRes *res, HttpReq *req, Database &db);
+void handle_post_admin_onboarding_assign(HttpRes *res, HttpReq *req, Database &db, WebSocketManager &wm);
 void handle_debug_get_users(HttpRes *res, HttpReq *req, Database &db);
 
 void handle_get_mail_templates(HttpRes *res, HttpReq *req, Database &db);

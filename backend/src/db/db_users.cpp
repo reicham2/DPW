@@ -136,6 +136,7 @@ UserRecord Database::row_to_user(PGresult *res, int row)
     u.notify_channel_websocket = col("notify_channel_websocket") ? std::string(col("notify_channel_websocket")) == "t" : true;
     u.notify_channel_email = col("notify_channel_email") ? std::string(col("notify_channel_email")) == "t" : false;
     u.avatar_color = col("avatar_color") ? col("avatar_color") : "#4f8cff";
+    u.onboarding_pending = col("onboarding_pending") ? std::string(col("onboarding_pending")) == "t" : false;
     u.created_at = col("created_at") ? col("created_at") : "";
     u.updated_at = col("updated_at") ? col("updated_at") : "";
     if (col("department"))
@@ -172,7 +173,7 @@ std::vector<UserRecord> Database::list_users()
     PGresult *res = PQexec(conn_,
                            "SELECT id, microsoft_oid, email, display_name, department, role, time_display_mode, proofreading_enabled, "
                            "       notify_material_assigned, notify_activity_assigned, notify_program_assigned, notify_mail_own_activity, notify_mail_department, "
-                           "       notify_activity_reminder, activity_reminder_hours, notify_channel_websocket, notify_channel_email, avatar_color, "
+                           "       notify_activity_reminder, activity_reminder_hours, notify_channel_websocket, notify_channel_email, avatar_color, onboarding_pending, "
                            "       created_at, updated_at "
                            "FROM users ORDER BY display_name");
 
@@ -226,7 +227,7 @@ std::optional<UserRecord> Database::upsert_user(const std::string &oid,
         "RETURNING id, microsoft_oid, email, display_name, department, role, time_display_mode, proofreading_enabled, "
         "          notify_material_assigned, notify_activity_assigned, notify_program_assigned, "
         "          notify_mail_own_activity, notify_mail_department, "
-        "          notify_activity_reminder, activity_reminder_hours, notify_channel_websocket, notify_channel_email, avatar_color, "
+        "          notify_activity_reminder, activity_reminder_hours, notify_channel_websocket, notify_channel_email, avatar_color, onboarding_pending, "
         "          created_at, updated_at";
 
     const char *params[3] = {oid.c_str(), email.c_str(), display_name.c_str()};
@@ -251,7 +252,7 @@ std::optional<UserRecord> Database::get_user_by_oid(const std::string &oid)
     PGresult *res = PQexecParams(conn_,
                                  "SELECT id, microsoft_oid, email, display_name, department, role, time_display_mode, proofreading_enabled, "
                                  "       notify_material_assigned, notify_activity_assigned, notify_program_assigned, notify_mail_own_activity, notify_mail_department, "
-                                 "       notify_activity_reminder, activity_reminder_hours, notify_channel_websocket, notify_channel_email, avatar_color, "
+                                 "       notify_activity_reminder, activity_reminder_hours, notify_channel_websocket, notify_channel_email, avatar_color, onboarding_pending, "
                                  "       created_at, updated_at "
                                  "FROM users WHERE microsoft_oid = $1",
                                  1, nullptr, params, nullptr, nullptr, 0);
@@ -275,7 +276,7 @@ std::optional<UserRecord> Database::get_user_by_id(const std::string &id)
     PGresult *res = PQexecParams(conn_,
                                  "SELECT id, microsoft_oid, email, display_name, department, role, time_display_mode, proofreading_enabled, "
                                  "       notify_material_assigned, notify_activity_assigned, notify_program_assigned, notify_mail_own_activity, notify_mail_department, "
-                                 "       notify_activity_reminder, activity_reminder_hours, notify_channel_websocket, notify_channel_email, avatar_color, "
+                                 "       notify_activity_reminder, activity_reminder_hours, notify_channel_websocket, notify_channel_email, avatar_color, onboarding_pending, "
                                  "       created_at, updated_at "
                                  "FROM users WHERE id = $1",
                                  1, nullptr, params, nullptr, nullptr, 0);
@@ -321,7 +322,7 @@ std::vector<UserRecord> Database::get_users_by_ids(const std::vector<std::string
     PGresult *res = PQexecParams(conn_,
                                  "SELECT id, microsoft_oid, email, display_name, department, role, time_display_mode, proofreading_enabled, "
                                  "       notify_material_assigned, notify_activity_assigned, notify_program_assigned, notify_mail_own_activity, notify_mail_department, "
-                                 "       notify_activity_reminder, activity_reminder_hours, notify_channel_websocket, notify_channel_email, avatar_color, "
+                                 "       notify_activity_reminder, activity_reminder_hours, notify_channel_websocket, notify_channel_email, avatar_color, onboarding_pending, "
                                  "       created_at, updated_at "
                                  "FROM users WHERE id::text = ANY($1::text[])",
                                  1, nullptr, params, nullptr, nullptr, 0);
@@ -357,7 +358,8 @@ std::optional<UserRecord> Database::update_user(const std::string &oid,
                                                 const std::optional<std::string> &avatar_color,
                                                 const std::optional<bool> &notify_activity_reminder,
                                                 const std::optional<int> &activity_reminder_hours,
-                                                const std::optional<bool> &proofreading_enabled)
+                                                const std::optional<bool> &proofreading_enabled,
+                                                const std::optional<bool> &onboarding_pending)
 {
     ensure_connected();
     std::string dept_str = department ? *department : "";
@@ -390,12 +392,14 @@ std::optional<UserRecord> Database::update_user(const std::string &oid,
         sql += std::string(", notify_channel_email = ") + (*notify_channel_email ? "true" : "false");
     if (avatar_color.has_value())
         sql += ", avatar_color = '" + *avatar_color + "'";
+    if (onboarding_pending.has_value())
+        sql += std::string(", onboarding_pending = ") + (*onboarding_pending ? "true" : "false");
     sql +=
         " WHERE microsoft_oid = $2 "
         "RETURNING id, microsoft_oid, email, display_name, department, role, time_display_mode, proofreading_enabled, "
         "          notify_material_assigned, notify_activity_assigned, notify_program_assigned, "
         "          notify_mail_own_activity, notify_mail_department, "
-        "          notify_activity_reminder, activity_reminder_hours, notify_channel_websocket, notify_channel_email, avatar_color, "
+        "          notify_activity_reminder, activity_reminder_hours, notify_channel_websocket, notify_channel_email, avatar_color, onboarding_pending, "
         "          created_at, updated_at";
 
     const char *params[2] = {display_name.c_str(), oid.c_str()};
@@ -429,7 +433,7 @@ std::optional<UserRecord> Database::update_user_admin(const std::string &id,
         "RETURNING id, microsoft_oid, email, display_name, department, role, time_display_mode, proofreading_enabled, "
         "          notify_material_assigned, notify_activity_assigned, notify_program_assigned, "
         "          notify_mail_own_activity, notify_mail_department, "
-        "          notify_activity_reminder, activity_reminder_hours, notify_channel_websocket, notify_channel_email, avatar_color, "
+        "          notify_activity_reminder, activity_reminder_hours, notify_channel_websocket, notify_channel_email, avatar_color, onboarding_pending, "
         "          created_at, updated_at";
 
     const char *params[3] = {display_name.c_str(), role.c_str(), id.c_str()};
@@ -443,6 +447,58 @@ std::optional<UserRecord> Database::update_user_admin(const std::string &id,
     UserRecord u = row_to_user(res, 0);
     PQclear(res);
     return u;
+}
+
+// ---- assign_onboarding ------------------------------------------------------
+
+std::vector<std::string> Database::assign_onboarding(const std::vector<std::string> &user_ids, bool all_users)
+{
+    ensure_connected();
+    PGresult *res = nullptr;
+    if (all_users)
+    {
+        res = PQexec(conn_, "UPDATE users SET onboarding_pending = true RETURNING id");
+    }
+    else
+    {
+        std::string array_literal = "{";
+        bool first = true;
+        for (const auto &id : user_ids)
+        {
+            if (!first)
+                array_literal += ',';
+            first = false;
+            array_literal += '"';
+            for (char c : id)
+            {
+                if (c == '"' || c == '\\')
+                    array_literal += '\\';
+                array_literal += c;
+            }
+            array_literal += '"';
+        }
+        array_literal += '}';
+        if (first)
+            return {};
+        const char *params[1] = {array_literal.c_str()};
+        res = PQexecParams(conn_,
+                           "UPDATE users SET onboarding_pending = true "
+                           "WHERE id::text = ANY($1::text[]) RETURNING id",
+                           1, nullptr, params, nullptr, nullptr, 0);
+    }
+    if (PQresultStatus(res) != PGRES_TUPLES_OK)
+    {
+        std::string err = PQresultErrorMessage(res);
+        PQclear(res);
+        throw std::runtime_error("assign_onboarding: " + err);
+    }
+    std::vector<std::string> out;
+    int n = PQntuples(res);
+    out.reserve(n);
+    for (int i = 0; i < n; ++i)
+        out.emplace_back(PQgetvalue(res, i, 0));
+    PQclear(res);
+    return out;
 }
 
 // ---- delete_user ------------------------------------------------------------
