@@ -10,6 +10,7 @@ export const DOC_FILES = [
 	'AGENTS.md',
 	'docs/development/coding-guidelines.md',
 	'docs/development/building-blocks.md',
+	'docs/development/design-guidelines.md',
 	'docs/development/documentation-guide.md',
 	'.github/copilot-instructions.md',
 	'.github/pull_request_template.md',

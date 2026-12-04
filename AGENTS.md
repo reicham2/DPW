@@ -13,6 +13,8 @@ Read these guides first; they are part of these instructions:
 - [Building blocks](docs/development/building-blocks.md): existing
   infrastructure to reuse — API calls, error display, autosave, dialogs,
   notifications, WebSocket updates, permissions, audit, jobs, settings, caching.
+- [Design guidelines](docs/development/design-guidelines.md): how screens look
+  and behave — actions, feedback, forms, collapsible sections, mobile, dark mode.
 - [Documentation guide](docs/development/documentation-guide.md): where each
   kind of information belongs and how to keep the documentation short.
 
