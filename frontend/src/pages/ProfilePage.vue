@@ -222,30 +222,6 @@
         <div v-if="saved" class="profile-success">Gespeichert!</div>
       </div>
     </div>
-
-    <section class="profile-card profile-tour" data-tour="profile-tour" aria-labelledby="profile-tour-title">
-      <div>
-        <h2 id="profile-tour-title" class="profile-tour-title">Einführungstour</h2>
-        <p class="form-hint">Lass dir DPWeb nochmals zeigen: die ganze Tour oder nur ein Kapitel.</p>
-      </div>
-      <div class="profile-tour-actions">
-        <button type="button" class="btn-primary" :disabled="tourActive" @click="startTour(null)">
-          <Compass :size="16" aria-hidden="true" />
-          Ganze Tour starten
-        </button>
-        <button
-          v-for="chapter in tourChapters"
-          :key="chapter.id"
-          type="button"
-          class="btn-secondary"
-          :disabled="tourActive"
-          :title="chapter.description"
-          @click="startTour(chapter.id)"
-        >
-          {{ chapter.title }}
-        </button>
-      </div>
-    </section>
   </main>
 </template>
 
@@ -256,35 +232,11 @@ import { apiFetch } from '../composables/useApi'
 import { usePermissions } from '../composables/usePermissions'
 import { requestBrowserNotificationPermission, syncPushSubscription } from '../composables/useNotifications'
 import { statsDisplayMode, themeMode } from '../composables/useUserPrefs'
-import { useOnboarding } from '../composables/useOnboarding'
-import { Compass } from 'lucide-vue-next'
-import { config } from '../config'
 import ErrorAlert from '../components/ErrorAlert.vue'
 import DepartmentBadge from '../components/DepartmentBadge.vue'
 import type { User, TimeDisplayMode } from '../types'
 
-const { myPermissions, fetchMyPermissions, departments: deptRecords, fetchDepartments, readableDepts, writableDepts } = usePermissions()
-const { tourActive, startTour } = useOnboarding()
-
-// Chapter list for restarting single parts of the tour. The tour definitions are
-// loaded on demand so they are not part of the regular page bundle.
-const tourChapters = ref<{ id: string; title: string; description: string }[]>([])
-async function loadTourChapters() {
-  try {
-    const { buildTourChapters } = await import('../utils/onboardingSteps')
-    tourChapters.value = buildTourChapters({
-      permissions: myPermissions.value,
-      readableDeptCount: readableDepts(user.value?.department).length,
-      writableDeptCount: writableDepts(user.value?.department).length,
-      wpPublishingEnabled: !!config.WP_PUBLISHING_ENABLED,
-      publicBaseUrlConfigured: !!(config.PUBLIC_BASE_URL || '').trim(),
-      isMobile: window.innerWidth < 768,
-      sampleActivityId: null,
-    }).map(({ id, title, description }) => ({ id, title, description }))
-  } catch {
-    tourChapters.value = []
-  }
-}
+const { myPermissions, fetchMyPermissions, departments: deptRecords, fetchDepartments } = usePermissions()
 
 const avatarColors = [
   '#4f8cff', '#6c5ce7', '#e84393', '#fd79a8',
@@ -348,7 +300,6 @@ onMounted(async () => {
   await nextTick()
   initialLoaded = true
   await Promise.all([fetchMyPermissions(), fetchDepartments()])
-  await loadTourChapters()
 })
 
 onUnmounted(() => {
@@ -403,26 +354,6 @@ async function save() {
 </script>
 
 <style scoped>
-.profile-tour {
-  margin-top: 20px;
-  gap: 14px;
-}
-.profile-tour-title {
-  font-size: 1.05rem;
-  font-weight: 700;
-  color: var(--text-primary);
-  margin: 0 0 4px;
-}
-.profile-tour-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.profile-tour-actions button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
 .page-header {
   padding: 32px 24px 0;
   max-width: 860px;

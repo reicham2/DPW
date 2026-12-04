@@ -117,6 +117,33 @@ describe('onboarding tour chapters', () => {
 		}
 	});
 
+	it('never talks about permissions in user-facing texts', () => {
+		for (const c of [ctx(), ctx({ writableDeptCount: 3 }), ctx({ sampleActivityId: null }), ctx({ isMobile: true })]) {
+			expect(allText(c)).not.toMatch(/Zugriff|darfst|Berechtigung|ausgegraut|nicht verfügbar/i);
+		}
+	});
+
+	it('lets the user click buttons and menu links themselves on desktop', () => {
+		const clickIds = (c: TourContext) =>
+			tourSteps(buildTourChapters(c), null)
+				.filter((s) => s.clickToContinue)
+				.map((s) => s.id);
+		expect(clickIds(ctx())).toEqual(['create-button', 'detail-open', 'detail-edit', 'detail-view', 'stats-open']);
+		// On mobile the main menu is a drawer, so menu links are not click steps.
+		expect(clickIds(ctx({ isMobile: true }))).toEqual(['create-button', 'detail-open', 'detail-edit', 'detail-view']);
+		const readOnly = ctx({ permissions: perms({ activity_edit_scope: 'none' }) });
+		expect(clickIds(readOnly)).not.toContain('detail-edit');
+	});
+
+	it('ends with a single closing step and points to the help menu', () => {
+		const steps = tourSteps(buildTourChapters(ctx()), null);
+		const last = steps[steps.length - 1];
+		expect(last.final).toBe(true);
+		expect(steps.filter((s) => s.final)).toHaveLength(1);
+		expect(last.text).toContain('Fragezeichen');
+		expect(allText(ctx())).toContain('Dark Mode');
+	});
+
 	it('flattens one chapter or the whole tour', () => {
 		const chapters = buildTourChapters(ctx());
 		expect(tourSteps(chapters, 'stats').every((s) => s.chapterId === 'stats')).toBe(true);

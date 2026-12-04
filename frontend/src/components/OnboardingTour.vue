@@ -9,8 +9,8 @@
     >
       <h2 id="onboarding-welcome-title" class="onboarding-card__title">Willkommen bei DPWeb!</h2>
       <p class="onboarding-card__text">
-        Möchtest du eine kurze Tour? Sie zeigt dir alle Bereiche, auf die du Zugriff hast.
-        Du kannst sie jederzeit beenden und später im Profil neu starten.
+        Möchtest du eine kurze Tour durch DPWeb? Du kannst sie jederzeit beenden und später
+        über das Fragezeichen oben neu starten.
       </p>
       <ErrorAlert :error="promptError" />
       <div class="onboarding-card__actions">
@@ -42,6 +42,9 @@
         aria-describedby="onboarding-step-text"
         tabindex="-1"
       >
+        <button type="button" class="onboarding-card__close" aria-label="Tour beenden" title="Tour beenden" @click="endTour">
+          <X :size="18" aria-hidden="true" />
+        </button>
         <div class="onboarding-card__meta">
           <span>{{ currentStep.chapterTitle }}</span>
           <span>Schritt {{ stepIndex + 1 }} von {{ steps.length }}</span>
@@ -51,14 +54,15 @@
         </div>
         <h2 id="onboarding-step-title" class="onboarding-card__title">{{ currentStep.title }}</h2>
         <p id="onboarding-step-text" class="onboarding-card__text" v-html="formattedText" />
-        <div class="onboarding-card__actions onboarding-card__actions--split">
-          <button type="button" class="btn-cancel" @click="endTour">Tour beenden</button>
-          <div class="onboarding-card__nav">
-            <button type="button" class="btn-secondary" :disabled="stepIndex === 0" @click="go(-1)">Zurück</button>
-            <button ref="nextRef" type="button" class="btn-primary" @click="go(1)">
-              {{ stepIndex === steps.length - 1 ? 'Fertig' : 'Weiter' }}
-            </button>
-          </div>
+        <div v-if="currentStep.final" class="onboarding-card__actions onboarding-card__actions--end">
+          <button ref="nextRef" type="button" class="btn-primary" @click="endTour">Schliessen</button>
+        </div>
+        <div v-else class="onboarding-card__actions">
+          <button type="button" class="btn-secondary" :disabled="stepIndex === 0" @click="go(-1)">Zurück</button>
+          <span v-if="waitingForClick" class="onboarding-card__hint">Klicke auf das markierte Element</span>
+          <button v-else ref="nextRef" type="button" class="btn-primary" @click="go(1)">
+            {{ stepIndex === steps.length - 1 ? 'Schliessen' : 'Weiter' }}
+          </button>
         </div>
       </section>
     </div>
@@ -68,11 +72,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { X } from 'lucide-vue-next'
 import ErrorAlert from './ErrorAlert.vue'
 import { formatApiError } from '../composables/useApi'
 import { useOnboarding } from '../composables/useOnboarding'
 import { useOnboardingContext } from '../composables/useOnboardingContext'
-import { buildTourChapters, tourSteps } from '../utils/onboardingSteps'
+import { buildTourChapters, joinList, tourSteps } from '../utils/onboardingSteps'
 
 const {
   tourActive, tourChapterId, tourStepIndex, promptVisible,
@@ -97,9 +102,11 @@ const currentStep = computed(() => steps.value[stepIndex.value] ?? null)
 function escapeHtml(text: string) {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
-// Step texts are static strings from onboardingSteps.ts; only **bold** is formatted.
+/** Text built from the actions that are enabled on the page (see `actionsIntro`). */
+const dynamicText = ref<string | null>(null)
+// Step texts come from onboardingSteps.ts and data-tour-action attributes; only **bold** is formatted.
 const formattedText = computed(() =>
-  escapeHtml(currentStep.value?.text ?? '').replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>'),
+  escapeHtml(dynamicText.value ?? currentStep.value?.text ?? '').replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>'),
 )
 
 // ── Highlight positioning ───────────────────────────────────────────────────
@@ -112,6 +119,22 @@ const nextRef = ref<HTMLButtonElement | null>(null)
 const cardSize = ref({ width: 360, height: 220 })
 let locateToken = 0
 let frame = 0
+let lastDirection = 1
+let removeClickListener: (() => void) | null = null
+
+/** The user has to click the highlighted element; only once it is found. */
+const waitingForClick = computed(() => !!currentStep.value?.clickToContinue && !!targetEl.value)
+
+function isDisabled(el: Element) {
+  return el.matches(':disabled, [aria-disabled="true"]')
+}
+
+/** Skip a step whose element is disabled: it is never explained. */
+function skipStep() {
+  const next = stepIndex.value + lastDirection
+  if (next < 0) { go(1); return }
+  go(lastDirection)
+}
 
 function findTarget(names: string[] | undefined): HTMLElement | null {
   for (const name of names ?? []) {
@@ -148,8 +171,12 @@ async function locate() {
   const step = currentStep.value
   targetEl.value = null
   rect.value = null
+  dynamicText.value = null
+  removeClickListener?.()
+  removeClickListener = null
   if (!step) return
-  if (route.path !== step.route) {
+  const stay = step.stayIfVisible && !!findTarget(step.targets)
+  if (!stay && route.path !== step.route) {
     try { await router.push(step.route) } catch { /* navigation guard redirected */ }
     // The router keeps the old scroll position; start the new page at the top.
     window.scrollTo({ top: 0 })
@@ -160,6 +187,24 @@ async function locate() {
   while (token === locateToken && Date.now() < deadline) {
     const el = findTarget(step.targets)
     if (el) {
+      if (isDisabled(el)) { skipStep(); return }
+      if (step.actionsIntro) {
+        const actions = [...el.querySelectorAll<HTMLElement>('[data-tour-action]')]
+        if (actions.length) {
+          const enabled = [...new Set(actions.filter((a) => !isDisabled(a)).map((a) => a.dataset.tourAction ?? ''))].filter(Boolean)
+          if (!enabled.length) { skipStep(); return }
+          dynamicText.value = `${step.actionsIntro}${joinList(enabled)}.`
+        }
+      }
+      if (step.clickToContinue) {
+        const onClick = () => {
+          if (token !== locateToken) return
+          // Let the click do its work (navigation, edit mode) before moving on.
+          setTimeout(() => { if (token === locateToken) go(1) }, 0)
+        }
+        el.addEventListener('click', onClick, { capture: true, once: true })
+        removeClickListener = () => el.removeEventListener('click', onClick, { capture: true })
+      }
       el.scrollIntoView({ block: 'center', behavior: 'auto' })
       targetEl.value = el
       await nextTick()
@@ -190,6 +235,7 @@ const cardStyle = computed(() => {
 })
 
 function go(delta: number) {
+  lastDirection = delta < 0 ? -1 : 1
   const next = stepIndex.value + delta
   if (next >= steps.value.length) { void endTour(); return }
   tourStepIndex.value = Math.max(0, next)
@@ -205,7 +251,7 @@ watch(
     if (!active) return
     await locate()
     await nextTick()
-    nextRef.value?.focus({ preventScroll: true })
+    ;(nextRef.value ?? cardRef.value)?.focus({ preventScroll: true })
   },
   { immediate: true },
 )
@@ -229,7 +275,7 @@ function onKeydown(e: KeyboardEvent) {
   const t = e.target as HTMLElement | null
   if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) && e.key !== 'Escape') return
   if (e.key === 'Escape') { e.preventDefault(); void endTour() }
-  else if (e.key === 'ArrowRight') go(1)
+  else if (e.key === 'ArrowRight' && !waitingForClick.value && !currentStep.value?.final) go(1)
   else if (e.key === 'ArrowLeft' && stepIndex.value > 0) go(-1)
 }
 
@@ -245,6 +291,7 @@ onUnmounted(() => {
   window.removeEventListener('scroll', scheduleMeasure, true)
   window.removeEventListener('keydown', onKeydown)
   resizeObserver?.disconnect()
+  removeClickListener?.()
   cancelAnimationFrame(frame)
 })
 </script>
@@ -268,6 +315,7 @@ onUnmounted(() => {
   bottom: 88px;
   z-index: 1050;
 }
+.onboarding-card { pointer-events: auto; }
 .onboarding-card:focus { outline: none; }
 .onboarding-card--centered {
   top: 50%;
@@ -278,10 +326,13 @@ onUnmounted(() => {
   position: fixed;
   inset: 0;
   z-index: 1300;
+  /* Only the shades and the card catch clicks; the highlighted element stays clickable. */
+  pointer-events: none;
 }
 .onboarding-shade {
   position: fixed;
   background: var(--modal-backdrop);
+  pointer-events: auto;
 }
 .onboarding-ring {
   position: fixed;
@@ -292,6 +343,7 @@ onUnmounted(() => {
   transition: top 0.15s, left 0.15s, width 0.15s, height 0.15s;
 }
 .onboarding-card__meta {
+  padding-right: 28px;
   display: flex;
   justify-content: space-between;
   gap: 8px;
@@ -327,8 +379,26 @@ onUnmounted(() => {
   justify-content: flex-end;
   gap: 8px;
 }
-.onboarding-card__actions--split { justify-content: space-between; }
-.onboarding-card__nav { display: flex; gap: 8px; }
+.onboarding-card .onboarding-card__actions { justify-content: space-between; align-items: center; }
+.onboarding-card .onboarding-card__actions--end { justify-content: flex-end; }
+.onboarding-card__hint {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--accent);
+}
+.onboarding-card__close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: inline-flex;
+  padding: 4px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.onboarding-card__close:hover { color: var(--text-primary); background: var(--bg-hover); }
 
 @media (max-width: 767px) {
   .onboarding-card:not(.onboarding-card--centered),

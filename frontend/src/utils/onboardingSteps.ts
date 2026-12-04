@@ -1,6 +1,8 @@
 // Chapters and steps of the guided onboarding tour.
 // Pure data + permission filtering, so it can be unit-tested and is only
-// loaded (dynamic import) while the tour runs or the profile lists chapters.
+// loaded (dynamic import) while the tour runs or the help menu lists chapters.
+// User-facing texts never talk about permissions: the user simply does not
+// see steps or actions they cannot use.
 import type { MyPermissions } from '../types';
 
 export interface TourContext {
@@ -20,11 +22,23 @@ export interface TourStep {
 	text: string;
 	/**
 	 * Route to open for this step. Required so a tour started elsewhere (for
-	 * example from the profile) never explains a screen over an unrelated page.
+	 * example from the help menu on another page) never explains a screen over
+	 * an unrelated page.
 	 */
 	route: string;
 	/** `data-tour` names, tried in order; the first visible element is highlighted. */
 	targets?: string[];
+	/** Keep the current page when the target is visible there (e.g. main menu links). */
+	stayIfVisible?: boolean;
+	/** The user clicks the highlighted element to continue; the tour does not click for them. */
+	clickToContinue?: boolean;
+	/**
+	 * Lists the enabled `[data-tour-action]` elements inside the target after this
+	 * intro. Disabled actions are never mentioned; the step is skipped when none is enabled.
+	 */
+	actionsIntro?: string;
+	/** Last step of the tour: shows only «Schliessen». */
+	final?: boolean;
 }
 
 export interface TourChapter {
@@ -54,7 +68,8 @@ export function tourPermissions(ctx: TourContext) {
 	};
 }
 
-function list(items: string[]): string {
+/** «a, b und c» */
+export function joinList(items: string[]): string {
 	if (items.length <= 1) return items.join('');
 	return `${items.slice(0, -1).join(', ')} und ${items[items.length - 1]}`;
 }
@@ -74,17 +89,17 @@ function welcomeChapter(ctx: TourContext): TourChapter {
 				route: '/',
 				title: 'Willkommen bei DPWeb!',
 				text:
-					'In DPWeb planst du die Aktivitäten deiner Stufe: Programm, Material, Mails, Formulare und mehr. ' +
-					'Diese Tour zeigt dir in ein paar Minuten alles, worauf du Zugriff hast. ' +
-					'Du kannst sie jederzeit beenden und im Profil neu starten, ganz oder nur einzelne Kapitel.',
+					'In DPWeb planst du Aktivitäten: Programm, Material, Mails, Formulare und mehr. ' +
+					'Diese Tour zeigt dir in ein paar Minuten, wie alles funktioniert. ' +
+					'Mit dem X oben rechts beendest du sie jederzeit.',
 			},
 			{
 				id: 'welcome-menu',
 				route: '/',
 				title: 'Hauptmenü',
 				text: ctx.isMobile
-					? `Über dieses Menü-Symbol öffnest du die Navigation. Dort findest du ${list(menu)}.`
-					: `Hier wechselst du zwischen den Bereichen: ${list(menu)}.`,
+					? `Über dieses Menü-Symbol öffnest du die Navigation. Dort findest du ${joinList(menu)}.`
+					: `Hier wechselst du zwischen den Bereichen: ${joinList(menu)}.`,
 				targets: ['nav-links', 'nav-burger'],
 			},
 			{
@@ -100,7 +115,9 @@ function welcomeChapter(ctx: TourContext): TourChapter {
 				id: 'welcome-help',
 				route: '/',
 				title: 'Hilfe',
-				text: 'Das Fragezeichen öffnet die Anleitung im Wiki mit weiteren Erklärungen.',
+				text:
+					'Über das Fragezeichen öffnest du die Anleitung im Wiki. ' +
+					'Dort startest du auch diese Tour neu, ganz oder nur ein einzelnes Kapitel.',
 				targets: ['nav-help'],
 			},
 			{
@@ -124,8 +141,7 @@ function findChapter(ctx: TourContext): TourChapter {
 			title: 'Aktivitätenliste',
 			text:
 				'Auf der Startseite siehst du die Aktivitäten von heute bis in einem Monat. ' +
-				'Mit den Knöpfen über und unter der Liste lädst du frühere oder spätere Aktivitäten. ' +
-				'Ein Klick auf eine Karte öffnet die Aktivität.',
+				'Mit den Knöpfen über und unter der Liste lädst du frühere oder spätere Aktivitäten.',
 			targets: ['activity-list'],
 		},
 		{
@@ -178,8 +194,9 @@ function createChapter(ctx: TourContext): TourChapter {
 				id: 'create-button',
 				route: '/',
 				title: 'Neue Aktivität',
-				text: 'Mit diesem Knopf legst du eine neue Aktivität an. Wir schauen uns das Formular gemeinsam an.',
+				text: 'Mit diesem Knopf legst du eine neue Aktivität an. **Klicke darauf**, um das Formular zu öffnen.',
 				targets: ['new-activity'],
+				clickToContinue: true,
 			},
 			{
 				id: 'create-title',
@@ -201,8 +218,8 @@ function createChapter(ctx: TourContext): TourChapter {
 				title: 'Stufe',
 				text:
 					ctx.writableDeptCount > 1
-						? 'Wähle, für welche Stufe die Aktivität ist. Du siehst nur Stufen, für die du planen darfst.'
-						: 'Deine Stufe ist bereits ausgewählt, weil du nur für diese planen darfst.',
+						? 'Wähle, für welche Stufe die Aktivität ist.'
+						: 'Hier steht die Stufe, für die die Aktivität ist. Sie ist bereits ausgewählt.',
 				targets: ['create-dept'],
 			},
 			{
@@ -217,8 +234,8 @@ function createChapter(ctx: TourContext): TourChapter {
 				route: '/activities/new',
 				title: 'Erstellen',
 				text:
-					'Erst mit **Erstellen** wird die Aktivität gespeichert. Die Tour drückt nichts für dich. ' +
-					'Danach öffnet sich die Aktivität und du ergänzt Ort, Programm, Material und mehr.',
+					'Mit **Erstellen** speicherst du die Aktivität, wenn du sie wirklich anlegen willst. ' +
+					'Danach öffnet sie sich und du ergänzt Ort, Programm, Material und mehr.',
 				targets: ['create-submit'],
 			},
 		],
@@ -229,15 +246,14 @@ function detailChapter(ctx: TourContext): TourChapter {
 	const can = tourPermissions(ctx);
 	const actions: string[] = [];
 	if (can.forms) actions.push('**Formular** für An- und Abmeldungen');
-	if (can.mail) actions.push('**Mail** an die Eltern oder Teilnehmenden');
+	if (can.mail) actions.push('**Mail** an Eltern oder Teilnehmende');
 	if (can.publish) actions.push('**Veröffentlichen** als Event auf der Website');
 	actions.push('**Word-Export** zum Ausdrucken');
 	if (can.share) actions.push('**Teilen** per Link');
 	const editText =
-		'Im Bearbeitungsmodus wird alles automatisch gespeichert. Du ergänzt Ort, Verantwortliche, ' +
+		'Hier wird alles automatisch gespeichert. Du ergänzt Ort, Verantwortliche, ' +
 		`**Programmpunkte**${can.ideas ? ' (auch direkt aus der Ideenkiste)' : ''}, Material, TN-Material, ` +
-		'Sicherheitskonzept und Anhänge. Bearbeitet jemand anderes gerade einen Abschnitt, ist er für dich kurz gesperrt. ' +
-		'Mit **Ansicht** kehrst du zurück.';
+		'Sicherheitskonzept und Anhänge. Bearbeitet jemand anderes gerade einen Abschnitt, ist er für dich kurz gesperrt.';
 
 	if (!ctx.sampleActivityId) {
 		return {
@@ -250,9 +266,9 @@ function detailChapter(ctx: TourContext): TourChapter {
 					route: '/',
 					title: 'Eine Aktivität im Detail',
 					text:
-						'Sobald es Aktivitäten gibt, öffnest du sie per Klick. Oben findest du die Aktionen: ' +
-						`${list(actions)}. ` +
-						(can.editActivities ? `Mit **Bearbeiten** änderst du sie. ${editText}` : ''),
+						'Sobald es Aktivitäten gibt, öffnest du sie per Klick in der Liste. Oben findest du die Aktionen: ' +
+						`${joinList(actions)}.` +
+						(can.editActivities ? ` Mit **Bearbeiten** änderst du sie. ${editText}` : ''),
 				},
 			],
 		};
@@ -260,6 +276,14 @@ function detailChapter(ctx: TourContext): TourChapter {
 
 	const route = `/activities/${ctx.sampleActivityId}`;
 	const steps: TourStep[] = [
+		{
+			id: 'detail-open',
+			route: '/',
+			title: 'Aktivität öffnen',
+			text: '**Klicke auf die markierte Aktivität**, um sie zu öffnen.',
+			targets: [`activity-${ctx.sampleActivityId}`],
+			clickToContinue: true,
+		},
 		{
 			id: 'detail-overview',
 			route,
@@ -272,8 +296,9 @@ function detailChapter(ctx: TourContext): TourChapter {
 			route,
 			title: 'Aktionen',
 			text: ctx.isMobile
-				? `Unter **Aktionen** findest du: ${list(actions)}.`
-				: `Hier findest du: ${list(actions)}. Ausgegraute Knöpfe sind für diese Aktivität nicht verfügbar.`,
+				? `Unter **Aktionen** findest du: ${joinList(actions)}.`
+				: `Hier findest du: ${joinList(actions)}.`,
+			actionsIntro: 'Hier findest du: ',
 			targets: ['detail-actions', 'detail-actions-mobile'],
 		},
 		{
@@ -281,18 +306,36 @@ function detailChapter(ctx: TourContext): TourChapter {
 			route,
 			title: 'Auswertung',
 			text:
-				'Ab dem Tag der Aktivität hältst du hier fest, wie es gelaufen ist: Teilnehmende, Zeiten und was ihr nächstes Mal besser macht.',
+				'Hier hältst du fest, wie die Aktivität gelaufen ist: Teilnehmende, Zeiten und was ihr nächstes Mal besser macht.',
 			targets: ['detail-evaluation'],
 		},
 	];
 	if (can.editActivities) {
-		steps.push({
-			id: 'detail-edit',
-			route,
-			title: 'Bearbeiten',
-			text: editText,
-			targets: ['detail-edit'],
-		});
+		steps.push(
+			{
+				id: 'detail-edit',
+				route,
+				title: 'Bearbeiten',
+				text: '**Klicke auf Bearbeiten**, um die Aktivität zu ändern.',
+				targets: ['detail-edit'],
+				clickToContinue: true,
+			},
+			{
+				id: 'detail-editing',
+				route,
+				title: 'Bearbeitungsmodus',
+				text: editText,
+				targets: ['detail-edit-form'],
+			},
+			{
+				id: 'detail-view',
+				route,
+				title: 'Zurück zur Ansicht',
+				text: '**Klicke auf Ansicht**, um den Bearbeitungsmodus zu verlassen.',
+				targets: ['detail-view'],
+				clickToContinue: true,
+			},
+		);
 	}
 	return {
 		id: 'detail',
@@ -302,12 +345,29 @@ function detailChapter(ctx: TourContext): TourChapter {
 	};
 }
 
-function statsChapter(): TourChapter {
+/** Click step on a main-menu link; on mobile the menu is a drawer, so the tour navigates itself. */
+function menuClickStep(ctx: TourContext, id: string, label: string, target: string): TourStep[] {
+	if (ctx.isMobile) return [];
+	return [
+		{
+			id,
+			route: '/',
+			stayIfVisible: true,
+			title: label,
+			text: `**Klicke im Menü auf ${label}**, um den Bereich zu öffnen.`,
+			targets: [target],
+			clickToContinue: true,
+		},
+	];
+}
+
+function statsChapter(ctx: TourContext): TourChapter {
 	return {
 		id: 'stats',
 		title: 'Statistik',
 		description: 'Auswertungen über vergangene Aktivitäten.',
 		steps: [
+			...menuClickStep(ctx, 'stats-open', 'Statistik', 'nav-stats'),
 			{
 				id: 'stats-toolbar',
 				route: '/stats',
@@ -324,6 +384,7 @@ function statsChapter(): TourChapter {
 function ideasChapter(ctx: TourContext): TourChapter {
 	const can = tourPermissions(ctx);
 	const steps: TourStep[] = [
+		...menuClickStep(ctx, 'ideas-open', 'Ideenkiste', 'nav-ideas'),
 		{
 			id: 'ideas-filter',
 			route: '/ideas',
@@ -363,12 +424,13 @@ function templatesChapter(ctx: TourContext): TourChapter {
 		title: 'Vorlagen',
 		description: 'Vorlagen für Mails, Formulare und Events.',
 		steps: [
+			...menuClickStep(ctx, 'templates-open', 'Vorlagen', 'nav-templates'),
 			{
 				id: 'templates-tabs',
 				route: '/templates',
 				title: 'Vorlagen',
 				text:
-					`Vorlagen sparen dir Arbeit: ${list(tabs)}. ` +
+					`Vorlagen sparen dir Arbeit: ${joinList(tabs)}. ` +
 					'Platzhalter wie Titel oder Datum werden beim Verwenden automatisch ausgefüllt.',
 				targets: ['templates-tabs'],
 			},
@@ -380,14 +442,15 @@ function profileChapter(): TourChapter {
 	return {
 		id: 'profile',
 		title: 'Profil und Einstellungen',
-		description: 'Anzeige, Benachrichtigungen und diese Tour.',
+		description: 'Anzeige und Benachrichtigungen.',
 		steps: [
 			{
 				id: 'profile-display',
 				route: '/profile',
 				title: 'Anzeige',
 				text:
-					'Stelle ein, ob Programmzeiten in Minuten oder als Uhrzeit erscheinen, wo die Statistik angezeigt wird und ob DPWeb hell oder dunkel ist.',
+					'Stelle ein, ob Programmzeiten in Minuten oder als Uhrzeit erscheinen, wo die Statistik angezeigt wird ' +
+					'und ob DPWeb im **Dark Mode** oder **White Mode** erscheint. Dein Profil erreichst du jederzeit über deinen Avatar.',
 				targets: ['profile-display'],
 			},
 			{
@@ -399,17 +462,13 @@ function profileChapter(): TourChapter {
 				targets: ['profile-notify'],
 			},
 			{
-				id: 'profile-tour',
-				route: '/profile',
-				title: 'Tour wiederholen',
-				text: 'Hier startest du diese Tour jederzeit neu, ganz oder nur ein einzelnes Kapitel.',
-				targets: ['profile-tour'],
-			},
-			{
 				id: 'profile-done',
 				route: '/profile',
 				title: 'Geschafft!',
-				text: 'Das war die Einführung. Viel Spass beim Planen deiner nächsten Aktivität!',
+				text:
+					'Das war die Einführung. Über das Fragezeichen oben kannst du sie jederzeit wiederholen. ' +
+					'Viel Spass beim Planen deiner nächsten Aktivität!',
+				final: true,
 			},
 		],
 	};
@@ -422,7 +481,7 @@ export function buildTourChapters(ctx: TourContext): TourChapter[] {
 	if (can.readActivities) chapters.push(findChapter(ctx));
 	if (can.createActivities) chapters.push(createChapter(ctx));
 	if (can.readActivities) chapters.push(detailChapter(ctx));
-	chapters.push(statsChapter());
+	chapters.push(statsChapter(ctx));
 	if (can.ideas) chapters.push(ideasChapter(ctx));
 	if (can.mailTemplates || can.formTemplates || can.eventTemplates) chapters.push(templatesChapter(ctx));
 	chapters.push(profileChapter());

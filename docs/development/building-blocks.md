@@ -260,7 +260,10 @@ give it a `route` and `targets` (first visible match wins, so list a mobile
 fallback), and gate the step or its text with `tourPermissions` the same way the
 UI gates the feature. Keep `data-tour` names stable; renaming one silently drops
 the highlight (the step then shows its text without one). Steps never click,
-save or send anything for the user.
+save or send anything for the user: use `clickToContinue` when the user should
+click the highlighted button or link themselves. A disabled target is skipped;
+`actionsIntro` lists only the enabled `data-tour-action` children of the target
+(see the action bar in `DetailPage.vue`). Texts never mention permissions.
 
 ## Rich text and templates
 

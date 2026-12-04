@@ -3837,6 +3837,7 @@ function closeShareDialog() {
 					:to="`/activities/${id}/forms`"
 					class="btn-mail"
 					title="Formular verwalten"
+					data-tour-action="**Formular** für An- und Abmeldungen"
 					><ClipboardList class="btn-icon" :size="16" aria-hidden="true" />Formular</router-link
 				>
 				<button
@@ -3844,6 +3845,7 @@ function closeShareDialog() {
 					class="btn-mail"
 					disabled
 					title="Kein Zugriff auf Formulare"
+					data-tour-action="**Formular** für An- und Abmeldungen"
 				>
 					<ClipboardList class="btn-icon" :size="16" aria-hidden="true" />
 					Formular
@@ -3852,6 +3854,7 @@ function closeShareDialog() {
 					v-if="activity && mode === 'view' && canMail"
 					class="btn-mail"
 					title="Mail senden"
+					data-tour-action="**Mail** an Eltern oder Teilnehmende"
 					@click="handleMailClick"
 				>
 					<Mail class="btn-icon" :size="16" aria-hidden="true" />
@@ -3862,6 +3865,7 @@ function closeShareDialog() {
 					class="btn-mail"
 					disabled
 					title="Kein Zugriff auf Mailversand"
+					data-tour-action="**Mail** an Eltern oder Teilnehmende"
 				>
 					<Mail class="btn-icon" :size="16" aria-hidden="true" />
 					Mail
@@ -3871,6 +3875,7 @@ function closeShareDialog() {
 					class="btn-mail"
 					:disabled="!canPublishEvent"
 					:title="canPublishEvent ? 'Als Event veröffentlichen' : 'Keine Berechtigung zum Veröffentlichen'"
+					data-tour-action="**Veröffentlichen** als Event auf der Website"
 					@click="handlePublishEventClick"
 				>
 					<Globe class="btn-icon" :size="16" aria-hidden="true" />
@@ -3881,6 +3886,7 @@ function closeShareDialog() {
 					class="btn-mail btn-mail--active"
 					:disabled="!canPublishEvent"
 					:title="!canPublishEvent ? 'Keine Berechtigung zum Bearbeiten' : 'Veröffentlicht + WordPress synchronisiert'"
+					data-tour-action="**Veröffentlichen** als Event auf der Website"
 					@click="handlePublishEventClick"
 				>
 					<CheckCircle2 class="btn-icon" :size="16" aria-hidden="true" />
@@ -3890,6 +3896,7 @@ function closeShareDialog() {
 					v-if="activity && mode === 'view'"
 					class="btn-mail"
 					title="Als Word-Dokument exportieren"
+					data-tour-action="**Word-Export** zum Ausdrucken"
 					@click="exportToWord(activity!)"
 				>
 					<FileText class="btn-icon" :size="16" aria-hidden="true" />
@@ -3900,6 +3907,7 @@ function closeShareDialog() {
 					type="button"
 					class="btn-mail"
 					:title="shareButtonTitle"
+					data-tour-action="**Teilen** per Link"
 					:disabled="!canShareActivity || shareLoading"
 					@click="openShareDialog"
 				>
@@ -3944,6 +3952,7 @@ function closeShareDialog() {
 			<button
 				v-if="activity && mode === 'edit'"
 				class="btn-toggle btn-mail"
+				data-tour="detail-view"
 				@click="leaveEdit"
 			>
 				<Eye class="btn-icon" :size="16" aria-hidden="true" />
@@ -4453,7 +4462,7 @@ function closeShareDialog() {
 		</div>
 
 		<!-- =============================================================== EDIT -->
-		<div v-else class="detail-form" :class="{ 'detail-form--guest': isGuestEdit }">
+		<div v-else class="detail-form" :class="{ 'detail-form--guest': isGuestEdit }" data-tour="detail-edit-form">
 			<div v-if="pendingLocalDraft" class="editors-banner" style="margin-bottom: 12px; gap: 10px; flex-wrap: wrap;">
 				<span class="editors-banner-icon"><Save :size="16" aria-hidden="true" /></span>
 				<span>Ungespeicherter Entwurf gefunden ({{ new Date(pendingLocalDraft.savedAt).toLocaleString('de-DE') }}).</span>
