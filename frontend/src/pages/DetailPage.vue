@@ -153,9 +153,12 @@ const eventTemplates = ref<EventTemplate[]>([]);
 const selectedEventTemplateId = ref('');
 const selectedEventDepartment = ref<Department | ''>('');
 const eventTemplatesLoading = ref(false);
-const eventTemplateOptions = computed(() =>
-	[...eventTemplates.value].sort((a, b) => a.name.localeCompare(b.name, 'de', { sensitivity: 'base' }) || a.id.localeCompare(b.id)),
-);
+const eventTemplateOptions = computed(() => {
+	const department = eventDepartmentContext();
+	return [...eventTemplates.value]
+		.filter((template) => !department || template.department === department)
+		.sort((a, b) => a.name.localeCompare(b.name, 'de', { sensitivity: 'base' }) || a.id.localeCompare(b.id));
+});
 let eventPreviewBaseline = { title: '', body: '' };
 let eventPreviewRequest = 0;
 const eventPublishing = ref(false);
