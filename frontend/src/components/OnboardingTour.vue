@@ -1,24 +1,35 @@
 <template>
   <!-- Welcome card: shown when the tour is pending; does not cover the page. -->
   <Teleport to="body">
-    <section
-      v-if="promptVisible"
-      class="onboarding-welcome"
-      role="dialog"
-      aria-labelledby="onboarding-welcome-title"
-    >
-      <h2 id="onboarding-welcome-title" class="onboarding-card__title">Willkommen bei DPWeb!</h2>
-      <p class="onboarding-card__text">
-        Möchtest du eine kurze Tour durch DPWeb? Du kannst sie jederzeit beenden und später
-        über das Fragezeichen oben neu starten.
-      </p>
-      <ErrorAlert :error="promptError" />
-      <div class="onboarding-card__actions">
-        <button type="button" class="btn-cancel" :disabled="promptBusy" @click="handleDismiss">Nicht mehr anzeigen</button>
-        <button type="button" class="btn-secondary" :disabled="promptBusy" @click="postponePrompt">Später</button>
-        <button type="button" class="btn-primary" :disabled="promptBusy" @click="startTour(null)">Tour starten</button>
-      </div>
-    </section>
+    <div v-if="promptVisible" class="onboarding-welcome-backdrop" @click.self="postponePrompt">
+      <section
+        class="onboarding-welcome"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="onboarding-welcome-title"
+        aria-describedby="onboarding-welcome-text"
+        tabindex="-1"
+        @keydown.esc="postponePrompt"
+      >
+        <button type="button" class="onboarding-card__close" aria-label="Später" title="Später" @click="postponePrompt">
+          <X :size="18" aria-hidden="true" />
+        </button>
+        <div class="onboarding-welcome__icon" aria-hidden="true"><Compass :size="30" /></div>
+        <h2 id="onboarding-welcome-title" class="onboarding-welcome__title">Willkommen bei DPWeb!</h2>
+        <p id="onboarding-welcome-text" class="onboarding-welcome__text">
+          Möchtest du eine kurze Tour durch DPWeb? Sie dauert nur ein paar Minuten. Du kannst sie
+          jederzeit beenden und später über das Fragezeichen oben neu starten.
+        </p>
+        <ErrorAlert :error="promptError" />
+        <div class="onboarding-welcome__actions">
+          <button ref="welcomeStartRef" type="button" class="btn-primary onboarding-welcome__start" :disabled="promptBusy" @click="startTour(null)">Tour starten</button>
+          <div class="onboarding-welcome__secondary">
+            <button type="button" class="btn-secondary" :disabled="promptBusy" @click="postponePrompt">Später</button>
+            <button type="button" class="btn-cancel" :disabled="promptBusy" @click="handleDismiss">Nicht mehr anzeigen</button>
+          </div>
+        </div>
+      </section>
+    </div>
 
     <!-- Running tour: darkens everything except the explained element. -->
     <div v-if="tourActive && currentStep" class="onboarding-layer">
@@ -28,10 +39,13 @@
         <div class="onboarding-shade" :style="{ top: rect.top + 'px', left: '0px', width: rect.left + 'px', height: rect.height + 'px' }" />
         <div class="onboarding-shade" :style="{ top: rect.top + 'px', left: rect.left + rect.width + 'px', right: '0px', height: rect.height + 'px' }" />
         <div class="onboarding-ring" :style="{ top: rect.top + 'px', left: rect.left + 'px', width: rect.width + 'px', height: rect.height + 'px' }" />
+        <!-- Only click steps let the user interact with the highlighted element. -->
+        <div v-if="!waitingForClick" class="onboarding-blocker" :style="{ top: rect.top + 'px', left: rect.left + 'px', width: rect.width + 'px', height: rect.height + 'px' }" />
       </template>
       <div v-else class="onboarding-shade" :style="{ inset: '0px' }" />
 
       <section
+        v-show="!searching"
         ref="cardRef"
         class="onboarding-card"
         :class="{ 'onboarding-card--centered': !rect }"
@@ -72,7 +86,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { X } from 'lucide-vue-next'
+import { Compass, X } from 'lucide-vue-next'
 import ErrorAlert from './ErrorAlert.vue'
 import { formatApiError } from '../composables/useApi'
 import { useOnboarding } from '../composables/useOnboarding'
@@ -88,6 +102,13 @@ const router = useRouter()
 const route = useRoute()
 
 const promptBusy = ref(false)
+const welcomeStartRef = ref<HTMLButtonElement | null>(null)
+// Focus the start button so keyboard users can begin (Enter) or postpone (Esc) right away.
+watch(promptVisible, async (visible) => {
+  if (!visible) return
+  await nextTick()
+  welcomeStartRef.value?.focus({ preventScroll: true })
+}, { immediate: true })
 const promptError = ref<string | null>(null)
 async function handleDismiss() {
   promptBusy.value = true
@@ -123,6 +144,8 @@ let lastDirection = 1
 let removeClickListener: (() => void) | null = null
 
 /** The user has to click the highlighted element; only once it is found. */
+/** True while looking for the element of a step that is skipped without it: the card stays hidden. */
+const searching = ref(false)
 const waitingForClick = computed(() => !!currentStep.value?.clickToContinue && !!targetEl.value)
 
 function isDisabled(el: Element) {
@@ -138,7 +161,8 @@ function skipStep() {
 
 function findTarget(names: string[] | undefined): HTMLElement | null {
   for (const name of names ?? []) {
-    const els = document.querySelectorAll<HTMLElement>(`[data-tour="${name}"]`)
+    const selector = name.startsWith('[') ? name : `[data-tour="${name}"]`
+    const els = document.querySelectorAll<HTMLElement>(selector)
     for (const el of els) {
       const r = el.getBoundingClientRect()
       if (r.width > 0 && r.height > 0) return el
@@ -169,13 +193,15 @@ function scheduleMeasure() {
 async function locate() {
   const token = ++locateToken
   const step = currentStep.value
+  searching.value = false
   targetEl.value = null
   rect.value = null
   dynamicText.value = null
   removeClickListener?.()
   removeClickListener = null
   if (!step) return
-  const stay = step.stayIfVisible && !!findTarget(step.targets)
+  const stay = (step.stayIfVisible && !!findTarget(step.targets))
+    || (!!step.routeMatch && new RegExp(step.routeMatch).test(route.path))
   if (!stay && route.path !== step.route) {
     try { await router.push(step.route) } catch { /* navigation guard redirected */ }
     // The router keeps the old scroll position; start the new page at the top.
@@ -183,7 +209,10 @@ async function locate() {
   }
   if (!step.targets?.length) { await nextTick(); measure(); return }
   // Pages load data asynchronously: wait up to 3s for the element, then show the text alone.
-  const deadline = Date.now() + 3000
+  // Layout-only elements (optional steps) are there right away or not at all; click
+  // steps are skipped without their element, so the hidden card should not wait long.
+  const deadline = Date.now() + (step.optional ? 400 : step.clickToContinue ? 1500 : 3000)
+  searching.value = !!(step.clickToContinue || step.optional)
   while (token === locateToken && Date.now() < deadline) {
     const el = findTarget(step.targets)
     if (el) {
@@ -206,6 +235,7 @@ async function locate() {
         removeClickListener = () => el.removeEventListener('click', onClick, { capture: true })
       }
       el.scrollIntoView({ block: 'center', behavior: 'auto' })
+      searching.value = false
       targetEl.value = el
       await nextTick()
       measure()
@@ -213,6 +243,9 @@ async function locate() {
     }
     await new Promise((r) => setTimeout(r, 100))
   }
+  // A click step without its element cannot be done, an optional one is not shown on this layout.
+  if (token === locateToken && (step.clickToContinue || step.optional)) skipStep()
+  else if (token === locateToken) searching.value = false
 }
 
 const cardStyle = computed(() => {
@@ -309,11 +342,70 @@ onUnmounted(() => {
   box-shadow: var(--shadow-lg);
   padding: 18px 18px 14px;
 }
+.onboarding-welcome-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1300;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: var(--modal-backdrop);
+  animation: onboarding-fade 0.2s ease-out;
+}
 .onboarding-welcome {
-  right: 16px;
-  /* Leaves room for the floating bug-report button. */
-  bottom: 88px;
-  z-index: 1050;
+  position: relative;
+  width: min(440px, 100%);
+  padding: 28px 24px 20px;
+  text-align: center;
+  border-top: 4px solid var(--accent);
+  animation: onboarding-pop 0.25s ease-out;
+}
+.onboarding-welcome:focus { outline: none; }
+.onboarding-welcome__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  margin-bottom: 12px;
+  border-radius: 50%;
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+.onboarding-welcome__title {
+  margin: 0 0 8px;
+  font-size: 1.35rem;
+  font-weight: 700;
+}
+.onboarding-welcome__text {
+  margin: 0 0 20px;
+  font-size: 0.98rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.onboarding-welcome__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.onboarding-welcome__start {
+  width: 100%;
+  padding-top: 10px;
+  padding-bottom: 10px;
+  font-size: 1rem;
+}
+.onboarding-welcome__secondary {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+@keyframes onboarding-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes onboarding-pop { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .onboarding-welcome-backdrop,
+  .onboarding-welcome { animation: none; }
 }
 .onboarding-card { pointer-events: auto; }
 .onboarding-card:focus { outline: none; }
@@ -333,6 +425,11 @@ onUnmounted(() => {
   position: fixed;
   background: var(--modal-backdrop);
   pointer-events: auto;
+}
+.onboarding-blocker {
+  position: fixed;
+  pointer-events: auto;
+  cursor: default;
 }
 .onboarding-ring {
   position: fixed;
@@ -401,12 +498,10 @@ onUnmounted(() => {
 .onboarding-card__close:hover { color: var(--text-primary); background: var(--bg-hover); }
 
 @media (max-width: 767px) {
-  .onboarding-card:not(.onboarding-card--centered),
-  .onboarding-welcome {
+  .onboarding-card:not(.onboarding-card--centered) {
     left: 12px;
     right: 12px;
     width: auto;
   }
-  .onboarding-welcome { bottom: 80px; }
 }
 </style>

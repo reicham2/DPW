@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MyPermissions } from '../types';
-import { buildTourChapters, tourSteps, type TourContext } from './onboardingSteps';
+import { ACTIVITY_DETAIL_PATH, buildTourChapters, tourSteps, type TourContext } from './onboardingSteps';
 
 function perms(overrides: Partial<MyPermissions> = {}): MyPermissions {
 	return {
@@ -142,6 +142,24 @@ describe('onboarding tour chapters', () => {
 		expect(steps.filter((s) => s.final)).toHaveLength(1);
 		expect(last.text).toContain('Fragezeichen');
 		expect(allText(ctx())).toContain('Dark Mode');
+	});
+
+	it('keeps the detail chapter on whichever activity the user opened', () => {
+		const steps = tourSteps(buildTourChapters(ctx()), 'detail');
+		const open = steps.find((s) => s.id === 'detail-open');
+		// Falls back to any listed activity when the sample one is filtered out of the list.
+		expect(open?.targets).toContain('[data-tour-activity]');
+		const later = steps.filter((s) => s.id !== 'detail-open');
+		expect(later.every((s) => s.routeMatch === ACTIVITY_DETAIL_PATH)).toBe(true);
+		const match = new RegExp(ACTIVITY_DETAIL_PATH);
+		expect(match.test('/activities/abc-123')).toBe(true);
+		expect(match.test('/activities/new')).toBe(false);
+		expect(match.test('/activities/abc/forms')).toBe(false);
+	});
+
+	it('skips the connection status where the layout hides it', () => {
+		const status = tourSteps(buildTourChapters(ctx()), null).find((s) => s.id === 'welcome-status');
+		expect(status?.optional).toBe(true);
 	});
 
 	it('flattens one chapter or the whole tour', () => {

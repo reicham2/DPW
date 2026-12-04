@@ -16,6 +16,9 @@ export interface TourContext {
 	sampleActivityId: string | null;
 }
 
+/** Detail page of any activity (not the create form). */
+export const ACTIVITY_DETAIL_PATH = '^/activities/(?!new$)[^/]+$';
+
 export interface TourStep {
 	id: string;
 	title: string;
@@ -26,11 +29,25 @@ export interface TourStep {
 	 * an unrelated page.
 	 */
 	route: string;
-	/** `data-tour` names, tried in order; the first visible element is highlighted. */
+	/**
+	 * Regular expression for other paths that also show this step's screen, so
+	 * the tour stays there instead of opening `route` (e.g. the activity the user
+	 * clicked instead of the sample one).
+	 */
+	routeMatch?: string;
+	/**
+	 * `data-tour` names, tried in order; the first visible element is highlighted.
+	 * An entry starting with `[` is used as a CSS selector instead.
+	 */
 	targets?: string[];
+	/** Skip the step when no target is visible (the element only exists on some layouts). */
+	optional?: boolean;
 	/** Keep the current page when the target is visible there (e.g. main menu links). */
 	stayIfVisible?: boolean;
-	/** The user clicks the highlighted element to continue; the tour does not click for them. */
+	/**
+	 * The user clicks the highlighted element to continue; the tour does not click
+	 * for them. Skipped when the element is missing.
+	 */
 	clickToContinue?: boolean;
 	/**
 	 * Lists the enabled `[data-tour-action]` elements inside the target after this
@@ -110,6 +127,7 @@ function welcomeChapter(ctx: TourContext): TourChapter {
 					'Zeigt, ob du mit dem Server verbunden bist. Bei **Online** siehst du Änderungen anderer sofort. ' +
 					'Bei **Offline** werden Änderungen erst gespeichert, wenn die Verbindung wieder steht.',
 				targets: ['nav-status'],
+				optional: true,
 			},
 			{
 				id: 'welcome-help',
@@ -281,12 +299,14 @@ function detailChapter(ctx: TourContext): TourChapter {
 			route: '/',
 			title: 'Aktivität öffnen',
 			text: '**Klicke auf die markierte Aktivität**, um sie zu öffnen.',
-			targets: [`activity-${ctx.sampleActivityId}`],
+			// Any activity in the list will do when the sample one is filtered out.
+			targets: [`activity-${ctx.sampleActivityId}`, '[data-tour-activity]'],
 			clickToContinue: true,
 		},
 		{
 			id: 'detail-overview',
 			route,
+			routeMatch: ACTIVITY_DETAIL_PATH,
 			title: 'Eine Aktivität',
 			text:
 				'So sieht eine Aktivität aus: oben Datum, Ort und Verantwortliche, darunter Programm, Material und Anhänge.',
@@ -294,6 +314,7 @@ function detailChapter(ctx: TourContext): TourChapter {
 		{
 			id: 'detail-actions',
 			route,
+			routeMatch: ACTIVITY_DETAIL_PATH,
 			title: 'Aktionen',
 			text: ctx.isMobile
 				? `Unter **Aktionen** findest du: ${joinList(actions)}.`
@@ -304,6 +325,7 @@ function detailChapter(ctx: TourContext): TourChapter {
 		{
 			id: 'detail-evaluation',
 			route,
+			routeMatch: ACTIVITY_DETAIL_PATH,
 			title: 'Auswertung',
 			text:
 				'Hier hältst du fest, wie die Aktivität gelaufen ist: Teilnehmende, Zeiten und was ihr nächstes Mal besser macht.',
@@ -315,6 +337,7 @@ function detailChapter(ctx: TourContext): TourChapter {
 			{
 				id: 'detail-edit',
 				route,
+				routeMatch: ACTIVITY_DETAIL_PATH,
 				title: 'Bearbeiten',
 				text: '**Klicke auf Bearbeiten**, um die Aktivität zu ändern.',
 				targets: ['detail-edit'],
@@ -323,6 +346,7 @@ function detailChapter(ctx: TourContext): TourChapter {
 			{
 				id: 'detail-editing',
 				route,
+				routeMatch: ACTIVITY_DETAIL_PATH,
 				title: 'Bearbeitungsmodus',
 				text: editText,
 				targets: ['detail-edit-form'],
@@ -330,6 +354,7 @@ function detailChapter(ctx: TourContext): TourChapter {
 			{
 				id: 'detail-view',
 				route,
+				routeMatch: ACTIVITY_DETAIL_PATH,
 				title: 'Zurück zur Ansicht',
 				text: '**Klicke auf Ansicht**, um den Bearbeitungsmodus zu verlassen.',
 				targets: ['detail-view'],

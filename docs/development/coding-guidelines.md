@@ -168,6 +168,7 @@ Copy into the PR description and tick what applies:
 - [ ] Frontend uses composable + `apiFetch`, `ErrorAlert`, shared modal/button classes
 - [ ] UI follows the [design guidelines](design-guidelines.md) (states, mobile, dark mode)
 - [ ] Tests for the new behaviour, including a denied/invalid case
+- [ ] [Onboarding tour](building-blocks.md#onboarding-tour) updated if a toured screen, button, label or flow changed
 - [ ] Documentation impact decided per the documentation guide
 - [ ] `node scripts/check-docs.mjs` and `node --test scripts/check-docs.test.mjs` pass
 

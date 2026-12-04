@@ -177,14 +177,15 @@ Ist-Zahl und Ist-Zeiten, aber weder Bewertung noch Feedbacktexte oder Massnahmen
 ## Einführungstour
 
 Die Spalte `users.onboarding_pending` (Standard `true`) steuert die Einladung zur
-Einführungstour. Neue Personen sehen sie beim ersten Login; beim Schema-Sync
+Einführungstour, einen Dialog in der Bildschirmmitte. Neue Personen sehen ihn
+beim ersten Login; beim Schema-Sync
 erhalten auch bestehende Personen den Wert `true` und damit einmal die Einladung.
 
 | Aktion | Wirkung auf `onboarding_pending` |
 | --- | --- |
-| **Tour starten**, dann **Fertig** oder **Tour beenden** | `false` |
+| **Tour starten**, dann **Schliessen** oder das **X** | `false` |
 | **Nicht mehr anzeigen** | `false` |
-| **Später** | unverändert; die Karte erscheint in der nächsten Browsersitzung wieder |
+| **Später**, das **X** oder ein Klick neben den Dialog | unverändert; der Dialog erscheint in der nächsten Browsersitzung wieder |
 | Neustart über das **Fragezeichen** oben rechts | unverändert |
 | **Admin > System > Einstellungen > Einführungstour** (nur Systemadministratoren, `POST /admin/onboarding/assign`) | `true` für alle oder die ausgewählten Personen |
 
@@ -198,7 +199,9 @@ Administration ist nicht Teil der Tour. Deaktivierte Knöpfe (zum Beispiel
 keine Berechtigungen. Der aktuelle Schritt wird pro Person im `localStorage` des
 Browsers gespeichert. Die Tour verdunkelt alles ausser dem erklärten Element;
 Knöpfe wie **Neue Aktivität** oder **Bearbeiten** klickt die Person selbst an,
-**Erstellen** wird nur erklärt. Der Tour-Code wird nur geladen, solange die
+**Erstellen** wird nur erklärt. Fehlt ein solches Element (zum Beispiel weil der
+Stufenfilter keine Aktivität zeigt) oder blendet das Layout es aus (der
+Verbindungsstatus auf dem Handy), wird der Schritt übersprungen. Der Tour-Code wird nur geladen, solange die
 Einladung oder die Tour sichtbar ist.
 
 ## Audit Log

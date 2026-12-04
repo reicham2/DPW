@@ -22,6 +22,7 @@ defineProps<{ entries: ListEntry[] }>()
         :to="`/activities/${entry.activity.id}`"
         class="activity-card-link"
         :data-tour="`activity-${entry.activity.id}`"
+        data-tour-activity
       >
         <ActivityCard
           :activity="entry.activity"
