@@ -1,4 +1,5 @@
 #include "handlers/handler_deps.hpp"
+#include "infra/notification_delivery.hpp"
 #include "infra/audit.hpp"
 #include "handlers/program_images.hpp"
 #include "utils/program_images.hpp"
@@ -1349,31 +1350,21 @@ void handle_post_activity(HttpRes *res, HttpReq *req, Database &db, WebSocketMan
                         {"triggered_by_email", current_user->email},
                         {"activity_url", full_link}
                     };
-                    auto note = db.create_notification(
-                        u.id,
-                        "material_assigned",
-                        "Material dir zugewiesen",
-                        "Neue Materialverantwortung in \"" + activity->title + "\" am " + date_short + ". Empfänger: " + recipients_text,
-                        full_link,
-                        payload
-                    );
-                    if (note) {
-                        if (u.notify_channel_websocket) {
-                            nlohmann::json ws_msg = {{"event", "notification"}, {"notification", notification_to_json(*note)}};
-                            wm.send_to_user_ids({u.id}, ws_msg.dump());
-                            deliver_web_push_for_user(db, u, *note);
-                        }
-                        if (u.notify_channel_email && !notification_graph_token.empty() && !u.email.empty()) {
-                            std::string mail_subject = "[DPWeb] Material dir zugewiesen: " + activity->title;
-                            std::string mail_body = "<p><strong>" + current_user->display_name + "</strong> hat dir Material zugewiesen.</p>"
-                                "<p><strong>Aktivität:</strong> <a href=\"" + full_link + "\">" + activity->title + "</a><br/>"
-                                "<strong>Datum:</strong> " + date_short + " " + time_range + "<br/>"
-                                "<strong>Ort:</strong> " + activity->location + "<br/>"
-                                "<strong>Ausgelöst von:</strong> " + current_user->display_name + " (" + current_user->email + ")</p>"
-                                "<p>Weitere Details findest du direkt in der Aktivität.</p>";
-                            db.send_mail(notification_graph_token, current_user->email, {u.email}, {}, mail_subject, mail_body);
-                        }
-                    }
+                    NotificationContent content{
+                        .category = "material_assigned",
+                        .title = "Material dir zugewiesen",
+                        .message = "Neue Materialverantwortung in \"" + activity->title + "\" am " + date_short + ". Empfänger: " + recipients_text,
+                        .link = full_link,
+                        .payload = payload,
+                        .mail_subject = "[DPWeb] Material dir zugewiesen: " + activity->title,
+                        .mail_body_html = "<p><strong>" + current_user->display_name + "</strong> hat dir Material zugewiesen.</p>"
+                            "<p><strong>Aktivität:</strong> <a href=\"" + full_link + "\">" + activity->title + "</a><br/>"
+                            "<strong>Datum:</strong> " + date_short + " " + time_range + "<br/>"
+                            "<strong>Ort:</strong> " + activity->location + "<br/>"
+                            "<strong>Ausgelöst von:</strong> " + current_user->display_name + " (" + current_user->email + ")</p>"
+                            "<p>Weitere Details findest du direkt in der Aktivität.</p>",
+                    };
+                    deliver_notification(db, wm, u, content, {current_user->email, notification_graph_token});
                 }
 
                 // Notify users added as responsible to the activity
@@ -1403,31 +1394,21 @@ void handle_post_activity(HttpRes *res, HttpReq *req, Database &db, WebSocketMan
                             {"triggered_by_email", current_user->email},
                             {"activity_url", full_link}
                         };
-                        auto note = db.create_notification(
-                            u.id,
-                            "activity_assigned",
-                            "Aktivität dir zugewiesen",
-                            "Du wurdest zur Aktivität \"" + activity->title + "\" am " + date_short + " hinzugefügt. Verantwortliche: " + recipients_text,
-                            full_link,
-                            payload
-                        );
-                        if (note) {
-                            if (u.notify_channel_websocket) {
-                                nlohmann::json ws_msg = {{"event", "notification"}, {"notification", notification_to_json(*note)}};
-                                wm.send_to_user_ids({u.id}, ws_msg.dump());
-                                deliver_web_push_for_user(db, u, *note);
-                            }
-                            if (u.notify_channel_email && !notification_graph_token.empty() && !u.email.empty()) {
-                                std::string mail_subject = "[DPWeb] Aktivität dir zugewiesen: " + activity->title;
-                                std::string mail_body = "<p><strong>" + current_user->display_name + "</strong> hat dich zur Aktivität hinzugefügt.</p>"
-                                    "<p><strong>Aktivität:</strong> <a href=\"" + full_link + "\">" + activity->title + "</a><br/>"
-                                    "<strong>Datum:</strong> " + date_short + " " + time_range + "<br/>"
-                                    "<strong>Ort:</strong> " + activity->location + "<br/>"
-                                    "<strong>Ausgelöst von:</strong> " + current_user->display_name + " (" + current_user->email + ")</p>"
-                                    "<p>Weitere Details findest du direkt in der Aktivität.</p>";
-                                db.send_mail(notification_graph_token, current_user->email, {u.email}, {}, mail_subject, mail_body);
-                            }
-                        }
+                        NotificationContent content{
+                            .category = "activity_assigned",
+                            .title = "Aktivität dir zugewiesen",
+                            .message = "Du wurdest zur Aktivität \"" + activity->title + "\" am " + date_short + " hinzugefügt. Verantwortliche: " + recipients_text,
+                            .link = full_link,
+                            .payload = payload,
+                            .mail_subject = "[DPWeb] Aktivität dir zugewiesen: " + activity->title,
+                            .mail_body_html = "<p><strong>" + current_user->display_name + "</strong> hat dich zur Aktivität hinzugefügt.</p>"
+                                "<p><strong>Aktivität:</strong> <a href=\"" + full_link + "\">" + activity->title + "</a><br/>"
+                                "<strong>Datum:</strong> " + date_short + " " + time_range + "<br/>"
+                                "<strong>Ort:</strong> " + activity->location + "<br/>"
+                                "<strong>Ausgelöst von:</strong> " + current_user->display_name + " (" + current_user->email + ")</p>"
+                                "<p>Weitere Details findest du direkt in der Aktivität.</p>",
+                        };
+                        deliver_notification(db, wm, u, content, {current_user->email, notification_graph_token});
                     }
                 }
 
@@ -1459,32 +1440,22 @@ void handle_post_activity(HttpRes *res, HttpReq *req, Database &db, WebSocketMan
                             {"triggered_by_email", current_user->email},
                             {"activity_url", full_link}
                         };
-                        auto note = db.create_notification(
-                            u.id,
-                            "program_assigned",
-                            "Programmblock dir zugewiesen",
-                            "Du wurdest zum Programmblock \"" + prog.title + "\" in \"" + activity->title + "\" am " + date_short + " hinzugefügt.",
-                            full_link,
-                            payload
-                        );
-                        if (note) {
-                            if (u.notify_channel_websocket) {
-                                nlohmann::json ws_msg = {{"event", "notification"}, {"notification", notification_to_json(*note)}};
-                                wm.send_to_user_ids({u.id}, ws_msg.dump());
-                                deliver_web_push_for_user(db, u, *note);
-                            }
-                            if (u.notify_channel_email && !notification_graph_token.empty() && !u.email.empty()) {
-                                std::string mail_subject = "[DPWeb] Programmblock dir zugewiesen: " + prog.title;
-                                std::string mail_body = "<p><strong>" + current_user->display_name + "</strong> hat dich zum Programmblock hinzugefügt.</p>"
-                                    "<p><strong>Aktivität:</strong> <a href=\"" + full_link + "\">" + activity->title + "</a><br/>"
-                                    "<strong>Programmblock:</strong> " + prog.title + "<br/>"
-                                    "<strong>Datum:</strong> " + date_short + " " + time_range + "<br/>"
-                                    "<strong>Ort:</strong> " + activity->location + "<br/>"
-                                    "<strong>Ausgelöst von:</strong> " + current_user->display_name + " (" + current_user->email + ")</p>"
-                                    "<p>Weitere Details findest du direkt in der Aktivität.</p>";
-                                db.send_mail(notification_graph_token, current_user->email, {u.email}, {}, mail_subject, mail_body);
-                            }
-                        }
+                        NotificationContent content{
+                            .category = "program_assigned",
+                            .title = "Programmblock dir zugewiesen",
+                            .message = "Du wurdest zum Programmblock \"" + prog.title + "\" in \"" + activity->title + "\" am " + date_short + " hinzugefügt.",
+                            .link = full_link,
+                            .payload = payload,
+                            .mail_subject = "[DPWeb] Programmblock dir zugewiesen: " + prog.title,
+                            .mail_body_html = "<p><strong>" + current_user->display_name + "</strong> hat dich zum Programmblock hinzugefügt.</p>"
+                                "<p><strong>Aktivität:</strong> <a href=\"" + full_link + "\">" + activity->title + "</a><br/>"
+                                "<strong>Programmblock:</strong> " + prog.title + "<br/>"
+                                "<strong>Datum:</strong> " + date_short + " " + time_range + "<br/>"
+                                "<strong>Ort:</strong> " + activity->location + "<br/>"
+                                "<strong>Ausgelöst von:</strong> " + current_user->display_name + " (" + current_user->email + ")</p>"
+                                "<p>Weitere Details findest du direkt in der Aktivität.</p>",
+                        };
+                        deliver_notification(db, wm, u, content, {current_user->email, notification_graph_token});
                     }
                 }
             }
@@ -1632,31 +1603,21 @@ void handle_patch_activity(HttpRes *res, HttpReq *req, Database &db, WebSocketMa
                             {"activity_url", full_link}
                         };
 
-                        auto note = db.create_notification(
-                            u.id,
-                            "material_assigned",
-                            "Material dir zugewiesen",
-                            "Neue Materialverantwortung in \"" + activity->title + "\" am " + date_short + ". Empfänger: " + recipients_text,
-                            full_link,
-                            payload
-                        );
-                        if (note) {
-                            if (u.notify_channel_websocket) {
-                                nlohmann::json ws_msg = {{"event", "notification"}, {"notification", notification_to_json(*note)}};
-                                wm.send_to_user_ids({u.id}, ws_msg.dump());
-                                deliver_web_push_for_user(db, u, *note);
-                            }
-                            if (u.notify_channel_email && !notification_graph_token.empty() && !u.email.empty()) {
-                                std::string mail_subject = "[DPWeb] Material dir zugewiesen: " + activity->title;
-                                std::string mail_body = "<p><strong>" + current_user->display_name + "</strong> hat dir Material zugewiesen.</p>"
-                                    "<p><strong>Aktivität:</strong> <a href=\"" + full_link + "\">" + activity->title + "</a><br/>"
-                                    "<strong>Datum:</strong> " + date_short + " " + time_range + "<br/>"
-                                    "<strong>Ort:</strong> " + activity->location + "<br/>"
-                                    "<strong>Ausgelöst von:</strong> " + current_user->display_name + " (" + current_user->email + ")</p>"
-                                    "<p>Weitere Details findest du direkt in der Aktivität.</p>";
-                                db.send_mail(notification_graph_token, current_user->email, {u.email}, {}, mail_subject, mail_body);
-                            }
-                        }
+                        NotificationContent content{
+                            .category = "material_assigned",
+                            .title = "Material dir zugewiesen",
+                            .message = "Neue Materialverantwortung in \"" + activity->title + "\" am " + date_short + ". Empfänger: " + recipients_text,
+                            .link = full_link,
+                            .payload = payload,
+                            .mail_subject = "[DPWeb] Material dir zugewiesen: " + activity->title,
+                            .mail_body_html = "<p><strong>" + current_user->display_name + "</strong> hat dir Material zugewiesen.</p>"
+                                "<p><strong>Aktivität:</strong> <a href=\"" + full_link + "\">" + activity->title + "</a><br/>"
+                                "<strong>Datum:</strong> " + date_short + " " + time_range + "<br/>"
+                                "<strong>Ort:</strong> " + activity->location + "<br/>"
+                                "<strong>Ausgelöst von:</strong> " + current_user->display_name + " (" + current_user->email + ")</p>"
+                                "<p>Weitere Details findest du direkt in der Aktivität.</p>",
+                        };
+                        deliver_notification(db, wm, u, content, {current_user->email, notification_graph_token});
                     }
                 }
 
@@ -1694,31 +1655,21 @@ void handle_patch_activity(HttpRes *res, HttpReq *req, Database &db, WebSocketMa
                                 {"triggered_by_email", current_user->email},
                                 {"activity_url", full_link}
                             };
-                            auto note = db.create_notification(
-                                u.id,
-                                "activity_assigned",
-                                "Aktivität dir zugewiesen",
-                                "Du wurdest zur Aktivität \"" + activity->title + "\" am " + date_short + " hinzugefügt. Verantwortliche: " + recipients_text,
-                                full_link,
-                                payload
-                            );
-                            if (note) {
-                                if (u.notify_channel_websocket) {
-                                    nlohmann::json ws_msg = {{"event", "notification"}, {"notification", notification_to_json(*note)}};
-                                    wm.send_to_user_ids({u.id}, ws_msg.dump());
-                                    deliver_web_push_for_user(db, u, *note);
-                                }
-                                if (u.notify_channel_email && !notification_graph_token.empty() && !u.email.empty()) {
-                                    std::string mail_subject = "[DPWeb] Aktivität dir zugewiesen: " + activity->title;
-                                    std::string mail_body = "<p><strong>" + current_user->display_name + "</strong> hat dich zur Aktivität hinzugefügt.</p>"
-                                        "<p><strong>Aktivität:</strong> <a href=\"" + full_link + "\">" + activity->title + "</a><br/>"
-                                        "<strong>Datum:</strong> " + date_short + " " + time_range + "<br/>"
-                                        "<strong>Ort:</strong> " + activity->location + "<br/>"
-                                        "<strong>Ausgelöst von:</strong> " + current_user->display_name + " (" + current_user->email + ")</p>"
-                                        "<p>Weitere Details findest du direkt in der Aktivität.</p>";
-                                    db.send_mail(notification_graph_token, current_user->email, {u.email}, {}, mail_subject, mail_body);
-                                }
-                            }
+                            NotificationContent content{
+                                .category = "activity_assigned",
+                                .title = "Aktivität dir zugewiesen",
+                                .message = "Du wurdest zur Aktivität \"" + activity->title + "\" am " + date_short + " hinzugefügt. Verantwortliche: " + recipients_text,
+                                .link = full_link,
+                                .payload = payload,
+                                .mail_subject = "[DPWeb] Aktivität dir zugewiesen: " + activity->title,
+                                .mail_body_html = "<p><strong>" + current_user->display_name + "</strong> hat dich zur Aktivität hinzugefügt.</p>"
+                                    "<p><strong>Aktivität:</strong> <a href=\"" + full_link + "\">" + activity->title + "</a><br/>"
+                                    "<strong>Datum:</strong> " + date_short + " " + time_range + "<br/>"
+                                    "<strong>Ort:</strong> " + activity->location + "<br/>"
+                                    "<strong>Ausgelöst von:</strong> " + current_user->display_name + " (" + current_user->email + ")</p>"
+                                    "<p>Weitere Details findest du direkt in der Aktivität.</p>",
+                            };
+                            deliver_notification(db, wm, u, content, {current_user->email, notification_graph_token});
                         }
                     }
                 }
@@ -1770,32 +1721,22 @@ void handle_patch_activity(HttpRes *res, HttpReq *req, Database &db, WebSocketMa
                                     {"triggered_by_email", current_user->email},
                                     {"activity_url", full_link}
                                 };
-                                auto note = db.create_notification(
-                                    u.id,
-                                    "program_assigned",
-                                    "Programmblock dir zugewiesen",
-                                    "Du wurdest zum Programmblock \"" + prog.title + "\" in \"" + activity->title + "\" am " + date_short + " hinzugefügt.",
-                                    full_link,
-                                    payload
-                                );
-                                if (note) {
-                                    if (u.notify_channel_websocket) {
-                                        nlohmann::json ws_msg = {{"event", "notification"}, {"notification", notification_to_json(*note)}};
-                                        wm.send_to_user_ids({u.id}, ws_msg.dump());
-                                        deliver_web_push_for_user(db, u, *note);
-                                    }
-                                    if (u.notify_channel_email && !notification_graph_token.empty() && !u.email.empty()) {
-                                        std::string mail_subject = "[DPWeb] Programmblock dir zugewiesen: " + prog.title;
-                                        std::string mail_body = "<p><strong>" + current_user->display_name + "</strong> hat dich zum Programmblock hinzugefügt.</p>"
-                                            "<p><strong>Aktivität:</strong> <a href=\"" + full_link + "\">" + activity->title + "</a><br/>"
-                                            "<strong>Programmblock:</strong> " + prog.title + "<br/>"
-                                            "<strong>Datum:</strong> " + date_short + " " + time_range + "<br/>"
-                                            "<strong>Ort:</strong> " + activity->location + "<br/>"
-                                            "<strong>Ausgelöst von:</strong> " + current_user->display_name + " (" + current_user->email + ")</p>"
-                                            "<p>Weitere Details findest du direkt in der Aktivität.</p>";
-                                        db.send_mail(notification_graph_token, current_user->email, {u.email}, {}, mail_subject, mail_body);
-                                    }
-                                }
+                                NotificationContent content{
+                                    .category = "program_assigned",
+                                    .title = "Programmblock dir zugewiesen",
+                                    .message = "Du wurdest zum Programmblock \"" + prog.title + "\" in \"" + activity->title + "\" am " + date_short + " hinzugefügt.",
+                                    .link = full_link,
+                                    .payload = payload,
+                                    .mail_subject = "[DPWeb] Programmblock dir zugewiesen: " + prog.title,
+                                    .mail_body_html = "<p><strong>" + current_user->display_name + "</strong> hat dich zum Programmblock hinzugefügt.</p>"
+                                        "<p><strong>Aktivität:</strong> <a href=\"" + full_link + "\">" + activity->title + "</a><br/>"
+                                        "<strong>Programmblock:</strong> " + prog.title + "<br/>"
+                                        "<strong>Datum:</strong> " + date_short + " " + time_range + "<br/>"
+                                        "<strong>Ort:</strong> " + activity->location + "<br/>"
+                                        "<strong>Ausgelöst von:</strong> " + current_user->display_name + " (" + current_user->email + ")</p>"
+                                        "<p>Weitere Details findest du direkt in der Aktivität.</p>",
+                                };
+                                deliver_notification(db, wm, u, content, {current_user->email, notification_graph_token});
                                 break; // one notification per user per program block
                             }
                         }
