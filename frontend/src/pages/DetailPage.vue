@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useActivities } from '../composables/useActivities';
 import { useUsers } from '../composables/useUsers';
 import { usePermissions } from '../composables/usePermissions';
+import { useSavedIndicator } from '../composables/useSavedIndicator';
 import { user } from '../composables/useAuth';
 import { createGuestWebSocket, useWebSocket, wsSend, wsRegister, wsJoin, wsLeave } from '../composables/useWebSocket';
 import { useForms } from '../composables/useForms';
@@ -318,9 +319,7 @@ function cancelEvtPreviewLink() {
 	evtPreviewLinkSavedRange = null;
 }
 
-const dirtyFields = new Set<string>();
-const savedFields = ref<Record<string, number>>({});
-let savedTimer: ReturnType<typeof setTimeout> | null = null;
+const { savedFields, markFieldDirty, showSavedIndicator, resetSavedIndicator } = useSavedIndicator();
 let suppressDirtyTracking = true;
 let applyingRemote = false; // plain boolean — set while WS update patches edit fields
 // Signature of the programs we last sent ourselves, used to ignore our own save
@@ -349,16 +348,7 @@ function programsSignature(
 function markDirty(...fields: string[]) {
 	if (suppressDirtyTracking || applyingRemote) return;
 	if (mode.value !== 'edit') return;
-	for (const f of fields) dirtyFields.add(f);
-}
-
-function showSavedIndicator() {
-	if (savedTimer) clearTimeout(savedTimer);
-	const snap: Record<string, number> = {};
-	for (const f of dirtyFields) snap[f] = Date.now();
-	dirtyFields.clear();
-	savedFields.value = snap;
-	savedTimer = setTimeout(() => { savedFields.value = {}; }, 2000);
+	markFieldDirty(...fields);
 }
 
 function openStatsDrawer() {
@@ -1810,7 +1800,6 @@ onUnmounted(() => {
 		localDraftWriteTimer = null;
 	}
 	if (autoSaveTimer) clearTimeout(autoSaveTimer);
-	if (savedTimer) clearTimeout(savedTimer);
 	stopAutoSaveInterval();
 	if (detailDeferredLoadTimer) {
 		clearTimeout(detailDeferredLoadTimer);
@@ -2001,8 +1990,7 @@ function enterEdit() {
 	initProgEditors();
 	nextTick(() => {
 		suppressDirtyTracking = false;
-		dirtyFields.clear();
-		savedFields.value = {};
+		resetSavedIndicator();
 	});
 }
 
@@ -2048,8 +2036,7 @@ async function cancelEdit() {
 
 	restoreEditSnapshot();
 	initProgEditors();
-	dirtyFields.clear();
-	savedFields.value = {};
+	resetSavedIndicator();
 	await doSave();
 	if (!error.value) {
 		try {
@@ -2064,8 +2051,7 @@ async function cancelEdit() {
 	}
 	nextTick(() => {
 		suppressDirtyTracking = false;
-		dirtyFields.clear();
-		savedFields.value = {};
+		resetSavedIndicator();
 	});
 }
 
