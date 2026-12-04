@@ -361,7 +361,7 @@ std::string render_import_event_body(const std::string &template_body, const Act
     safe.goal = html_escape(activity.goal);
     safe.location = html_escape(activity.location);
     for (auto &department : safe.departments)
-        department = escaped(department);
+        department = html_escape(department);
     safe.guiding_thread = escaped(activity.guiding_thread);
     safe.bad_weather_info = escaped(activity.bad_weather_info);
     for (auto &item : safe.tn_material)

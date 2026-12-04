@@ -37,11 +37,13 @@
 				v-for="(item, idx) in items"
 				:key="item.value"
 				class="badge-select-option"
-				:class="{ 'badge-select-option--focused': focusedIndex === idx + (allowEmpty ? 1 : 0) }"
+				:class="{
+					'badge-select-option--focused': focusedIndex === idx + (allowEmpty ? 1 : 0),
+					'badge-select-option--disabled': item.disabled,
+				}"
 				role="option"
 				:aria-selected="isSelected(item.value)"
 				:aria-disabled="item.disabled || undefined"
-				:class="{ 'badge-select-option--disabled': item.disabled }"
 				@click="select(item.value)"
 				@mouseenter="focusedIndex = idx + (allowEmpty ? 1 : 0)"
 			>
