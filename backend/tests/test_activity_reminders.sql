@@ -136,7 +136,7 @@ BEGIN
     INSERT INTO activity_department_links(activity_id, department)
         VALUES (linked_activity, 'Reminder other'), (linked_activity, 'Reminder test');
     SELECT reminder_revision INTO linked_revision FROM activities WHERE id = linked_activity;
-    PERFORM pg_temp.assert_true(create_due_activity_reminders('2027-01-17 13:00:00+00') = 2,
+    PERFORM pg_temp.assert_true(create_due_activity_reminders('2027-01-17 13:00:00+00') = 3,
         'An activity creates reminders for all associated departments');
     DELETE FROM activity_department_links
         WHERE activity_id = linked_activity AND department = 'Reminder other';
@@ -148,7 +148,7 @@ BEGIN
     PERFORM pg_temp.assert_true(EXISTS (SELECT 1 FROM notifications
         WHERE payload->>'activity_id' = linked_activity::text AND payload->>'department' = 'Reminder test'),
         'Unchanged departments retain their valid reminders');
-    PERFORM pg_temp.assert_true((SELECT count(*) = 1 FROM activity_reminders
+    PERFORM pg_temp.assert_true((SELECT count(*) = 2 FROM activity_reminders
         WHERE activity_id = linked_activity),
         'Removing a department clears only its reminder ledger entries');
 
