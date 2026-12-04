@@ -107,6 +107,10 @@
 
         <p v-if="loginError" class="auth-error">{{ loginError }}</p>
       </div>
+      <nav class="auth-legal-links" aria-label="Rechtliche Informationen">
+        <router-link to="/impressum">Impressum</router-link>
+        <router-link to="/datenschutz">Datenschutzerklärung</router-link>
+      </nav>
     </div>
 
     <!-- App content -->
@@ -347,6 +351,7 @@ watch(
 
 .auth-overlay {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   min-height: calc(100vh - 56px);
@@ -364,6 +369,25 @@ watch(
   align-items: center;
   gap: 12px;
   text-align: center;
+}
+.auth-legal-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 20px;
+}
+.auth-legal-links {
+  margin-top: 16px;
+}
+.auth-legal-links a {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  text-underline-offset: 0.16em;
+}
+.auth-legal-links a:focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 3px;
+  border-radius: 2px;
 }
 .auth-logo {
   width: 56px;
