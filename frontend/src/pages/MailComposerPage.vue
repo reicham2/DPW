@@ -12,6 +12,7 @@ import DepartmentBadge from '../components/DepartmentBadge.vue';
 import { ArrowLeft, Save, Check, X, Clipboard, Send } from 'lucide-vue-next';
 import type { Activity, MailTemplate, SentMail } from '../types';
 import { useAutosave } from '../composables/useAutosave';
+import { useSavedIndicator } from '../composables/useSavedIndicator';
 import { config } from '../config';
 import { useUserResolver } from '../composables/useUserResolver';
 import { replaceGuidingThreadPlaceholder } from '../utils/templateText';
@@ -69,22 +70,11 @@ function configuredPublicBaseUrl(): string | null {
 }
 
 // Autosave / per-field saved indicators
-const savedFields = ref<Record<string, number>>({})
-let savedTimer: ReturnType<typeof setTimeout> | null = null
-const dirtyFieldSet = new Set<string>()
-
-function showSavedIndicator() {
-	if (savedTimer) clearTimeout(savedTimer)
-	const snap: Record<string, number> = {}
-	for (const f of dirtyFieldSet) snap[f] = Date.now()
-	dirtyFieldSet.clear()
-	savedFields.value = snap
-	savedTimer = setTimeout(() => { savedFields.value = {} }, 2000)
-}
+const { savedFields, markFieldDirty, showSavedIndicator } = useSavedIndicator()
 
 function markDirty(field: string) {
 	composerHasUserEdits = true
-	dirtyFieldSet.add(field)
+	markFieldDirty(field)
 	scheduleLocalDraftWrite()
 	scheduleAutoSave()
 }
