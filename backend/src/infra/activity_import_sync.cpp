@@ -15,7 +15,7 @@ namespace
             return;
         db.mark_activity_import_website_sync(batch_id, false);
 
-        int deleted = 0, delete_failed = 0, created = 0, create_failed = 0;
+        int deleted = 0, delete_failed = 0, created = 0, create_failed = 0, time_missing = 0;
         for (const auto &wp_id : db.list_activity_import_pending_deletions(batch_id))
         {
             if (wp_delete_event(wp_id, db))
@@ -35,14 +35,21 @@ namespace
                 continue;
             }
             auto wp = wp_create_event(event.title, event.body_html, *time, event.location, event.department, db);
+            // The post exists even when WordPress dropped the time fields: keep its ID so a
+            // retry does not create a duplicate, and report the missing time separately.
             if (wp && db.update_event_publication_wp_id(event.activity_id, wp->wp_event_id))
+            {
                 ++created;
+                if (!wp->time_saved)
+                    ++time_missing;
+            }
             else
                 ++create_failed;
         }
         db.mark_activity_import_website_sync(batch_id, true);
-        std::printf("[activity-import] website sync %s: %d created (%d failed), %d removed (%d failed)\n",
-                    batch_id.c_str(), created, create_failed, deleted, delete_failed);
+        std::printf("[activity-import] website sync %s: %d created (%d failed, %d without EventON time), "
+                    "%d removed (%d failed)\n",
+                    batch_id.c_str(), created, create_failed, time_missing, deleted, delete_failed);
     }
 } // namespace
 
