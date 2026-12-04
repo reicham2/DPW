@@ -24,12 +24,14 @@ struct ActivityImportDepartmentCodes
 {
     std::string department;
     std::vector<std::string> codes;
+    // The Stufe's own activity types; nullopt means it uses the default types.
+    std::optional<std::vector<ActivityImportType>> types;
 };
 
 struct ActivityImportConfig
 {
     std::vector<ActivityImportLegendEntry> legend;
-    std::vector<ActivityImportType> types;
+    std::vector<ActivityImportType> types; // default types for every Stufe without its own
     std::vector<ActivityImportDepartmentCodes> departments;
 };
 

@@ -1042,6 +1042,21 @@ CREATE TABLE IF NOT EXISTS activity_import_department_codes (
     PRIMARY KEY (department, code)
 );
 
+-- Own activity types of a Stufe. A Stufe without rows here uses activity_import_types.
+CREATE TABLE IF NOT EXISTS activity_import_department_types (
+    id         UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    department TEXT        NOT NULL REFERENCES departments(name) ON UPDATE CASCADE ON DELETE CASCADE,
+    name       TEXT        NOT NULL CHECK (name <> ''),
+    pattern    TEXT        NOT NULL CHECK (pattern <> ''),
+    start_time TEXT        NOT NULL CHECK (start_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
+    end_time   TEXT        NOT NULL CHECK (end_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
+    enabled    BOOLEAN     NOT NULL DEFAULT TRUE,
+    sort_order INTEGER     NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_activity_import_department_types_department
+    ON activity_import_department_types (department, sort_order);
+
 CREATE TABLE IF NOT EXISTS activity_import_batches (
     id              UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     file_name       TEXT        NOT NULL DEFAULT '',

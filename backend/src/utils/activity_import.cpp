@@ -81,6 +81,64 @@ namespace
         return value ? std::optional<std::string>(html_escape(*value)) : std::nullopt;
     }
 
+    int minutes_of(const std::string &hhmm);
+
+    // Validates a list of activity types; `owner` names the Stufe in errors (empty for the defaults).
+    bool parse_type_list(const nlohmann::json &list, const std::string &owner,
+                         std::vector<ActivityImportType> &out, std::string &error)
+    {
+        const std::string suffix = owner.empty() ? "" : " (Stufe «" + owner + "»)";
+        if (!list.is_array())
+        {
+            error = "Aktivitätstypen müssen eine Liste sein" + suffix;
+            return false;
+        }
+        if (list.size() > kActivityImportMaxTypes)
+        {
+            error = "Es sind höchstens 50 Aktivitätstypen erlaubt" + suffix;
+            return false;
+        }
+        for (const auto &entry : list)
+        {
+            ActivityImportType type;
+            if (!entry.is_object() || !string_field(entry, "name", type.name) ||
+                !string_field(entry, "pattern", type.pattern) ||
+                !string_field(entry, "start_time", type.start_time) ||
+                !string_field(entry, "end_time", type.end_time) ||
+                (entry.contains("enabled") && !entry["enabled"].is_boolean()))
+            {
+                error = "Ungültiger Aktivitätstyp" + suffix;
+                return false;
+            }
+            type.name = normalize_spaces(type.name);
+            type.pattern = normalize_spaces(type.pattern);
+            type.enabled = entry.value("enabled", true);
+            if (type.name.empty() || type.pattern.empty() || type.name.size() > 100 || type.pattern.size() > 100)
+            {
+                error = "Name und Suchbegriff eines Aktivitätstyps sind erforderlich (höchstens 100 Zeichen)" + suffix;
+                return false;
+            }
+            if (!is_valid_hhmm(type.start_time) || !is_valid_hhmm(type.end_time) ||
+                minutes_of(type.start_time) >= minutes_of(type.end_time))
+            {
+                error = "Aktivitätstyp «" + type.name + "»" + suffix +
+                        ": Start- und Endzeit müssen gültig sein und die Endzeit nach der Startzeit liegen";
+                return false;
+            }
+            out.push_back(type);
+        }
+        return true;
+    }
+
+    nlohmann::json types_to_json(const std::vector<ActivityImportType> &types)
+    {
+        nlohmann::json out = nlohmann::json::array();
+        for (const auto &type : types)
+            out.push_back({{"name", type.name}, {"pattern", type.pattern}, {"start_time", type.start_time},
+                           {"end_time", type.end_time}, {"enabled", type.enabled}});
+        return out;
+    }
+
     int minutes_of(const std::string &hhmm)
     {
         return std::stoi(hhmm.substr(0, 2)) * 60 + std::stoi(hhmm.substr(3, 2));
@@ -166,39 +224,8 @@ std::optional<ActivityImportConfig> parse_activity_import_config(const nlohmann:
         config.legend.push_back(legend);
     }
 
-    if (body["types"].size() > kActivityImportMaxTypes)
-    {
-        error = "Es sind höchstens 50 Aktivitätstypen erlaubt";
+    if (!parse_type_list(body["types"], "", config.types, error))
         return std::nullopt;
-    }
-    for (const auto &entry : body["types"])
-    {
-        ActivityImportType type;
-        if (!entry.is_object() || !string_field(entry, "name", type.name) ||
-            !string_field(entry, "pattern", type.pattern) ||
-            !string_field(entry, "start_time", type.start_time) ||
-            !string_field(entry, "end_time", type.end_time) ||
-            (entry.contains("enabled") && !entry["enabled"].is_boolean()))
-        {
-            error = "Ungültiger Aktivitätstyp";
-            return std::nullopt;
-        }
-        type.name = normalize_spaces(type.name);
-        type.pattern = normalize_spaces(type.pattern);
-        type.enabled = entry.value("enabled", true);
-        if (type.name.empty() || type.pattern.empty() || type.name.size() > 100 || type.pattern.size() > 100)
-        {
-            error = "Name und Suchbegriff eines Aktivitätstyps sind erforderlich (höchstens 100 Zeichen)";
-            return std::nullopt;
-        }
-        if (!is_valid_hhmm(type.start_time) || !is_valid_hhmm(type.end_time) ||
-            minutes_of(type.start_time) >= minutes_of(type.end_time))
-        {
-            error = "Aktivitätstyp «" + type.name + "»: Start- und Endzeit müssen gültig sein und die Endzeit nach der Startzeit liegen";
-            return std::nullopt;
-        }
-        config.types.push_back(type);
-    }
 
     std::set<std::string> seen_departments;
     for (const auto &entry : body["departments"])
@@ -238,7 +265,20 @@ std::optional<ActivityImportConfig> parse_activity_import_config(const nlohmann:
             if (!known(mapping.codes, code))
                 mapping.codes.push_back(code);
         }
-        if (!mapping.codes.empty())
+        if (entry.contains("types") && !entry["types"].is_null())
+        {
+            std::vector<ActivityImportType> types;
+            if (!parse_type_list(entry["types"], mapping.department, types, error))
+                return std::nullopt;
+            if (types.empty())
+            {
+                error = "Die Stufe «" + mapping.department +
+                        "» braucht mindestens einen eigenen Aktivitätstyp oder die Standardtypen";
+                return std::nullopt;
+            }
+            mapping.types = std::move(types);
+        }
+        if (!mapping.codes.empty() || mapping.types)
             config.departments.push_back(mapping);
     }
     return config;
@@ -340,14 +380,12 @@ nlohmann::json activity_import_config_to_json(const ActivityImportConfig &config
     nlohmann::json legend = nlohmann::json::array();
     for (const auto &entry : config.legend)
         legend.push_back({{"code", entry.code}, {"label", entry.label}});
-    nlohmann::json types = nlohmann::json::array();
-    for (const auto &type : config.types)
-        types.push_back({{"name", type.name}, {"pattern", type.pattern}, {"start_time", type.start_time},
-                         {"end_time", type.end_time}, {"enabled", type.enabled}});
     nlohmann::json departments = nlohmann::json::array();
     for (const auto &mapping : config.departments)
-        departments.push_back({{"department", mapping.department}, {"codes", mapping.codes}});
-    return {{"legend", legend}, {"types", types}, {"departments", departments}};
+        departments.push_back({{"department", mapping.department},
+                               {"codes", mapping.codes},
+                               {"types", mapping.types ? types_to_json(*mapping.types) : nlohmann::json(nullptr)}});
+    return {{"legend", legend}, {"types", types_to_json(config.types)}, {"departments", departments}};
 }
 
 nlohmann::json activity_import_item_to_json(const ActivityImportItem &item)

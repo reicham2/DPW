@@ -65,6 +65,31 @@ test('import settings are seeded, validated and saved', async () => {
 	assert.ok(Array.isArray(config.default_event_template_departments));
 });
 
+test('a Stufe can have its own import types', async () => {
+	const config = expectStatus(await call('GET', '/admin/activity-import/config'), 200);
+	const original = { legend: config.legend, types: config.types, departments: config.departments };
+	assert.ok(config.departments.every((d) => d.types === null), 'Stufen start with the default types');
+
+	const own = structuredClone(original);
+	own.departments.find((d) => d.department === 'Pfadi').types = [
+		{ name: 'Pfadi-Aktivität', pattern: 'Aktivität', start_time: '14:00', end_time: '17:00', enabled: true },
+	];
+	try {
+		const saved = expectStatus(await call('PUT', '/admin/activity-import/config', { body: own }), 200);
+		assert.deepEqual(saved.departments.find((d) => d.department === 'Pfadi').types, own.departments.find((d) => d.department === 'Pfadi').types);
+		assert.deepEqual(saved.types, original.types);
+		const reloaded = expectStatus(await call('GET', '/admin/activity-import/config'), 200);
+		assert.equal(reloaded.departments.find((d) => d.department === 'Pfadi').types[0].start_time, '14:00');
+		assert.ok(reloaded.departments.filter((d) => d.department !== 'Pfadi').every((d) => d.types === null));
+
+		const empty = structuredClone(original);
+		empty.departments.find((d) => d.department === 'Pfadi').types = [];
+		assert.match(expectStatus(await call('PUT', '/admin/activity-import/config', { body: empty }), 400).error, /Pfadi/);
+	} finally {
+		expectStatus(await call('PUT', '/admin/activity-import/config', { body: original }), 200);
+	}
+});
+
 test('preview, import, duplicate protection and complete undo', async () => {
 	let preview = expectStatus(await call('POST', '/admin/activity-import/preview', { body: { items } }), 200);
 	assert.deepEqual(preview.items.map((i) => i.duplicate), [false, false, false]);

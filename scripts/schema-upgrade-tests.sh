@@ -214,6 +214,9 @@ BEGIN
     THEN
         RAISE EXCEPTION 'Activity import defaults were not seeded for existing departments';
     END IF;
+    IF EXISTS (SELECT 1 FROM activity_import_department_types) THEN
+        RAISE EXCEPTION 'Existing departments must start with the default activity import types';
+    END IF;
     IF EXISTS (SELECT 1 FROM activities WHERE import_batch_id IS NOT NULL) THEN
         RAISE EXCEPTION 'Existing activities must not belong to an import batch';
     END IF;
@@ -221,6 +224,8 @@ END $$;
 DELETE FROM activity_import_legend WHERE code = 'APV';
 DELETE FROM activity_import_types WHERE name = 'Plauschabig';
 DELETE FROM activity_import_department_codes WHERE department = 'Biber';
+INSERT INTO activity_import_department_types (department, name, pattern, start_time, end_time)
+VALUES ('Pfadi', 'Pfadi-Aktivität', 'Aktivität', '14:00', '17:00');
 INSERT INTO users (id, microsoft_oid, email, display_name)
 VALUES ('00000000-0000-0000-0000-000000000004', 'new-proofreading-user',
         'new@example.invalid', 'New user');
@@ -296,6 +301,8 @@ BEGIN
        OR EXISTS (SELECT 1 FROM activity_import_types WHERE name = 'Plauschabig')
        OR EXISTS (SELECT 1 FROM activity_import_department_codes WHERE department = 'Biber')
        OR (SELECT count(*) FROM activity_import_types) <> 2
+       OR (SELECT string_agg(department || ':' || name || ' ' || start_time || '-' || end_time, ',')
+           FROM activity_import_department_types) IS DISTINCT FROM 'Pfadi:Pfadi-Aktivität 14:00-17:00'
     THEN
         RAISE EXCEPTION 'Repeated schema sync recreated deleted activity import settings';
     END IF;
