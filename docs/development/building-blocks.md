@@ -261,7 +261,10 @@ fallback), and gate the step or its text with `tourPermissions` the same way the
 UI gates the feature. Keep `data-tour` names stable; renaming one silently drops
 the highlight (the step then shows its text without one). Steps never click,
 save or send anything for the user: use `clickToContinue` when the user should
-click the highlighted button or link themselves. A disabled target is skipped;
+click the highlighted button or link themselves; a click step whose element is
+missing is skipped. Mark steps for elements that only some layouts show as
+`optional`, use a `[...]` selector in `targets` as a fallback, and set
+`routeMatch` when the step fits more than one path. A disabled target is skipped;
 `actionsIntro` lists only the enabled `data-tour-action` children of the target
 (see the action bar in `DetailPage.vue`). Texts never mention permissions.
 

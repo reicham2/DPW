@@ -75,4 +75,17 @@ describe('OnboardingTour highlight blocker', () => {
 		await vi.waitFor(() => expect(state.onboarding.tourStepIndex.value).toBe(2));
 		wrapper.unmount();
 	});
+
+	it('shows the first-login welcome as a centered dialog that can be postponed', async () => {
+		state.onboarding.tourActive.value = false;
+		state.onboarding.promptVisible.value = true;
+		const wrapper = mount(OnboardingTour, { attachTo: document.body });
+		await flushPromises();
+		const backdrop = document.querySelector<HTMLElement>('.onboarding-welcome-backdrop');
+		expect(backdrop?.querySelector('[role="dialog"][aria-modal="true"]')).not.toBeNull();
+		expect(document.activeElement?.textContent).toContain('Tour starten');
+		backdrop!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+		expect(state.onboarding.postponePrompt).toHaveBeenCalled();
+		wrapper.unmount();
+	});
 });
