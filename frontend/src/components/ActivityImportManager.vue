@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { ArrowDown, ArrowUp, FileSpreadsheet, Globe, History, RefreshCw, Settings, Undo2 } from 'lucide-vue-next'
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, FileSpreadsheet, Globe, History, RefreshCw, Settings, Undo2 } from 'lucide-vue-next'
 import ErrorAlert from './ErrorAlert.vue'
 import DepartmentBadge from './DepartmentBadge.vue'
 import { usePermissions } from '../composables/usePermissions'
@@ -307,15 +307,32 @@ function addLegendEntry() {
   draft.value?.legend.push({ code: '', label: '' })
 }
 
-// Which type list the table edits: '' for the default types, else a Stufe.
-const typesOwner = ref('')
+// Activity types: the default list ('') and one collapsible entry per Stufe.
+const openTypeLists = ref(new Set<string>())
+const typeListKeys = computed(() => ['', ...departmentNames.value])
+
+function toggleTypeList(key: string) {
+  const open = new Set(openTypeLists.value)
+  if (open.has(key)) open.delete(key)
+  else open.add(key)
+  openTypeLists.value = open
+}
 
 function ownTypes(department: string): ImportType[] | null {
   return draft.value?.departments.find(m => m.department === department)?.types ?? null
 }
 
-const editedTypes = computed<ImportType[] | null>(() =>
-  typesOwner.value ? ownTypes(typesOwner.value) : draft.value?.types ?? null)
+/** The list edited under `key`: the defaults for '', else the Stufe's own types (null = uses defaults). */
+function typeListFor(key: string): ImportType[] | null {
+  return key ? ownTypes(key) : draft.value?.types ?? null
+}
+
+function typeSummary(key: string): string {
+  const list = typeListFor(key)
+  if (!list) return 'Standardtypen'
+  if (!key) return `${list.length} ${list.length === 1 ? 'Typ' : 'Typen'}`
+  return list.length === 1 ? '1 eigener Typ' : `${list.length} eigene Typen`
+}
 
 function setOwnTypes(department: string, own: boolean) {
   if (!draft.value) return
@@ -328,14 +345,13 @@ function setOwnTypes(department: string, own: boolean) {
   mapping.types = own ? (JSON.parse(JSON.stringify(draft.value.types)) as ImportType[]) : null
 }
 
-function addType() {
-  editedTypes.value?.push({ name: '', pattern: '', start_time: '13:00', end_time: '16:00', enabled: true })
+function addType(types: ImportType[]) {
+  types.push({ name: '', pattern: '', start_time: '13:00', end_time: '16:00', enabled: true })
 }
 
-function moveType(index: number, delta: number) {
-  const types = editedTypes.value
+function moveType(types: ImportType[], index: number, delta: number) {
   const target = index + delta
-  if (!types || target < 0 || target >= types.length) return
+  if (target < 0 || target >= types.length) return
   ;[types[index], types[target]] = [types[target], types[index]]
 }
 
@@ -624,50 +640,70 @@ async function saveSettings() {
       <p class="section-desc">
         Ein Termin wird importiert, wenn seine Spalte «Aktivität» den Suchbegriff enthält (Gross-/Kleinschreibung egal).
         Passen mehrere Typen, gilt der oberste. Der Titel ist der Text aus der Spalte «Aktivität»; nur Titel, Datum,
-        Start- und Endzeit werden ausgefüllt. Jede Stufe verwendet die Standardtypen, ausser sie hat eigene Typen.
+        Start- und Endzeit werden ausgefüllt. Jede Stufe verwendet die Standardtypen, ausser sie hat eigene Typen;
+        eine Stufe aufklappen, um ihre Typen anzupassen.
       </p>
-      <div class="types-owner">
-        <label for="types-owner">Typen für</label>
-        <select id="types-owner" v-model="typesOwner" class="form-input" data-testid="types-owner">
-          <option value="">Standard (alle Stufen)</option>
-          <option v-for="department in departmentNames" :key="department" :value="department">
-            {{ department }}{{ ownTypes(department) ? ' – eigene Typen' : '' }}
-          </option>
-        </select>
-        <label v-if="typesOwner" class="own-types-toggle">
-          <input
-            type="checkbox"
-            :checked="ownTypes(typesOwner) !== null"
-            data-testid="own-types"
-            @change="setOwnTypes(typesOwner, ($event.target as HTMLInputElement).checked)"
-          />
-          Eigene Typen für diese Stufe
-        </label>
+      <div class="type-lists">
+        <div
+          v-for="(key, listIndex) in typeListKeys"
+          :key="key || '__standard'"
+          class="type-list"
+          :data-testid="key ? `type-list-${key}` : 'type-list-standard'"
+        >
+          <button
+            type="button"
+            class="type-list__toggle"
+            :aria-expanded="openTypeLists.has(key)"
+            :aria-controls="`type-list-body-${listIndex}`"
+            @click="toggleTypeList(key)"
+          >
+            <ChevronDown v-if="openTypeLists.has(key)" :size="16" aria-hidden="true" />
+            <ChevronRight v-else :size="16" aria-hidden="true" />
+            <span class="type-list__title">
+              <DepartmentBadge v-if="key" :department="key" />
+              <template v-else>Standard für alle Stufen</template>
+            </span>
+            <span class="type-list__meta" :class="{ 'type-list__meta--own': key && typeListFor(key) }">{{ typeSummary(key) }}</span>
+          </button>
+          <div v-if="openTypeLists.has(key)" :id="`type-list-body-${listIndex}`" class="type-list__body">
+            <label v-if="key" class="own-types-toggle">
+              <input
+                type="checkbox"
+                :checked="typeListFor(key) !== null"
+                data-testid="own-types"
+                @change="setOwnTypes(key, ($event.target as HTMLInputElement).checked)"
+              />
+              Eigene Typen für diese Stufe
+            </label>
+            <p v-if="!typeListFor(key)" class="empty-hint">
+              {{ key }} verwendet die Standardtypen. Mit «Eigene Typen für diese Stufe» erhält sie eine eigene Kopie,
+              die sich unabhängig anpassen lässt.
+            </p>
+            <template v-else>
+              <div class="table-wrap">
+                <table class="plan-table settings-table" data-testid="types-table">
+                  <thead><tr><th>Reihenfolge</th><th>Name</th><th>Suchbegriff</th><th>Start</th><th>Ende</th><th>Aktiv</th><th></th></tr></thead>
+                  <tbody>
+                    <tr v-for="(type, index) in typeListFor(key)!" :key="index">
+                      <td class="nowrap">
+                        <button type="button" class="icon-btn" :disabled="index === 0" aria-label="Nach oben" title="Nach oben" @click="moveType(typeListFor(key)!, index, -1)"><ArrowUp :size="14" aria-hidden="true" /></button>
+                        <button type="button" class="icon-btn" :disabled="index === typeListFor(key)!.length - 1" aria-label="Nach unten" title="Nach unten" @click="moveType(typeListFor(key)!, index, 1)"><ArrowDown :size="14" aria-hidden="true" /></button>
+                      </td>
+                      <td><input v-model="type.name" class="form-input" aria-label="Name" /></td>
+                      <td><input v-model="type.pattern" class="form-input" aria-label="Suchbegriff" /></td>
+                      <td><input v-model="type.start_time" type="time" class="form-input" aria-label="Startzeit" /></td>
+                      <td><input v-model="type.end_time" type="time" class="form-input" aria-label="Endzeit" /></td>
+                      <td><input v-model="type.enabled" type="checkbox" aria-label="Aktiv" /></td>
+                      <td><button type="button" class="btn-delete" @click="typeListFor(key)!.splice(index, 1)">Entfernen</button></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <button type="button" class="btn-add" @click="addType(typeListFor(key)!)">+ Aktivitätstyp hinzufügen</button>
+            </template>
+          </div>
+        </div>
       </div>
-      <p v-if="!editedTypes" class="empty-hint">
-        {{ typesOwner }} verwendet die Standardtypen. Mit «Eigene Typen für diese Stufe» erhält sie eine eigene Kopie,
-        die sich unabhängig anpassen lässt.
-      </p>
-      <div v-if="editedTypes" class="table-wrap">
-        <table class="plan-table settings-table" data-testid="types-table">
-          <thead><tr><th>Reihenfolge</th><th>Name</th><th>Suchbegriff</th><th>Start</th><th>Ende</th><th>Aktiv</th><th></th></tr></thead>
-          <tbody>
-            <tr v-for="(type, index) in editedTypes" :key="index">
-              <td class="nowrap">
-                <button type="button" class="icon-btn" :disabled="index === 0" aria-label="Nach oben" @click="moveType(index, -1)"><ArrowUp :size="14" /></button>
-                <button type="button" class="icon-btn" :disabled="index === editedTypes.length - 1" aria-label="Nach unten" @click="moveType(index, 1)"><ArrowDown :size="14" /></button>
-              </td>
-              <td><input v-model="type.name" class="form-input" aria-label="Name" /></td>
-              <td><input v-model="type.pattern" class="form-input" aria-label="Suchbegriff" /></td>
-              <td><input v-model="type.start_time" type="time" class="form-input" aria-label="Startzeit" /></td>
-              <td><input v-model="type.end_time" type="time" class="form-input" aria-label="Endzeit" /></td>
-              <td><input v-model="type.enabled" type="checkbox" aria-label="Aktiv" /></td>
-              <td><button type="button" class="btn-delete" @click="editedTypes.splice(index, 1)">Entfernen</button></td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <button v-if="editedTypes" type="button" class="btn-add" @click="addType">+ Aktivitätstyp hinzufügen</button>
 
       <h3>Stufen</h3>
       <p class="section-desc">
@@ -808,8 +844,23 @@ async function saveSettings() {
   border: 1.5px solid var(--border-strong); border-radius: 6px; background: var(--bg-surface); color: var(--text-secondary); cursor: pointer;
 }
 .icon-btn:disabled { opacity: 0.35; cursor: default; }
-.types-owner { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 0.88rem; color: var(--text-secondary); }
-.own-types-toggle { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.type-lists { display: flex; flex-direction: column; gap: 8px; }
+.type-list { background: var(--card-bg); border-radius: 10px; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.06); }
+.type-list__toggle {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 14px;
+  border: 0; background: transparent; color: var(--text-primary); font-size: 0.9rem; font-weight: 600;
+  text-align: left; cursor: pointer; border-radius: 10px;
+}
+.type-list__toggle[aria-expanded='true'] { border-radius: 10px 10px 0 0; }
+.type-list__toggle:hover { background: var(--bg-hover); }
+.type-list__toggle:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.type-list__title { flex: 1; min-width: 0; }
+.type-list__meta { flex-shrink: 0; color: var(--text-muted); font-size: 0.8rem; font-weight: 400; }
+.type-list__meta--own { color: var(--accent); font-weight: 600; }
+.type-list__body { display: flex; flex-direction: column; gap: 10px; padding: 4px 14px 14px; }
+.type-list__body .table-wrap { box-shadow: none; border: 1px solid var(--border); }
+.own-types-toggle { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; font-size: 0.88rem; color: var(--text-secondary); cursor: pointer; }
+.own-types-toggle input { width: 18px; height: 18px; }
 .cell-time { display: block; font-size: 0.75rem; }
 
 .dept-mapping { display: flex; flex-direction: column; gap: 8px; }
