@@ -12,11 +12,11 @@ rather than relying on this summary. General rules are in the
 | --- | --- | --- |
 | Call the backend | `apiFetch` | [useApi.ts](../../frontend/src/composables/useApi.ts) |
 | Show an error | `ErrorAlert` + `formatApiError` | [ErrorAlert.vue](../../frontend/src/components/ErrorAlert.vue) |
-| Save edits automatically | `useAutosave` + per-field saved icon | [useAutosave.ts](../../frontend/src/composables/useAutosave.ts) |
+| Save edits automatically | `useAutosave` + `useSavedIndicator` | [useAutosave.ts](../../frontend/src/composables/useAutosave.ts), [useSavedIndicator.ts](../../frontend/src/composables/useSavedIndicator.ts) |
 | Keep an unsaved draft locally | `localStorage` draft, key `dpw:<feature>-draft:<id>` | `MailComposerPage.vue`, `EventTemplatePage.vue` |
 | Open a dialog / popup | Global `.modal-backdrop` / `.modal*` classes | [main.css](../../frontend/src/assets/main.css) ("Modal Dialog (shared)") |
 | Ask "really delete?" | `window.confirm(...)` or a `.modal--danger` dialog | see [dialogs](#dialogs-and-popups) |
-| Notify a user | `db.create_notification` + WebSocket + web push (+ mail) | [handlers/mail.cpp](../../backend/src/handlers/mail.cpp) (send-mail notifications) |
+| Notify a user | `deliver_notification` (stores + WebSocket + web push + mail) | [notification_delivery.hpp](../../backend/src/infra/notification_delivery.hpp) |
 | Update other open browsers | WebSocket events | [ws_manager.hpp](../../backend/src/infra/ws_manager.hpp), [useWebSocket.ts](../../frontend/src/composables/useWebSocket.ts) |
 | Check permissions | `can_*` helpers / `usePermissions()` | [permissions.hpp](../../backend/src/utils/permissions.hpp), [usePermissions.ts](../../frontend/src/composables/usePermissions.ts) |
 | Record who changed what | Automatic audit + `audit_record_change` | [audit.hpp](../../backend/src/infra/audit.hpp), [audit_actions.cpp](../../backend/src/infra/audit_actions.cpp) |
@@ -72,10 +72,16 @@ write them in German and keep them free of internal detail.
 existing records.
 
 ```ts
+const { savedFields, markFieldDirty, showSavedIndicator, resetSavedIndicator } = useSavedIndicator();
 const { scheduleAutoSave, flushAutoSave, cancelAutoSave } = useAutosave(async () => {
-	await saveThing();       // your API call; failures are swallowed by useAutosave,
-	showSavedIndicator();    // so set `error` inside saveThing yourself
+	// useAutosave swallows failures: saveThing sets `error` and returns false.
+	if (await saveThing()) showSavedIndicator();
 });
+
+function onTitleInput() {
+	markFieldDirty('title');
+	scheduleAutoSave();
+}
 ```
 
 - Call `scheduleAutoSave()` on every change. Interval/debounce come from the
@@ -83,10 +89,11 @@ const { scheduleAutoSave, flushAutoSave, cancelAutoSave } = useAutosave(async ()
 - **Zurück**: `flushAutoSave()` before navigating. **Abbrechen**: `cancelAutoSave()`
   and restore the snapshot taken on entry.
 - The composable flushes before a maintenance redirect and cleans up on unmount.
-- Per-field confirmation: track dirty field names, then show
+- Per-field confirmation: `useSavedIndicator` shows an icon for each field
+  marked dirty since the last save. Render
   `<span v-if="savedFields['title']" class="field-saved-icon" :key="savedFields['title']"><Save :size="12" aria-hidden="true" /></span>`
-  inside an `.input-save-wrap` (use `field-saved-icon--inline` next to labels).
-  Copy `markDirty` / `showSavedIndicator` from `MailComposerPage.vue`.
+  inside an `.input-save-wrap` (use `field-saved-icon--inline` next to labels),
+  and call `resetSavedIndicator()` when cancelling or reloading.
 - **New records** are created only on an explicit **Speichern** (see mail/event
   templates); unsaved new drafts may be kept in `localStorage`.
 - Local drafts: key `dpw:<feature>-draft:<id>`, store a `version` and `savedAt`,
@@ -96,14 +103,14 @@ const { scheduleAutoSave, flushAutoSave, cancelAutoSave } = useAutosave(async ()
 ## Dialogs and popups
 
 There is no modal component; dialogs use the **global** classes in `main.css`.
-Do not redefine them in `<style scoped>` (some older components still do — do
-not copy that).
+Do not redefine them in `<style scoped>`; add a global modifier when a dialog
+needs a variation.
 
 ```vue
 <div v-if="showDialog" class="modal-backdrop" @click.self="showDialog = false">
 	<div class="modal" role="dialog" aria-modal="true" aria-labelledby="thing-dialog-title">
 		<h2 id="thing-dialog-title" class="modal-title">Titel</h2>
-		<p class="modal-warning">Kurze Erklärung.</p>
+		<p class="modal-desc">Kurze Erklärung.</p>
 		<!-- content -->
 		<div class="modal-actions">
 			<button class="btn-cancel" @click="showDialog = false">Abbrechen</button>
@@ -113,9 +120,13 @@ not copy that).
 </div>
 ```
 
-- Variants: `.modal--danger` + `.modal-title--danger` (destructive, with
-  `.btn-danger`), `.modal--info` + `.modal-title--info`; `.modal-actions--equal`
-  for equal-width buttons; `.link-modal` / `.link-modal-input` for a single input.
+- Variants: `.modal--wide` (500px, for dialogs with options or forms),
+  `.modal--danger` + `.modal-title--danger` (destructive, with `.btn-danger`),
+  `.modal--info` + `.modal-title--info`; `.modal-actions--split` (one button
+  left, the rest right), `.modal-actions--equal` (equal-width buttons);
+  `.link-modal` / `.link-modal-input` for a single input.
+- Text: `.modal-desc` for the explanation, `.modal-warning` for a muted
+  warning, `.modal-email` for a secondary line under the title.
 - Close on backdrop click (`@click.self`) and **Escape**; disable the confirm
   button while the request runs and show the error inside the dialog.
 - Use `<Teleport to="body">` when the dialog sits inside a container with
@@ -134,18 +145,23 @@ notification are handled by [useNotifications.ts](../../frontend/src/composables
 and `UserAvatar.vue` — a new feature only has to **create** them on the server.
 
 ```cpp
-auto note = db.create_notification(u.id, "my_category", "Titel", "Nachricht",
-                                   link /* activity_absolute_link(db, id) */, payload);
-if (note) {
-    if (u.notify_channel_websocket) {
-        nlohmann::json ws_msg = {{"event", "notification"}, {"notification", notification_to_json(*note)}};
-        wm.send_to_user_ids({u.id}, ws_msg.dump());
-        deliver_web_push_for_user(db, u, *note);
-    }
-    if (u.notify_channel_email && !graph_token.empty() && !u.email.empty())
-        db.send_mail(graph_token, current_user->email, {u.email}, {}, subject, body_html);
-}
+#include "infra/notification_delivery.hpp"
+
+NotificationContent content{
+    .category = "my_category",
+    .title = "Titel",
+    .message = "Nachricht",
+    .link = activity_absolute_link(db, activity->id),
+    .payload = payload,
+    .mail_subject = "[DPWeb] …",   // empty: no mail
+    .mail_body_html = "<p>…</p>",
+};
+deliver_notification(db, wm, u, content, {current_user->email, graph_token});
 ```
+
+`deliver_notification` stores the notification, sends it live (WebSocket + web
+push) if the recipient enabled that channel, and mails it if they enabled mail
+and a Graph token is available. See `handlers/activities.cpp` for real uses.
 
 - Skip the user who triggered the action. Respect the user's category preference
   (`u.notify_<category>`) and channel preferences.
@@ -155,7 +171,6 @@ if (note) {
   frontend sends (`notification_access_token`, see `useActivities.ts`); without
   it, skip the mail channel. Background jobs use the reminder path instead
   ([activity_reminders.cpp](../../backend/src/infra/activity_reminders.cpp)).
-- If this is the third copy of the block in a handler file, extract a helper.
 
 **New notification category with its own opt-out** touches all of:
 `db/init.sql` (`users.notify_<category>` column, `ADD COLUMN IF NOT EXISTS … DEFAULT true`),
