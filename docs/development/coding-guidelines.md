@@ -79,6 +79,10 @@ feature truly does not touch that layer.
 
 1. Declare `handle_<verb>_<resource>` in `handlers/handlers.hpp`, implement it
    in the area's `handlers/<area>.cpp` (include `handlers/handler_deps.hpp`).
+   A **new `.cpp`/`.hpp` file** must also be added to `backend/CMakeLists.txt`
+   and to the stub lists in [backend/Dockerfile](../../backend/Dockerfile),
+   which configures CMake against stubs before copying `src/`; otherwise the
+   image build fails.
 2. Register it in `main.cpp` next to related routes. Specific routes such as
    `/activities/:id/foo` must be registered **before** `/activities/:id`.
 3. Follow the standard handler flow:
