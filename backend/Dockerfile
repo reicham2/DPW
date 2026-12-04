@@ -22,7 +22,7 @@ COPY backend/deps/ deps/
 RUN mkdir -p src/core/models src/infra src/db src/utils src/handlers \
   && echo "// stub" > src/main.cpp \
   && for f in http request_helpers; do echo "// stub" > src/core/$f.cpp; done \
-  && for f in auth audit audit_actions cache app_config ws_manager graph wp_client web_push activity_reminders midata_client weather_client cron_scheduler activity_import_sync; do \
+  && for f in auth audit audit_actions cache app_config ws_manager graph wp_client web_push notification_delivery activity_reminders midata_client weather_client cron_scheduler activity_import_sync; do \
        echo "// stub" > src/infra/$f.cpp; done \
   && for f in db_connection db_activities db_program_images db_users db_notifications db_forms db_mail db_admin db_audit db_activity_import; do \
        echo "// stub" > src/db/$f.cpp; done \
@@ -39,6 +39,7 @@ RUN mkdir -p src/core/models src/infra src/db src/utils src/handlers \
   && touch src/infra/auth.hpp src/infra/cache.hpp src/infra/app_config.hpp \
      src/infra/ws_manager.hpp src/infra/graph.hpp src/infra/wp_client.hpp \
      src/infra/web_push.hpp src/infra/midata_client.hpp src/infra/weather_client.hpp src/infra/cron_scheduler.hpp src/infra/activity_import_sync.hpp \
+     src/infra/notification_delivery.hpp \
   && touch src/db/database.hpp \
   && touch src/utils/permissions.hpp src/utils/strings.hpp src/utils/templates.hpp \
      src/utils/activity_helpers.hpp src/utils/program_images.hpp src/utils/activity_import.hpp \
