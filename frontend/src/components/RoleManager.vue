@@ -721,7 +721,7 @@ async function setDeptAccessLevel(role: string, dept: string, level: 'none' | 'r
 
     <!-- Delete modal: step 1 – transfer options -->
     <div v-if="deleteTarget && deleteStep === 1" class="modal-backdrop" @click.self="cancelDelete">
-      <div class="modal">
+      <div class="modal modal--wide">
         <h2 class="modal-title">Rolle «{{ deleteTarget }}» löschen</h2>
         <p class="modal-desc">Wähle, was mit den Benutzern dieser Rolle geschehen soll.</p>
 
@@ -760,7 +760,7 @@ async function setDeptAccessLevel(role: string, dept: string, level: 'none' | 'r
 
     <!-- Delete modal: step 2 – final confirmation -->
     <div v-if="deleteTarget && deleteStep === 2" class="modal-backdrop" @click.self="cancelDelete">
-      <div class="modal modal--danger">
+      <div class="modal modal--wide modal--danger">
         <h2 class="modal-title modal-title--danger"><TriangleAlert :size="16" aria-hidden="true" /> Rolle endgültig löschen?</h2>
         <p class="modal-desc">Folgende Aktionen werden ausgeführt:</p>
 
@@ -919,18 +919,6 @@ async function setDeptAccessLevel(role: string, dept: string, level: 'none' | 'r
 .add-row { display: flex; gap: 8px; align-items: center; }
 
 /* Modal */
-.modal-backdrop {
-  position: fixed; inset: 0; background: rgba(0,0,0,0.4);
-  display: flex; align-items: center; justify-content: center; z-index: 100;
-}
-.modal {
-  background: var(--modal-bg); border-radius: 16px; padding: 28px 32px;
-  width: 100%; max-width: 500px; box-shadow: 0 8px 40px rgba(0,0,0,0.2);
-}
-.modal--danger { border: 2px solid var(--error-border); }
-.modal-title { font-size: 1.1rem; font-weight: 700; color: var(--text-primary); margin: 0 0 6px; }
-.modal-title--danger { color: var(--error-color); }
-.modal-desc { font-size: 0.88rem; color: var(--text-muted); margin: 0 0 18px; }
 
 .delete-section { margin-bottom: 18px; }
 .delete-section-title { font-size: 0.88rem; font-weight: 700; color: var(--text-secondary); margin: 0 0 8px; }
@@ -965,7 +953,6 @@ async function setDeptAccessLevel(role: string, dept: string, level: 'none' | 'r
   margin: 0 0 20px; line-height: 1.7;
 }
 
-.modal-actions { display: flex; justify-content: flex-end; gap: 10px; }
 .btn-danger {
   padding: 8px 18px; border-radius: 8px; border: none;
   background: var(--btn-danger-bg); color: var(--btn-danger-color); font-size: 0.88rem; font-weight: 600; cursor: pointer;
@@ -1000,7 +987,6 @@ async function setDeptAccessLevel(role: string, dept: string, level: 'none' | 'r
     right: 0;
   }
   .add-row { flex-wrap: wrap; }
-  .modal { padding: 22px 18px; }
   .modal-select { max-width: 100%; }
 
   /* Edit role header: stack title row + actions, full-width taller inputs */
