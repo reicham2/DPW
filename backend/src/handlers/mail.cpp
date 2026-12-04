@@ -57,6 +57,30 @@ static bool can_send_mail_for_activity(const RolePermission &perm, const UserRec
     return false;
 }
 
+// Mail drafts and sent mails belong to one activity: require mail rights for that activity.
+static bool can_send_mail_for_activity_id(Database &db, const UserRecord &user,
+                                          const std::string &activity_id, const std::string &email)
+{
+    if (is_admin(user))
+        return true;
+    auto perm = db.get_role_permission(user.role);
+    if (!perm || perm->mail_send_scope == "none")
+        return false;
+    auto activity = db.get_activity_by_id(activity_id);
+    return activity && can_send_mail_for_activity(*perm, user, *activity, email);
+}
+
+// Form drafts follow the same form_scope rules as the activity's signup form.
+static bool can_manage_form_for_activity_id(Database &db, const UserRecord &user,
+                                            const std::string &activity_id, const std::string &email)
+{
+    if (is_admin(user))
+        return true;
+    auto perm = db.get_role_permission(user.role);
+    auto activity = db.get_activity_by_id(activity_id);
+    return perm && activity && can_manage_activity_form(*perm, user, *activity, email);
+}
+
 // ---- GET /mail-templates ----------------------------------------------------
 
 void handle_get_mail_templates(HttpRes *res, HttpReq *req, Database &db)
@@ -1010,6 +1034,18 @@ void handle_post_send_mail(HttpRes *res, HttpReq *req, Database &db, WebSocketMa
             return;
         }
 
+        if (!activity_id.empty()) {
+            try {
+                if (!can_send_mail_for_activity_id(db, *current_user, activity_id, current_user->email)) {
+                    send_json(res, 403, R"({"error":"Keine Berechtigung für diese Aktivität"})");
+                    return;
+                }
+            } catch (const std::exception &e) {
+                send_internal_error(res, "send-mail permission", e);
+                return;
+            }
+        }
+
         std::vector<std::string> to_emails;
         if (j.contains("to") && j["to"].is_array()) {
             for (auto& e : j["to"]) {
@@ -1205,8 +1241,7 @@ void handle_get_mail_draft(HttpRes *res, HttpReq *req, Database &db)
         send_json(res, 404, R"({"error":"Aktivität nicht gefunden"})");
         return;
     }
-    auto perm = db.get_role_permission(current_user->role);
-    if (!is_admin(*current_user) && (!perm || perm->mail_send_scope == "none"))
+    if (!can_send_mail_for_activity_id(db, *current_user, activity_id, claims.email))
     {
         send_json(res, 403, R"({"error":"Keine Berechtigung"})");
         return;
@@ -1255,8 +1290,7 @@ void handle_put_mail_draft(HttpRes *res, HttpReq *req, Database &db)
         send_json(res, 403, R"({"error":"Keine Berechtigung"})");
         return;
     }
-    auto perm = db.get_role_permission(current_user->role);
-    if (!is_admin(*current_user) && (!perm || perm->mail_send_scope == "none"))
+    if (!can_send_mail_for_activity_id(db, *current_user, activity_id, claims.email))
     {
         send_json(res, 403, R"({"error":"Keine Berechtigung"})");
         return;
@@ -1340,8 +1374,7 @@ void handle_delete_mail_draft(HttpRes *res, HttpReq *req, Database &db)
         send_json(res, 403, R"({"error":"Keine Berechtigung"})");
         return;
     }
-    auto perm = db.get_role_permission(current_user->role);
-    if (!is_admin(*current_user) && (!perm || perm->mail_send_scope == "none"))
+    if (!can_send_mail_for_activity_id(db, *current_user, activity_id, claims.email))
     {
         send_json(res, 403, R"({"error":"Keine Berechtigung"})");
         return;
@@ -1363,6 +1396,11 @@ void handle_get_form_draft(HttpRes *res, HttpReq *req, Database &db)
 
     auto current_user = resolve_user(db, claims);
     if (!current_user)
+    {
+        send_json(res, 403, R"({"error":"Keine Berechtigung"})");
+        return;
+    }
+    if (!can_manage_form_for_activity_id(db, *current_user, activity_id, claims.email))
     {
         send_json(res, 403, R"({"error":"Keine Berechtigung"})");
         return;
@@ -1415,6 +1453,11 @@ void handle_put_form_draft(HttpRes *res, HttpReq *req, Database &db)
 
     auto current_user = resolve_user(db, claims);
     if (!current_user)
+    {
+        send_json(res, 403, R"({"error":"Keine Berechtigung"})");
+        return;
+    }
+    if (!can_manage_form_for_activity_id(db, *current_user, activity_id, claims.email))
     {
         send_json(res, 403, R"({"error":"Keine Berechtigung"})");
         return;
@@ -1484,6 +1527,11 @@ void handle_delete_form_draft(HttpRes *res, HttpReq *req, Database &db)
 
     auto current_user = resolve_user(db, claims);
     if (!current_user)
+    {
+        send_json(res, 403, R"({"error":"Keine Berechtigung"})");
+        return;
+    }
+    if (!can_manage_form_for_activity_id(db, *current_user, activity_id, claims.email))
     {
         send_json(res, 403, R"({"error":"Keine Berechtigung"})");
         return;

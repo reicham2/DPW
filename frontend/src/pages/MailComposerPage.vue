@@ -375,6 +375,11 @@ onMounted(async () => {
   activity.value = act
 
 	const composerContext = await fetchComposerContext(activityId)
+	if (!composerContext) {
+		// The backend refuses mail for activities outside the user's mail scope.
+		loadError.value = 'Keine Berechtigung, für diese Aktivität Mails zu senden.'
+		return
+	}
 	mailTemplates.value = composerContext?.templates
 		?? (composerContext?.template ? [composerContext.template] : [])
 	if (composerContext?.form.exists && composerContext.form.public_slug) {

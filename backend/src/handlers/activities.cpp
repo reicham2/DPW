@@ -915,6 +915,8 @@ static std::optional<UserRecord> require_locations_admin(HttpRes *res, HttpReq *
         send_json(res, 403, R"({"error":"Keine Berechtigung"})");
         return std::nullopt;
     }
+    if (is_admin(*user))
+        return user;
     auto perm = db.get_role_permission(user->role);
     if (!perm || perm->locations_manage_scope != "all")
     {
@@ -1815,6 +1817,8 @@ static std::optional<UserRecord> require_materials_admin(HttpRes *res, HttpReq *
         send_json(res, 403, R"({"error":"Keine Berechtigung"})");
         return std::nullopt;
     }
+    if (is_admin(*user))
+        return user;
     auto perm = db.get_role_permission(user->role);
     if (!perm || perm->materials_manage_scope != "all")
     {
@@ -1872,11 +1876,13 @@ void handle_post_material(HttpRes *res, HttpReq *req, Database &db)
         return;
     std::string content_type{req->getHeader("content-type")};
     res->onAborted([] {});
-    res->onData([res, &db, content_type](std::string_view data, bool last)
+    auto buf = std::make_shared<std::string>();
+    res->onData([res, &db, content_type, buf](std::string_view data, bool last)
                 {
+        buf->append(data.data(), data.size());
         if (!last) return;
         try {
-            auto body = nlohmann::json::parse(data, nullptr, false);
+            auto body = nlohmann::json::parse(*buf, nullptr, false);
             if (body.is_discarded() || !body.contains("name") || !body["name"].is_string()) {
                 send_json(res, 400, R"({"error":"name erforderlich"})");
                 return;
@@ -1891,6 +1897,7 @@ void handle_post_material(HttpRes *res, HttpReq *req, Database &db)
                 send_json(res, 409, R"({"error":"Material existiert bereits"})");
                 return;
             }
+            audit_record_change(res, nullptr, material_name_to_json(*created));
             send_json(res, 201, material_name_to_json(*created).dump());
         } catch (std::exception &e) {
             send_internal_error(res, "handler", e);
@@ -1903,11 +1910,13 @@ void handle_patch_material(HttpRes *res, HttpReq *req, Database &db)
         return;
     std::string id{req->getParameter("id")};
     res->onAborted([] {});
-    res->onData([res, &db, id](std::string_view data, bool last)
+    auto buf = std::make_shared<std::string>();
+    res->onData([res, &db, id, buf](std::string_view data, bool last)
                 {
+        buf->append(data.data(), data.size());
         if (!last) return;
         try {
-            auto body = nlohmann::json::parse(data, nullptr, false);
+            auto body = nlohmann::json::parse(*buf, nullptr, false);
             if (body.is_discarded() || !body.contains("name") || !body["name"].is_string()) {
                 send_json(res, 400, R"({"error":"name erforderlich"})");
                 return;

@@ -565,6 +565,7 @@ onMounted(() => {
           Einstellungen
         </button>
         <button
+          v-if="canSeeLogsTab"
           type="button"
           class="system-tab-dropdown-item"
           :class="{ 'system-tab-dropdown-item--active': activeTab === 'system' && systemTab === 'maintenance' }"

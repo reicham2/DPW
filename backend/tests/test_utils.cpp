@@ -944,3 +944,48 @@ TEST(sanitize_for_log_caps_length_at_utf8_boundary)
     ASSERT_STR_EQ(sanitize_for_log("abcü", 4), std::string("abc..."));
     ASSERT_EQ(sanitize_for_log(std::string(1000, 'x')).size(), static_cast<size_t>(303));
 }
+
+TEST(can_read_activity_responsible_by_id_across_departments)
+{
+    auto u = make_user("Leiter", "Wölfe");
+    auto p = make_perm("same_dept");
+    Activity a = make_activity();
+    a.department = "Pfadi";
+    ASSERT_FALSE(can_read_activity(p, u, {}, a));
+    a.responsible = {u.id};
+    ASSERT_TRUE(can_read_activity(p, u, {}, a));
+}
+
+TEST(can_manage_user_target_blocks_admins_peers_and_higher_roles)
+{
+    std::vector<RoleRecord> roles = {{"admin", "", 0}, {"Stufenleiter", "", 1}, {"Leiter", "", 2}};
+    auto actor = make_user("Stufenleiter", "Pfadi");
+    actor.id = "actor";
+    auto admin = make_user("admin", "Pfadi");
+    admin.id = "admin";
+    auto peer = make_user("Stufenleiter", "Pfadi");
+    peer.id = "peer";
+    auto lower = make_user("Leiter", "Pfadi");
+    lower.id = "lower";
+    ASSERT_FALSE(can_manage_user_target(actor, admin, roles));
+    ASSERT_FALSE(can_manage_user_target(actor, peer, roles));
+    ASSERT_TRUE(can_manage_user_target(actor, lower, roles));
+    ASSERT_TRUE(can_manage_user_target(actor, actor, roles));
+    ASSERT_TRUE(can_manage_user_target(admin, peer, roles));
+}
+
+TEST(can_manage_activity_form_scopes)
+{
+    auto u = make_user("Leiter", "Pfadi");
+    Activity a = make_activity();
+    a.department = "Pfadi";
+    RolePermission p = make_perm("same_dept");
+    p.form_scope = "none";
+    ASSERT_FALSE(can_manage_activity_form(p, u, a, "x@example.com"));
+    p.form_scope = "same_dept";
+    ASSERT_TRUE(can_manage_activity_form(p, u, a, "x@example.com"));
+    p.form_scope = "own";
+    ASSERT_FALSE(can_manage_activity_form(p, u, a, "x@example.com"));
+    a.responsible = {u.id};
+    ASSERT_TRUE(can_manage_activity_form(p, u, a, "x@example.com"));
+}

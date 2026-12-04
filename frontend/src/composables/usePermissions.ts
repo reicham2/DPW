@@ -222,10 +222,13 @@ function canReadActivity(
 	activity: Activity,
 	userDisplayName?: string | null,
 	userDept?: string | null,
+	userId?: string | null,
 ): boolean {
 	const p = myPermissions.value;
 	if (!p) return false;
 	if (p.activity_read_scope === 'all') return true;
+	// Mirrors the backend: responsible users always see their activity, even in another Stufe.
+	if (userId && activity.responsible?.includes(userId)) return true;
 	if (
 		p.activity_read_scope === 'same_dept' &&
 		activity.department &&
@@ -310,16 +313,14 @@ function writableDepts(userDept: string | null | undefined): string[] {
 function canManageLocations(): boolean {
 	const p = myPermissions.value;
 	if (!p) return false;
-	// Admin users (user_role_scope === 'all') always have full access
-	if (p.user_role_scope === 'all') return true;
+	// Mirrors the backend: admins get 'all' from /my-permissions, everyone else needs the scope.
 	return p.locations_manage_scope === 'all';
 }
 
 function canManageMaterials(): boolean {
 	const p = myPermissions.value;
 	if (!p) return false;
-	// Admin users (user_role_scope === 'all') always have full access
-	if (p.user_role_scope === 'all') return true;
+	// Mirrors the backend: admins get 'all' from /my-permissions, everyone else needs the scope.
 	return p.materials_manage_scope === 'all';
 }
 

@@ -139,8 +139,10 @@ namespace
         return false;
     }
 
+    // Every readable activity has one (idempotent) share link; revoking it needs edit access.
     std::optional<UserRecord> require_share_access(HttpRes *res, Database &db,
-                                                   const TokenClaims &claims, const std::string &activity_id)
+                                                   const TokenClaims &claims, const std::string &activity_id,
+                                                   bool manage = false)
     {
         auto access = require_activity_access(res, db, claims);
         if (!access)
@@ -152,6 +154,11 @@ namespace
             return std::nullopt;
         }
         if (!can_read_activity(access->permission, access->user, access->dept_access, *activity))
+        {
+            send_json(res, 403, R"({"error":"Keine Berechtigung"})");
+            return std::nullopt;
+        }
+        if (manage && !can_edit_activity(access->permission, access->user, *activity, claims.email))
         {
             send_json(res, 403, R"({"error":"Keine Berechtigung"})");
             return std::nullopt;
@@ -469,7 +476,7 @@ void handle_delete_share_link(HttpRes *res, HttpReq *req, Database &db)
     std::string activity_id{req->getParameter(0)};
     try
     {
-        if (!require_share_access(res, db, claims, activity_id))
+        if (!require_share_access(res, db, claims, activity_id, true))
             return;
         bool ok = db.delete_share_link(activity_id);
         if (!ok)
@@ -997,7 +1004,13 @@ void handle_get_ideenkiste(HttpRes *res, HttpReq *req, Database &db)
         return;
     try
     {
-        std::string dept_filter = (*scope == "own_dept" && user.department) ? *user.department : "";
+        // own_dept without a department sees nothing; an empty filter would list every department.
+        if (*scope == "own_dept" && (!user.department || user.department->empty()))
+        {
+            send_json(res, 200, "[]");
+            return;
+        }
+        std::string dept_filter = *scope == "own_dept" ? *user.department : "";
         auto items = db.list_ideenkiste(dept_filter);
         nlohmann::json arr = nlohmann::json::array();
         for (auto &item : items)

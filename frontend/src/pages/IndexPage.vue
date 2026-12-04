@@ -147,7 +147,7 @@ const filteredEntries = computed<ListEntry[]>(() => {
   let list = activities.value
 
   // Filter by readable departments (client-side safety net)
-  list = list.filter(a => user.value ? canReadActivity(a, user.value.display_name, user.value.department) : false)
+  list = list.filter(a => user.value ? canReadActivity(a, user.value.display_name, user.value.department, user.value.id) : false)
 
   // Department filter
   if (activedept.value !== 'Alle') {
@@ -218,7 +218,7 @@ const filteredEntries = computed<ListEntry[]>(() => {
 const baseList = computed(() => {
   let list = activities.value
   // Filter by readable departments
-  list = list.filter(a => user.value ? canReadActivity(a, user.value.display_name, user.value.department) : false)
+  list = list.filter(a => user.value ? canReadActivity(a, user.value.display_name, user.value.department, user.value.id) : false)
   if (activedept.value !== 'Alle') list = list.filter(a => a.department === activedept.value)
   const q = search.value.trim().toLowerCase()
   if (q) {
