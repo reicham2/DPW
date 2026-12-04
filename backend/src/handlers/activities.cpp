@@ -836,7 +836,8 @@ void handle_get_activity_expected_weather(HttpRes *res, HttpReq *req, Database &
                 }
                 catch (const std::exception &e)
                 {
-                    weather_error = std::string("weather-fetch-failed: ") + e.what();
+                    fprintf(stderr, "[weather] fetch failed for activity %s: %s\n", id.c_str(), e.what());
+                    weather_error = "weather-fetch-failed";
                 }
                 catch (...)
                 {
@@ -953,7 +954,7 @@ void handle_get_locations_admin(HttpRes *res, HttpReq *req, Database &db)
     }
     catch (std::exception &e)
     {
-        send_json(res, 500, nlohmann::json{{"error", e.what()}}.dump());
+        send_internal_error(res, "locations", e);
     }
 }
 
@@ -980,7 +981,7 @@ void handle_post_location(HttpRes *res, HttpReq *req, Database &db)
             cache_bump_version(db, "locations_admin");
             send_json(res, 201, location_to_json(*loc).dump());
         } catch (std::exception &e) {
-            send_json(res, 500, nlohmann::json{{"error", e.what()}}.dump());
+            send_internal_error(res, "locations", e);
         } });
 }
 
@@ -1010,7 +1011,7 @@ void handle_patch_location(HttpRes *res, HttpReq *req, Database &db)
             cache_bump_version(db, "locations_admin");
             send_json(res, 200, location_to_json(*loc).dump());
         } catch (std::exception &e) {
-            send_json(res, 500, nlohmann::json{{"error", e.what()}}.dump());
+            send_internal_error(res, "locations", e);
         } });
 }
 
@@ -1037,7 +1038,7 @@ void handle_delete_location(HttpRes *res, HttpReq *req, Database &db)
     }
     catch (std::exception &e)
     {
-        send_json(res, 500, nlohmann::json{{"error", e.what()}}.dump());
+        send_internal_error(res, "locations", e);
     }
 }
 
@@ -1275,7 +1276,7 @@ void handle_post_activity(HttpRes *res, HttpReq *req, Database &db, WebSocketMan
     }
     catch (std::exception &e)
     {
-        send_json(res, 401, nlohmann::json{{"error", e.what()}}.dump());
+        send_unauthorized(res, e);
         return;
     }
 
@@ -1492,7 +1493,7 @@ void handle_patch_activity(HttpRes *res, HttpReq *req, Database &db, WebSocketMa
     }
     catch (std::exception &e)
     {
-        send_json(res, 401, nlohmann::json{{"error", e.what()}}.dump());
+        send_unauthorized(res, e);
         return;
     }
 

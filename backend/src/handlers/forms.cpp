@@ -165,7 +165,7 @@ void handle_post_activity_form(HttpRes *res, HttpReq *req, Database &db)
     }
     catch (std::exception &e)
     {
-        send_json(res, 401, nlohmann::json{{"error", e.what()}}.dump());
+        send_unauthorized(res, e);
         return;
     }
 
@@ -233,7 +233,7 @@ void handle_put_activity_form(HttpRes *res, HttpReq *req, Database &db)
     }
     catch (std::exception &e)
     {
-        send_json(res, 401, nlohmann::json{{"error", e.what()}}.dump());
+        send_unauthorized(res, e);
         return;
     }
 
@@ -657,7 +657,7 @@ void handle_post_form_template(HttpRes *res, HttpReq *req, Database &db)
     }
     catch (std::exception &e)
     {
-        send_json(res, 401, nlohmann::json{{"error", e.what()}}.dump());
+        send_unauthorized(res, e);
         return;
     }
 
@@ -727,7 +727,7 @@ void handle_put_form_template(HttpRes *res, HttpReq *req, Database &db)
     }
     catch (std::exception &e)
     {
-        send_json(res, 401, nlohmann::json{{"error", e.what()}}.dump());
+        send_unauthorized(res, e);
         return;
     }
 
