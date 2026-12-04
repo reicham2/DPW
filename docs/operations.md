@@ -370,7 +370,8 @@ Einstellungen (im Tab **Einstellungen**, gespeichert in PostgreSQL):
   egal); bei mehreren Treffern gilt der oberste Typ. Standard bei neuen Installationen:
   Schnuppertag («Schnupper», 13–16 Uhr), Plauschabig («Plauschabend», 18–21 Uhr),
   Aktivität («Aktivität», 13–16 Uhr). Diese **Standardtypen** gelten für jede Stufe.
-  Unter «Typen für» kann eine Stufe **eigene Typen** erhalten: Sie starten als Kopie
+  Die Typen sind aufklappbar nach **Standard für alle Stufen** und je Stufe
+  gegliedert; mit **Eigene Typen für diese Stufe** erhält eine Stufe eigene Typen: Sie starten als Kopie
   der Standardtypen und ersetzen sie danach für diese Stufe vollständig (mindestens
   ein Typ). Ausschalten führt die Stufe zu den Standardtypen zurück. Bestehende
   Installationen behalten nach dem Schema-Sync für alle Stufen die Standardtypen.
