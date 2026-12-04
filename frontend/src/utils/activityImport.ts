@@ -18,12 +18,20 @@ export interface ImportType {
 export interface ImportDepartmentCodes {
 	department: string;
 	codes: string[];
+	/** The Stufe's own activity types; null (or missing) means it uses the default types. */
+	types?: ImportType[] | null;
 }
 
 export interface ActivityImportConfig {
 	legend: ImportLegendEntry[];
+	/** Default types for every Stufe without its own. */
 	types: ImportType[];
 	departments: ImportDepartmentCodes[];
+}
+
+/** The activity types that apply to a Stufe: its own, or else the defaults. */
+export function typesForDepartment(config: ActivityImportConfig, department: string): ImportType[] {
+	return config.departments.find((m) => m.department === department)?.types ?? config.types;
 }
 
 export interface ActivityImportItem {
@@ -383,6 +391,10 @@ export function matchImportType(title: string, types: ImportType[]): ImportType 
 
 export interface PlannedDepartment {
 	department: string;
+	/** The Stufe's matching activity type and its times (Stufen can have their own types). */
+	typeName: string;
+	start_time: string;
+	end_time: string;
 	/** One of the Stufe's codes is in "Wer?": selected by default. Others can be ticked by hand. */
 	matched: boolean;
 	/** Already exists (same Stufe, date and title); the server skips it. */
@@ -396,10 +408,15 @@ export interface PlannedRow {
 	endDate: string | null;
 	title: string;
 	wer: string;
+	/** Type and times of the first offered Stufe; `mixedTypes` is set when the Stufen differ. */
 	typeName: string;
 	start_time: string;
 	end_time: string;
-	/** Every Stufe with import codes, in configured order; `matched` marks those named in "Wer?". */
+	mixedTypes: boolean;
+	/**
+	 * Every Stufe with import codes whose activity types match the title, in configured order;
+	 * `matched` marks those named in "Wer?".
+	 */
 	departments: PlannedDepartment[];
 	/** Codes in "Wer?" that are missing from the legend. */
 	unknownCodes: string[];
@@ -407,7 +424,7 @@ export interface PlannedRow {
 
 export interface ImportPlan {
 	rows: PlannedRow[];
-	/** Dated rows that match no activity type. */
+	/** Dated rows that match no activity type of any Stufe. */
 	skipped: DateListRow[];
 }
 
@@ -417,25 +434,40 @@ export function buildImportPlan(list: DateList, config: ActivityImportConfig, de
 	const rows: PlannedRow[] = [];
 	const skipped: DateListRow[] = [];
 	for (const row of list.rows) {
-		const type = matchImportType(row.title, config.types);
-		if (!type) {
+		const codes = werCodes(row.wer);
+		const departments: PlannedDepartment[] = [];
+		for (const m of mappings) {
+			const type = matchImportType(row.title, typesForDepartment(config, m.department));
+			if (!type) continue;
+			const matched = m.codes.some((code) => hasCode(codes, code));
+			departments.push({
+				department: m.department,
+				typeName: type.name,
+				start_time: type.start_time,
+				end_time: type.end_time,
+				matched,
+				duplicate: false,
+				selected: matched,
+			});
+		}
+		if (departments.length === 0) {
 			skipped.push(row);
 			continue;
 		}
-		const codes = werCodes(row.wer);
+		const [first] = departments;
 		rows.push({
 			rowNumber: row.rowNumber,
 			date: row.date,
 			endDate: row.endDate,
 			title: row.title,
 			wer: row.wer,
-			typeName: type.name,
-			start_time: type.start_time,
-			end_time: type.end_time,
-			departments: mappings.map((m) => {
-				const matched = m.codes.some((code) => hasCode(codes, code));
-				return { department: m.department, matched, duplicate: false, selected: matched };
-			}),
+			typeName: first.typeName,
+			start_time: first.start_time,
+			end_time: first.end_time,
+			mixedTypes: departments.some(
+				(d) => d.typeName !== first.typeName || d.start_time !== first.start_time || d.end_time !== first.end_time,
+			),
+			departments,
 			unknownCodes: codes.filter((code) => !hasCode(legendCodes, code)),
 		});
 	}
@@ -449,8 +481,8 @@ export function planCandidates(plan: ImportPlan): ActivityImportItem[] {
 		row.departments.map((d) => ({
 			title: row.title,
 			date: row.date,
-			start_time: row.start_time,
-			end_time: row.end_time,
+			start_time: d.start_time,
+			end_time: d.end_time,
 			department: d.department,
 		})),
 	);
@@ -475,8 +507,8 @@ export function selectedItems(plan: ImportPlan): ActivityImportItem[] {
 			.map((d) => ({
 				title: row.title,
 				date: row.date,
-				start_time: row.start_time,
-				end_time: row.end_time,
+				start_time: d.start_time,
+				end_time: d.end_time,
 				department: d.department,
 			})),
 	);

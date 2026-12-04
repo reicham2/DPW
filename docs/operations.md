@@ -304,6 +304,16 @@ Publizierende Benutzer laden die Auswahl ueber
 `GET /activities/:id/event-template-context`, das die konkrete Aktivitaet mit
 `event_publish_scope` prueft; Vorlagenverwaltung ist dafuer nicht erforderlich.
 
+Das Zeitfenster des Website-Events kommt aus Datum, Start- und Endzeit der
+Aktivitaet (bei jedem erneuten Veroeffentlichen aktualisiert; eine Endzeit vor
+der Startzeit endet am Folgetag). EventON liest `evcal_srow`/`evcal_erow` als
+Wanduhrzeit in UTC; 14:00 wird deshalb im Sommer wie im Winter als 14:00 UTC
+gesendet ([Umrechnung](../backend/src/utils/activity_helpers.cpp)). WordPress
+uebernimmt diese Felder nur, wenn sie fuer die REST-API registriert sind. Fehlen
+sie in der Antwort, zeigt die Website die EventON-Standardzeit; das Backend
+protokolliert dann `did not store evcal_srow/evcal_erow` und markiert den
+Audit-Ausgang als `unknown`.
+
 Der Schema-Sync ergaenzt `event_templates.name` und `is_default`, entfernt
 die bisherige Eindeutigkeit der Stufe und erhaelt bestehende IDs, Zeitstempel,
 Titel/Inhalte sowie Event-Veröffentlichungen. Alte Vorlagen heissen
@@ -359,7 +369,11 @@ Einstellungen (im Tab **Einstellungen**, gespeichert in PostgreSQL):
   passt, wenn die Spalte «Aktivität» den Suchbegriff enthält (Gross-/Kleinschreibung
   egal); bei mehreren Treffern gilt der oberste Typ. Standard bei neuen Installationen:
   Schnuppertag («Schnupper», 13–16 Uhr), Plauschabig («Plauschabend», 18–21 Uhr),
-  Aktivität («Aktivität», 13–16 Uhr).
+  Aktivität («Aktivität», 13–16 Uhr). Diese **Standardtypen** gelten für jede Stufe.
+  Unter «Typen für» kann eine Stufe **eigene Typen** erhalten: Sie starten als Kopie
+  der Standardtypen und ersetzen sie danach für diese Stufe vollständig (mindestens
+  ein Typ). Ausschalten führt die Stufe zu den Standardtypen zurück. Bestehende
+  Installationen behalten nach dem Schema-Sync für alle Stufen die Standardtypen.
 - **Legende**: Codes der Spalte «Wer?» (Standard: PI, P, W, B, PIL, PL, WL, BL,
   AL, StL, L, ER, E, Präs, APV). In der Excel-Datei ist die Legende ein Bild und
   wird daher hier gepflegt.
@@ -372,7 +386,11 @@ Die Standards werden nur angelegt, wenn die Import-Tabellen neu entstehen;
 gelöschte Codes, Typen oder Zuordnungen legt ein späterer Schema-Sync nicht neu an.
 
 Vor dem Import zeigt eine Tabelle pro Termin (Datum, Titel, Typ/Zeit, «Wer?») und
-Stufe, welche Aktivitäten erstellt werden, mit Totalen pro Stufe. Angewählt sind
+Stufe, welche Aktivitäten erstellt werden, mit Totalen pro Stufe. Jede Stufe wird
+mit ihren eigenen Typen geprüft: Unterscheiden sich die Zeiten, steht «je nach
+Stufe» und die Zeit in der Stufenspalte; passt kein Typ einer Stufe, wird sie für
+diesen Termin nicht angeboten («–»). Nicht passend ist ein Termin erst, wenn er zu
+keiner Stufe passt. Angewählt sind
 die Stufen laut «Wer?»; einzelne Einträge sind abwählbar, und weitere Stufen mit
 Import-Codes lassen sich per Klick zusätzlich anwählen. Nicht passende Termine sind aufklappbar aufgelistet,
 unbekannte Codes werden gemeldet. Eine Aktivität gilt als bereits vorhanden, wenn

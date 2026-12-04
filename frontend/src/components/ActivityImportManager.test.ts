@@ -163,9 +163,34 @@ describe('ActivityImportManager', () => {
     await flushPromises()
     const [, init] = calls('/api/admin/activity-import/config').find(([, i]) => i?.method === 'PUT')!
     const saved = JSON.parse(String(init.body))
-    expect(saved.departments).toContainEqual({ department: 'Allgemein', codes: ['L'] })
+    expect(saved.departments).toContainEqual({ department: 'Allgemein', codes: ['L'], types: null })
     expect(saved.types.map((t: { name: string }) => t.name)).toEqual(['Schnuppertag', 'Plauschabig', 'Aktivität'])
     expect(wrapper.text()).toContain('Einstellungen gespeichert')
+  })
+
+  it('gives a Stufe its own types, starting from the defaults', async () => {
+    wrapper = mount(ActivityImportManager)
+    await flushPromises()
+    await wrapper.findAll('.subnav-btn')[2].trigger('click')
+    await wrapper.get('[data-testid="types-owner"]').setValue('Biber')
+    expect(wrapper.text()).toContain('Biber verwendet die Standardtypen')
+    await wrapper.get('[data-testid="own-types"]').setValue(true)
+    const rows = wrapper.findAll('[data-testid="types-table"] tbody tr')
+    expect(rows).toHaveLength(3)
+    await rows[2].findAll('input')[2].setValue('09:30')
+    await rows[0].get('.btn-delete').trigger('click')
+    await wrapper.get('[data-testid="types-owner"]').setValue('')
+    expect(wrapper.findAll('[data-testid="types-table"] tbody tr')[2].findAll('input')[2].element).toHaveProperty('value', '13:00')
+    await wrapper.findAll('button').find(b => b.text() === 'Einstellungen speichern')!.trigger('click')
+    await flushPromises()
+    const [, init] = calls('/api/admin/activity-import/config').find(([, i]) => i?.method === 'PUT')!
+    const saved = JSON.parse(String(init.body))
+    const biber = saved.departments.find((m: { department: string }) => m.department === 'Biber')
+    expect(biber.codes).toEqual(['B'])
+    expect(biber.types.map((t: { name: string; start_time: string }) => `${t.name} ${t.start_time}`))
+      .toEqual(['Plauschabig 18:00', 'Aktivität 09:30'])
+    expect(saved.types).toHaveLength(3)
+    expect(saved.departments.find((m: { department: string }) => m.department === 'Pfadi').types).toBeNull()
   })
 
   it('publishes imported activities as Events when chosen and warns about Stufen without default template', async () => {

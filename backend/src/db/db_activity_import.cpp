@@ -2,7 +2,9 @@
 #include "utils/activity_import.hpp"
 #include "json.hpp"
 
+#include <algorithm>
 #include <cstdlib>
+#include <iterator>
 #include <stdexcept>
 #include <string>
 
@@ -90,7 +92,29 @@ ActivityImportConfig Database::get_activity_import_config()
                        "GROUP BY m.department ORDER BY m.department",
                        0, nullptr, "get_activity_import_config departments");
     for (int i = 0; i < PQntuples(r); ++i)
-        config.departments.push_back({value_or_empty(r, i, 0), parse_pg_array(PQgetvalue(r, i, 1))});
+        config.departments.push_back({value_or_empty(r, i, 0), parse_pg_array(PQgetvalue(r, i, 1)), std::nullopt});
+    PQclear(r);
+
+    // A Stufe with own types uses only those; the others use config.types.
+    r = query_or_throw(conn_,
+                       "SELECT department, name, pattern, start_time, end_time, enabled "
+                       "FROM activity_import_department_types ORDER BY department, sort_order, created_at, name",
+                       0, nullptr, "get_activity_import_config department types");
+    for (int i = 0; i < PQntuples(r); ++i)
+    {
+        const std::string department = value_or_empty(r, i, 0);
+        auto mapping = std::find_if(config.departments.begin(), config.departments.end(),
+                                    [&](const ActivityImportDepartmentCodes &m) { return m.department == department; });
+        if (mapping == config.departments.end())
+        {
+            config.departments.push_back({department, {}, std::nullopt});
+            mapping = std::prev(config.departments.end());
+        }
+        if (!mapping->types)
+            mapping->types.emplace();
+        mapping->types->push_back({value_or_empty(r, i, 1), value_or_empty(r, i, 2), value_or_empty(r, i, 3),
+                                   value_or_empty(r, i, 4), value_or_empty(r, i, 5) == "t"});
+    }
     PQclear(r);
     return config;
 }
@@ -106,11 +130,23 @@ void Database::replace_activity_import_config(const ActivityImportConfig &config
         types.push_back({{"name", type.name}, {"pattern", type.pattern}, {"start_time", type.start_time},
                          {"end_time", type.end_time}, {"enabled", type.enabled}});
     nlohmann::json departments = nlohmann::json::array();
+    nlohmann::json department_types = nlohmann::json::array();
     for (const auto &mapping : config.departments)
+    {
         departments.push_back({{"department", mapping.department}, {"codes", mapping.codes}});
+        if (!mapping.types)
+            continue;
+        int order = 0;
+        for (const auto &type : *mapping.types)
+            department_types.push_back({{"department", mapping.department}, {"name", type.name},
+                                        {"pattern", type.pattern}, {"start_time", type.start_time},
+                                        {"end_time", type.end_time}, {"enabled", type.enabled},
+                                        {"sort_order", order++}});
+    }
     const std::string legend_json = legend.dump();
     const std::string types_json = types.dump();
     const std::string departments_json = departments.dump();
+    const std::string department_types_json = department_types.dump();
 
     exec_or_throw(conn_, "BEGIN", "replace_activity_import_config BEGIN");
     try
@@ -118,6 +154,8 @@ void Database::replace_activity_import_config(const ActivityImportConfig &config
         exec_or_throw(conn_, "DELETE FROM activity_import_department_codes", "replace_activity_import_config clear mappings");
         exec_or_throw(conn_, "DELETE FROM activity_import_legend", "replace_activity_import_config clear legend");
         exec_or_throw(conn_, "DELETE FROM activity_import_types", "replace_activity_import_config clear types");
+        exec_or_throw(conn_, "DELETE FROM activity_import_department_types",
+                      "replace_activity_import_config clear department types");
 
         const char *legend_params[1] = {legend_json.c_str()};
         PQclear(query_or_throw(conn_,
@@ -141,6 +179,15 @@ void Database::replace_activity_import_config(const ActivityImportConfig &config
                                "FROM jsonb_array_elements($1::jsonb) AS d, jsonb_array_elements_text(d->'codes') AS c "
                                "ON CONFLICT DO NOTHING",
                                1, department_params, "replace_activity_import_config departments"));
+
+        const char *department_type_params[1] = {department_types_json.c_str()};
+        PQclear(query_or_throw(conn_,
+                               "INSERT INTO activity_import_department_types "
+                               "(department, name, pattern, start_time, end_time, enabled, sort_order) "
+                               "SELECT e->>'department', e->>'name', e->>'pattern', e->>'start_time', e->>'end_time', "
+                               "       (e->>'enabled')::boolean, (e->>'sort_order')::int "
+                               "FROM jsonb_array_elements($1::jsonb) AS t(e)",
+                               1, department_type_params, "replace_activity_import_config department types"));
         exec_or_throw(conn_, "COMMIT", "replace_activity_import_config COMMIT");
     }
     catch (...)

@@ -17,6 +17,7 @@ import {
   selectedItems,
   type ActivityImportConfig,
   type DateList,
+  type ImportType,
   type ImportPlan,
   type PlannedDepartment,
   type PlannedRow,
@@ -72,7 +73,7 @@ const showSkipped = ref(false)
 const publishEvents = ref(false)
 
 const planDepartments = computed(() => {
-  const mapped = config.value?.departments.map(m => m.department) ?? []
+  const mapped = config.value?.departments.filter(m => m.codes.length > 0).map(m => m.department) ?? []
   return departmentNames.value.filter(name => mapped.includes(name))
 })
 
@@ -306,15 +307,35 @@ function addLegendEntry() {
   draft.value?.legend.push({ code: '', label: '' })
 }
 
+// Which type list the table edits: '' for the default types, else a Stufe.
+const typesOwner = ref('')
+
+function ownTypes(department: string): ImportType[] | null {
+  return draft.value?.departments.find(m => m.department === department)?.types ?? null
+}
+
+const editedTypes = computed<ImportType[] | null>(() =>
+  typesOwner.value ? ownTypes(typesOwner.value) : draft.value?.types ?? null)
+
+function setOwnTypes(department: string, own: boolean) {
+  if (!draft.value) return
+  let mapping = draft.value.departments.find(m => m.department === department)
+  if (!mapping) {
+    mapping = { department, codes: [] }
+    draft.value.departments.push(mapping)
+  }
+  // A Stufe starts from a copy of the default types and can then be changed on its own.
+  mapping.types = own ? (JSON.parse(JSON.stringify(draft.value.types)) as ImportType[]) : null
+}
+
 function addType() {
-  draft.value?.types.push({ name: '', pattern: '', start_time: '13:00', end_time: '16:00', enabled: true })
+  editedTypes.value?.push({ name: '', pattern: '', start_time: '13:00', end_time: '16:00', enabled: true })
 }
 
 function moveType(index: number, delta: number) {
-  if (!draft.value) return
+  const types = editedTypes.value
   const target = index + delta
-  if (target < 0 || target >= draft.value.types.length) return
-  const types = draft.value.types
+  if (!types || target < 0 || target >= types.length) return
   ;[types[index], types[target]] = [types[target], types[index]]
 }
 
@@ -329,7 +350,8 @@ async function saveSettings() {
       types: draft.value.types,
       departments: draft.value.departments
         .filter(m => departmentNames.value.includes(m.department))
-        .map(m => ({ department: m.department, codes: m.codes.filter(Boolean) })),
+        .map(m => ({ department: m.department, codes: m.codes.filter(Boolean), types: m.types ?? null }))
+        .filter(m => m.codes.length > 0 || m.types),
     }
     config.value = await api.saveConfig(payload)
     draft.value = JSON.parse(JSON.stringify(config.value)) as ActivityImportConfig
@@ -432,6 +454,7 @@ async function saveSettings() {
 
         <p v-if="plan.rows.length" class="muted">
           Angewählt sind die Stufen laut «Wer?». Weitere Stufen lassen sich per Klick ebenfalls importieren.
+          «–» heisst: Kein Aktivitätstyp dieser Stufe passt zum Titel.
         </p>
         <div v-if="plan.rows.length" class="table-wrap">
           <table class="plan-table" data-testid="import-plan">
@@ -453,7 +476,8 @@ async function saveSettings() {
                   <span v-if="row.endDate" class="muted">bis {{ formatImportDate(row.endDate) }}</span>
                 </td>
                 <td>{{ row.title }}</td>
-                <td class="nowrap">{{ row.typeName }}<br /><span class="muted">{{ row.start_time }}–{{ row.end_time }}</span></td>
+                <td v-if="row.mixedTypes" class="nowrap muted">je nach Stufe</td>
+                <td v-else class="nowrap">{{ row.typeName }}<br /><span class="muted">{{ row.start_time }}–{{ row.end_time }}</span></td>
                 <td class="muted">{{ row.wer || '—' }}</td>
                 <td v-for="department in planDepartments" :key="department" class="dept-col">
                   <template v-if="cellFor(row, department)">
@@ -467,6 +491,9 @@ async function saveSettings() {
                       @change="cellFor(row, department)!.selected = ($event.target as HTMLInputElement).checked"
                       :aria-label="`${row.title} am ${formatImportDate(row.date)} für ${department} erstellen`"
                     />
+                    <span v-if="row.mixedTypes" class="cell-time muted">
+                      {{ cellFor(row, department)!.start_time }}–{{ cellFor(row, department)!.end_time }}
+                    </span>
                   </template>
                   <span v-else class="state state--none" aria-label="nicht erstellt">–</span>
                 </td>
@@ -597,28 +624,50 @@ async function saveSettings() {
       <p class="section-desc">
         Ein Termin wird importiert, wenn seine Spalte «Aktivität» den Suchbegriff enthält (Gross-/Kleinschreibung egal).
         Passen mehrere Typen, gilt der oberste. Der Titel ist der Text aus der Spalte «Aktivität»; nur Titel, Datum,
-        Start- und Endzeit werden ausgefüllt.
+        Start- und Endzeit werden ausgefüllt. Jede Stufe verwendet die Standardtypen, ausser sie hat eigene Typen.
       </p>
-      <div class="table-wrap">
-        <table class="plan-table settings-table">
+      <div class="types-owner">
+        <label for="types-owner">Typen für</label>
+        <select id="types-owner" v-model="typesOwner" class="form-input" data-testid="types-owner">
+          <option value="">Standard (alle Stufen)</option>
+          <option v-for="department in departmentNames" :key="department" :value="department">
+            {{ department }}{{ ownTypes(department) ? ' – eigene Typen' : '' }}
+          </option>
+        </select>
+        <label v-if="typesOwner" class="own-types-toggle">
+          <input
+            type="checkbox"
+            :checked="ownTypes(typesOwner) !== null"
+            data-testid="own-types"
+            @change="setOwnTypes(typesOwner, ($event.target as HTMLInputElement).checked)"
+          />
+          Eigene Typen für diese Stufe
+        </label>
+      </div>
+      <p v-if="!editedTypes" class="empty-hint">
+        {{ typesOwner }} verwendet die Standardtypen. Mit «Eigene Typen für diese Stufe» erhält sie eine eigene Kopie,
+        die sich unabhängig anpassen lässt.
+      </p>
+      <div v-if="editedTypes" class="table-wrap">
+        <table class="plan-table settings-table" data-testid="types-table">
           <thead><tr><th>Reihenfolge</th><th>Name</th><th>Suchbegriff</th><th>Start</th><th>Ende</th><th>Aktiv</th><th></th></tr></thead>
           <tbody>
-            <tr v-for="(type, index) in draft.types" :key="index">
+            <tr v-for="(type, index) in editedTypes" :key="index">
               <td class="nowrap">
                 <button type="button" class="icon-btn" :disabled="index === 0" aria-label="Nach oben" @click="moveType(index, -1)"><ArrowUp :size="14" /></button>
-                <button type="button" class="icon-btn" :disabled="index === draft.types.length - 1" aria-label="Nach unten" @click="moveType(index, 1)"><ArrowDown :size="14" /></button>
+                <button type="button" class="icon-btn" :disabled="index === editedTypes.length - 1" aria-label="Nach unten" @click="moveType(index, 1)"><ArrowDown :size="14" /></button>
               </td>
               <td><input v-model="type.name" class="form-input" aria-label="Name" /></td>
               <td><input v-model="type.pattern" class="form-input" aria-label="Suchbegriff" /></td>
               <td><input v-model="type.start_time" type="time" class="form-input" aria-label="Startzeit" /></td>
               <td><input v-model="type.end_time" type="time" class="form-input" aria-label="Endzeit" /></td>
               <td><input v-model="type.enabled" type="checkbox" aria-label="Aktiv" /></td>
-              <td><button type="button" class="btn-delete" @click="draft.types.splice(index, 1)">Entfernen</button></td>
+              <td><button type="button" class="btn-delete" @click="editedTypes.splice(index, 1)">Entfernen</button></td>
             </tr>
           </tbody>
         </table>
       </div>
-      <button type="button" class="btn-add" @click="addType">+ Aktivitätstyp hinzufügen</button>
+      <button v-if="editedTypes" type="button" class="btn-add" @click="addType">+ Aktivitätstyp hinzufügen</button>
 
       <h3>Stufen</h3>
       <p class="section-desc">
@@ -759,6 +808,9 @@ async function saveSettings() {
   border: 1.5px solid var(--border-strong); border-radius: 6px; background: var(--bg-surface); color: var(--text-secondary); cursor: pointer;
 }
 .icon-btn:disabled { opacity: 0.35; cursor: default; }
+.types-owner { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 0.88rem; color: var(--text-secondary); }
+.own-types-toggle { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.cell-time { display: block; font-size: 0.75rem; }
 
 .dept-mapping { display: flex; flex-direction: column; gap: 8px; }
 .dept-mapping-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 14px; background: var(--card-bg); border-radius: 10px; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.06); }

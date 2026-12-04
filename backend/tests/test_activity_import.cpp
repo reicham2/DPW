@@ -84,6 +84,46 @@ TEST(activity_import_config_rejects_invalid_input)
     ASSERT_FALSE(parse_activity_import_config(nlohmann::json::object(), kDepartments, error).has_value());
 }
 
+TEST(activity_import_config_department_types)
+{
+    std::string error;
+    auto config_json = valid_config();
+    config_json["departments"][0]["types"] = {
+        {{"name", "Pfadi-Aktivität"}, {"pattern", " Aktivität "}, {"start_time", "14:00"}, {"end_time", "17:00"}}};
+    // A Stufe with own types but no codes is kept so its types are not lost.
+    config_json["departments"][1]["types"] = {
+        {{"name", "Biber"}, {"pattern", "Biber"}, {"start_time", "09:00"}, {"end_time", "11:00"}, {"enabled", false}}};
+    config_json["departments"].push_back({{"department", "Wölfe"}, {"codes", {"W"}}, {"types", nullptr}});
+    auto config = parse_activity_import_config(config_json, kDepartments, error);
+    ASSERT_TRUE(config.has_value());
+    ASSERT_EQ(config->departments.size(), static_cast<std::size_t>(3));
+    ASSERT_TRUE(config->departments[0].types.has_value());
+    ASSERT_STR_EQ(config->departments[0].types->at(0).pattern, "Aktivität");
+    ASSERT_STR_EQ(config->departments[0].types->at(0).start_time, "14:00");
+    ASSERT_TRUE(config->departments[1].codes.empty());
+    ASSERT_FALSE(config->departments[1].types->at(0).enabled);
+    ASSERT_FALSE(config->departments[2].types.has_value()); // uses the default types
+
+    auto json = activity_import_config_to_json(*config);
+    ASSERT_STR_EQ(json["departments"][0]["types"][0]["name"].get<std::string>(), "Pfadi-Aktivität");
+    ASSERT_TRUE(json["departments"][2]["types"].is_null());
+
+    auto empty_own = valid_config();
+    empty_own["departments"][0]["types"] = nlohmann::json::array();
+    ASSERT_FALSE(parse_activity_import_config(empty_own, kDepartments, error).has_value());
+    ASSERT_TRUE(error.find("Pfadi") != std::string::npos);
+
+    auto reversed_own = valid_config();
+    reversed_own["departments"][0]["types"] = {
+        {{"name", "Abend"}, {"pattern", "Abend"}, {"start_time", "21:00"}, {"end_time", "18:00"}}};
+    ASSERT_FALSE(parse_activity_import_config(reversed_own, kDepartments, error).has_value());
+    ASSERT_TRUE(error.find("Stufe «Pfadi»") != std::string::npos);
+
+    auto not_a_list = valid_config();
+    not_a_list["departments"][0]["types"] = "Aktivität";
+    ASSERT_FALSE(parse_activity_import_config(not_a_list, kDepartments, error).has_value());
+}
+
 TEST(activity_import_items_validate_and_collapse)
 {
     std::string error;

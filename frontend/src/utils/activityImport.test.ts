@@ -10,6 +10,7 @@ import {
 	planCandidates,
 	readFirstWorksheet,
 	selectedItems,
+	typesForDepartment,
 	werCodes,
 	type ActivityImportConfig,
 } from './activityImport';
@@ -158,6 +159,57 @@ describe('buildImportPlan', () => {
 		expect(selectedItems(plan)).toHaveLength(41);
 		plan.rows[0].departments[1].selected = false;
 		expect(selectedItems(plan)).toHaveLength(40);
+	});
+
+	it('uses a Stufe\'s own activity types instead of the defaults', () => {
+		const config = defaultConfig();
+		// Biber: Aktivitäten in the morning, no Plauschabende; the other Stufen keep the defaults.
+		config.departments[2].types = [
+			{ name: 'Biberaktivität', pattern: 'Aktivität', start_time: '09:30', end_time: '11:30', enabled: true },
+		];
+		expect(typesForDepartment(config, 'Biber')[0].name).toBe('Biberaktivität');
+		expect(typesForDepartment(config, 'Pfadi')).toBe(config.types);
+		expect(typesForDepartment(config, 'Allgemein')).toBe(config.types);
+
+		const { plan } = planFor(config);
+		const first = plan.rows.find((r) => r.date === '2027-01-23')!;
+		expect(first.mixedTypes).toBe(true);
+		expect(first.departments.map((d) => [d.department, d.typeName, d.start_time, d.end_time])).toEqual([
+			['Pfadi', 'Aktivität', '13:00', '16:00'],
+			['Wölfe', 'Aktivität', '13:00', '16:00'],
+			['Biber', 'Biberaktivität', '09:30', '11:30'],
+		]);
+		expect(selectedItems(plan).filter((i) => i.date === '2027-01-23' && i.department === 'Biber')).toEqual([
+			{ title: 'Aktivität', date: '2027-01-23', start_time: '09:30', end_time: '11:30', department: 'Biber' },
+		]);
+		expect(planCandidates(plan).find((i) => i.date === '2027-01-23' && i.department === 'Biber')?.start_time).toBe(
+			'09:30',
+		);
+
+		// No Biber type matches "Plauschabend" or "Schnupper": Biber is not offered there.
+		const plausch = plan.rows.find((r) => r.date === '2027-04-15')!;
+		expect(plausch.mixedTypes).toBe(false);
+		expect(plausch.departments.map((d) => d.department)).toEqual(['Pfadi', 'Wölfe']);
+		expect(plan.rows.find((r) => r.date === '2027-03-13')!.departments.map((d) => d.department)).toEqual([
+			'Pfadi',
+			'Wölfe',
+		]);
+	});
+
+	it('skips a date only when no Stufe has a matching type', () => {
+		const config = defaultConfig();
+		config.types = config.types.filter((t) => t.name !== 'Plauschabig');
+		config.departments[1].types = [
+			{ name: 'Wolfsabend', pattern: 'Plauschabend', start_time: '18:30', end_time: '20:30', enabled: true },
+		];
+		const { plan } = planFor(config);
+		const plausch = plan.rows.find((r) => r.date === '2027-10-07')!;
+		expect(plausch.departments.map((d) => [d.department, d.start_time, d.matched])).toEqual([['Wölfe', '18:30', false]]);
+		expect(plan.rows.find((r) => r.date === '2027-01-23')!.departments.map((d) => d.department)).toEqual([
+			'Pfadi',
+			'Biber',
+		]);
+		expect(planFor({ ...defaultConfig(), types: [] }).plan.rows).toHaveLength(0);
 	});
 
 	it('offers Stufen not named in Wer? unselected so they can be added by hand', () => {
