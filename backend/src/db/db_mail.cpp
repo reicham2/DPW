@@ -547,7 +547,8 @@ bool Database::update_event_publication_wp_id(const std::string &activity_id, co
     PGresult *res = PQexecParams(conn_,
                                  "UPDATE event_publications SET wp_event_id = $1 WHERE activity_id = $2",
                                  2, nullptr, params, nullptr, nullptr, 0);
-    bool ok = PQresultStatus(res) == PGRES_COMMAND_OK;
+    // False also when the publication is gone (e.g. its activity was deleted meanwhile).
+    bool ok = PQresultStatus(res) == PGRES_COMMAND_OK && std::string(PQcmdTuples(res)) != "0";
     PQclear(res);
     return ok;
 }
