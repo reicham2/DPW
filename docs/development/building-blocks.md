@@ -15,6 +15,7 @@ rather than relying on this summary. General rules are in the
 | Save edits automatically | `useAutosave` + `useSavedIndicator` | [useAutosave.ts](../../frontend/src/composables/useAutosave.ts), [useSavedIndicator.ts](../../frontend/src/composables/useSavedIndicator.ts) |
 | Keep an unsaved draft locally | `localStorage` draft, key `dpw:<feature>-draft:<id>` | `MailComposerPage.vue`, `EventTemplatePage.vue` |
 | Open a dialog / popup | Global `.modal-backdrop` / `.modal*` classes | [main.css](../../frontend/src/assets/main.css) ("Modal Dialog (shared)") |
+| Collapse per-item settings | Header button with `aria-expanded` + `ChevronRight`/`ChevronDown` | see [design guidelines](design-guidelines.md#collapsible-sections) |
 | Ask "really delete?" | `window.confirm(...)` or a `.modal--danger` dialog | see [dialogs](#dialogs-and-popups) |
 | Notify a user | `deliver_notification` (stores + WebSocket + web push + mail) | [notification_delivery.hpp](../../backend/src/infra/notification_delivery.hpp) |
 | Update other open browsers | WebSocket events | [ws_manager.hpp](../../backend/src/infra/ws_manager.hpp), [useWebSocket.ts](../../frontend/src/composables/useWebSocket.ts) |

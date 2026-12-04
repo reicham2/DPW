@@ -3,7 +3,8 @@
 How new features are built in DPWeb. Follow this for every change, including
 AI-generated ones, so the codebase keeps one consistent shape. For **which
 existing helper to use** (saving, dialogs, notifications, live updates, …) see
-[building blocks](building-blocks.md); for documentation see the
+[building blocks](building-blocks.md); for how screens look and behave see the
+[design guidelines](design-guidelines.md); for documentation see the
 [documentation guide](documentation-guide.md).
 
 ## Ground rules
@@ -121,6 +122,8 @@ feature truly does not touch that layer.
 
 ### 5. Frontend UI
 
+- Follow the [design guidelines](design-guidelines.md) and run their
+  hand-off checklist.
 - `<script setup lang="ts">` single-file components.
 - Use the shared building blocks: `ErrorAlert` for errors, global `.modal*` and
   `.btn-*` classes for dialogs and buttons, `useAutosave` for edit forms, icons
@@ -163,6 +166,7 @@ Copy into the PR description and tick what applies:
 - [ ] Audit label added for new mutating routes
 - [ ] Cache invalidated / WebSocket event sent where other clients show the data
 - [ ] Frontend uses composable + `apiFetch`, `ErrorAlert`, shared modal/button classes
+- [ ] UI follows the [design guidelines](design-guidelines.md) (states, mobile, dark mode)
 - [ ] Tests for the new behaviour, including a denied/invalid case
 - [ ] Documentation impact decided per the documentation guide
 - [ ] `node scripts/check-docs.mjs` and `node --test scripts/check-docs.test.mjs` pass
