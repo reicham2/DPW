@@ -150,3 +150,33 @@ std::string format_date_short_de(const std::string &iso_date)
         return iso_date;
     return iso_date.substr(8, 2) + "." + iso_date.substr(5, 2) + "." + iso_date.substr(0, 4);
 }
+
+std::string sanitize_for_log(std::string_view text, size_t max_bytes)
+{
+    std::string out;
+    out.reserve(std::min(text.size(), max_bytes) + 4);
+    for (unsigned char c : text)
+    {
+        if (out.size() >= max_bytes)
+        {
+            // Do not leave a partial UTF-8 sequence before the marker.
+            while (!out.empty() && (static_cast<unsigned char>(out.back()) & 0xC0) == 0x80)
+                out.pop_back();
+            if (!out.empty() && (static_cast<unsigned char>(out.back()) & 0x80))
+                out.pop_back();
+            out += "...";
+            return out;
+        }
+        if (c < 0x20 || c == 0x7F)
+        {
+            char escaped[5];
+            std::snprintf(escaped, sizeof escaped, "\\x%02x", c);
+            out += escaped;
+        }
+        else
+        {
+            out += static_cast<char>(c);
+        }
+    }
+    return out;
+}

@@ -836,7 +836,7 @@ void handle_get_activity_expected_weather(HttpRes *res, HttpReq *req, Database &
                 }
                 catch (const std::exception &e)
                 {
-                    fprintf(stderr, "[weather] fetch failed for activity %s: %s\n", id.c_str(), e.what());
+                    fprintf(stderr, "[weather] fetch failed for activity %s: %s\n", sanitize_for_log(id).c_str(), sanitize_for_log(e.what()).c_str());
                     weather_error = "weather-fetch-failed";
                 }
                 catch (...)

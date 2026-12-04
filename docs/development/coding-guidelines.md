@@ -101,7 +101,8 @@ feature truly does not touch that layer.
    6. Respond with `send_json`. Wrap the body in `try/catch` and use
       `send_internal_error(res, "<context>", e)` — it logs the detail and returns a
       generic message. Rejected tokens use `send_unauthorized(res, e)`. Never send
-      `e.what()` to the client.
+      `e.what()` to the client, and pass text that may contain request data
+      through `sanitize_for_log()` before logging it.
 4. Mutations (`POST`/`PUT`/`PATCH`/`DELETE`) are journaled automatically. Add a
    German label for the new route in
    [infra/audit_actions.cpp](../../backend/src/infra/audit_actions.cpp); otherwise
