@@ -893,3 +893,21 @@ TEST(parse_activity_input_department_empty_string_kept)
     ASSERT_TRUE(input.department.has_value());
     ASSERT_STR_EQ(*input.department, "");
 }
+
+TEST(sanitize_for_log_escapes_control_characters)
+{
+    // A forged JWT kid must not be able to start a new log line.
+    ASSERT_STR_EQ(sanitize_for_log("JWT kid not found in JWKS: x\r\n[auth] fake entry"),
+                  std::string("JWT kid not found in JWKS: x\\x0d\\x0a[auth] fake entry"));
+    ASSERT_STR_EQ(sanitize_for_log(std::string("a\tb\x1b[31mc\x7f", 10)), std::string("a\\x09b\\x1b[31mc\\x7f"));
+    ASSERT_STR_EQ(sanitize_for_log("Grüße — ok"), std::string("Grüße — ok"));
+}
+
+TEST(sanitize_for_log_caps_length_at_utf8_boundary)
+{
+    ASSERT_STR_EQ(sanitize_for_log("abcdef", 4), std::string("abcd..."));
+    ASSERT_STR_EQ(sanitize_for_log("abcd", 4), std::string("abcd"));
+    // "ü" is two bytes; cutting after its first byte must drop it entirely.
+    ASSERT_STR_EQ(sanitize_for_log("abcü", 4), std::string("abc..."));
+    ASSERT_EQ(sanitize_for_log(std::string(1000, 'x')).size(), static_cast<size_t>(303));
+}
