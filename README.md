@@ -427,15 +427,17 @@ diagnostics.
 
 ## Keeping this documentation accurate
 
-All contributors, including AI agents, must follow [AGENTS.md](AGENTS.md).
-Copilot also discovers [.github/copilot-instructions.md](.github/copilot-instructions.md);
+All contributors, including AI agents, must follow [AGENTS.md](AGENTS.md) and the
+[development guides](docs/development/coding-guidelines.md) it links (coding
+recipe, reusable building blocks, documentation rules). Claude Code loads it via
+[CLAUDE.md](CLAUDE.md); Copilot also discovers [.github/copilot-instructions.md](.github/copilot-instructions.md);
 the [PR template](.github/pull_request_template.md) requires a documentation-impact
 explanation, including why no change is warranted when appropriate.
 
 The **Documentation Contract** CI job compares the generated reference with source,
 requires supported app-setting ENV names in `.env.example`, checks documented
 Make/npm/script names and inline local Markdown links/heading anchors in the
-README, operator reference, shared AI instructions and PR template. It runs on every
+README, operator reference, shared AI instructions, development guides and PR template. It runs on every
 CI event and gates integration/image publication; it does not merely require a
 README file to be touched. Regeneration is local and uses Node built-ins plus
 Compose config, with no external AI service, network link checker or real secrets.
