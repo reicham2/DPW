@@ -61,6 +61,7 @@ set(INFRA_SOURCES
     src/infra/graph.cpp
     src/infra/wp_client.cpp
     src/infra/web_push.cpp
+    src/infra/notification_delivery.cpp
     src/infra/activity_reminders.cpp
     src/infra/midata_client.cpp
     src/infra/weather_client.cpp
@@ -173,6 +174,7 @@ if (BUILD_TESTS)
         tests/test_stubs.cpp
         tests/test_cron_scheduler.cpp
         tests/test_activity_import.cpp
+        tests/test_notification_delivery.cpp
         src/infra/cron_scheduler.cpp
         src/utils/strings.cpp
         src/utils/permissions.cpp
@@ -182,6 +184,7 @@ if (BUILD_TESTS)
         src/utils/activity_import.cpp
         src/infra/auth.cpp
         src/infra/audit_actions.cpp
+        src/infra/notification_delivery.cpp
         src/infra/midata_client.cpp
         src/infra/weather_client.cpp
     )
@@ -189,7 +192,17 @@ if (BUILD_TESTS)
     target_include_directories(run_tests PRIVATE
         src/
         deps/
+        ${UWEBSOCKETS_DIR}/src
+        ${USOCKETS_DIR}/src
         ${PQ_INCLUDE}
+        ${UV_INCLUDE}
+    )
+
+    # Same uWebSockets configuration as the server, so shared headers parse identically.
+    target_compile_definitions(run_tests PRIVATE
+        LIBUS_USE_LIBUV=1
+        LIBUS_USE_OPENSSL=1
+        UWS_HTTPRESPONSE_NO_WRITEMARK=0
     )
 
     target_link_libraries(run_tests PRIVATE

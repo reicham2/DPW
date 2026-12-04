@@ -1,4 +1,5 @@
 #include "handlers/handler_deps.hpp"
+#include "infra/notification_delivery.hpp"
 #include "infra/audit.hpp"
 
 #include <algorithm>
@@ -1093,63 +1094,43 @@ void handle_post_send_mail(HttpRes *res, HttpReq *req, Database &db, WebSocketMa
                             bool is_same_department = activity->department && u.department && *activity->department == *u.department;
 
                             if (is_own_activity && u.notify_mail_own_activity) {
-                                auto note = db.create_notification(
-                                    u.id,
-                                    "mail_own_activity",
-                                    "Mail für deine Aktivität versendet",
-                                    "Mail zu \"" + activity->title + "\" wurde am " + date_short + " versendet. Empfänger: " + recipients_text + (cc_emails.empty() ? "" : ("; CC: " + cc_text)),
-                                    link,
-                                    payload
-                                );
-                                if (note) {
-                                    if (u.notify_channel_websocket) {
-                                        nlohmann::json ws_msg = {{"event", "notification"}, {"notification", notification_to_json(*note)}};
-                                        wm.send_to_user_ids({u.id}, ws_msg.dump());
-                                        deliver_web_push_for_user(db, u, *note);
-                                    }
-                                    if (u.notify_channel_email && !u.email.empty()) {
-                                        std::string subj = "[DPWeb] Mail für deine Aktivität: " + activity->title;
-                                        std::string body = "<p><strong>" + current_user->display_name + "</strong> hat eine Mail für deine Aktivität versendet.</p>"
-                                            "<p><strong>Aktivität:</strong> <a href=\"" + link + "\">" + activity->title + "</a><br/>"
-                                            "<strong>Datum:</strong> " + date_short + "<br/>"
-                                            "<strong>Ausgelöst von:</strong> " + current_user->display_name + " (" + current_user->email + ")</p>"
-                                            "<p><strong>Empfänger:</strong> " + recipients_text + (cc_emails.empty() ? "" : ("<br/><strong>CC:</strong> " + cc_text)) + "</p>"
-                                            "<p><strong>Betreff:</strong> " + subject + "</p>"
-                                            "<hr/>" + body_html +
-                                            "<p>Die Aktivität ist direkt im Titel verlinkt.</p>";
-                                        db.send_mail(graph_token, current_user->email, {u.email}, {}, subj, body);
-                                    }
-                                }
+                                NotificationContent content{
+                                    .category = "mail_own_activity",
+                                    .title = "Mail für deine Aktivität versendet",
+                                    .message = "Mail zu \"" + activity->title + "\" wurde am " + date_short + " versendet. Empfänger: " + recipients_text + (cc_emails.empty() ? "" : ("; CC: " + cc_text)),
+                                    .link = link,
+                                    .payload = payload,
+                                    .mail_subject = "[DPWeb] Mail für deine Aktivität: " + activity->title,
+                                    .mail_body_html = "<p><strong>" + current_user->display_name + "</strong> hat eine Mail für deine Aktivität versendet.</p>"
+                                        "<p><strong>Aktivität:</strong> <a href=\"" + link + "\">" + activity->title + "</a><br/>"
+                                        "<strong>Datum:</strong> " + date_short + "<br/>"
+                                        "<strong>Ausgelöst von:</strong> " + current_user->display_name + " (" + current_user->email + ")</p>"
+                                        "<p><strong>Empfänger:</strong> " + recipients_text + (cc_emails.empty() ? "" : ("<br/><strong>CC:</strong> " + cc_text)) + "</p>"
+                                        "<p><strong>Betreff:</strong> " + subject + "</p>"
+                                        "<hr/>" + body_html +
+                                        "<p>Die Aktivität ist direkt im Titel verlinkt.</p>",
+                                };
+                                deliver_notification(db, wm, u, content, {current_user->email, graph_token});
                             }
 
                             else if (is_same_department && u.notify_mail_department) {
-                                auto note = db.create_notification(
-                                    u.id,
-                                    "mail_department",
-                                    "Mail in deiner Stufe versendet",
-                                    "Mail zu \"" + activity->title + "\" in deiner Stufe wurde am " + date_short + " versendet. Empfänger: " + recipients_text + (cc_emails.empty() ? "" : ("; CC: " + cc_text)),
-                                    link,
-                                    payload
-                                );
-                                if (note) {
-                                    if (u.notify_channel_websocket) {
-                                        nlohmann::json ws_msg = {{"event", "notification"}, {"notification", notification_to_json(*note)}};
-                                        wm.send_to_user_ids({u.id}, ws_msg.dump());
-                                        deliver_web_push_for_user(db, u, *note);
-                                    }
-                                    if (u.notify_channel_email && !u.email.empty()) {
-                                        std::string subj = "[DPWeb] Mail in deiner Stufe: " + activity->title;
-                                        std::string body = "<p><strong>" + current_user->display_name + "</strong> hat eine Mail in deiner Stufe versendet.</p>"
-                                            "<p><strong>Aktivität:</strong> <a href=\"" + link + "\">" + activity->title + "</a><br/>"
-                                            "<strong>Datum:</strong> " + date_short + "<br/>"
-                                            "<strong>Ausgelöst von:</strong> " + current_user->display_name + " (" + current_user->email + ")</p>"
-                                            "<p><strong>Empfänger:</strong> " + recipients_text + (cc_emails.empty() ? "" : ("<br/><strong>CC:</strong> " + cc_text)) + "</p>"
-                                            "<p><strong>Betreff:</strong> " + subject + "</p>"
-                                            "<hr/>" + body_html +
-                                            "<p>Die Aktivität ist direkt im Titel verlinkt.</p>";
-                                        db.send_mail(graph_token, current_user->email, {u.email}, {}, subj, body);
-                                    }
-                                }
+                                NotificationContent content{
+                                    .category = "mail_department",
+                                    .title = "Mail in deiner Stufe versendet",
+                                    .message = "Mail zu \"" + activity->title + "\" in deiner Stufe wurde am " + date_short + " versendet. Empfänger: " + recipients_text + (cc_emails.empty() ? "" : ("; CC: " + cc_text)),
+                                    .link = link,
+                                    .payload = payload,
+                                    .mail_subject = "[DPWeb] Mail in deiner Stufe: " + activity->title,
+                                    .mail_body_html = "<p><strong>" + current_user->display_name + "</strong> hat eine Mail in deiner Stufe versendet.</p>"
+                                        "<p><strong>Aktivität:</strong> <a href=\"" + link + "\">" + activity->title + "</a><br/>"
+                                        "<strong>Datum:</strong> " + date_short + "<br/>"
+                                        "<strong>Ausgelöst von:</strong> " + current_user->display_name + " (" + current_user->email + ")</p>"
+                                        "<p><strong>Empfänger:</strong> " + recipients_text + (cc_emails.empty() ? "" : ("<br/><strong>CC:</strong> " + cc_text)) + "</p>"
+                                        "<p><strong>Betreff:</strong> " + subject + "</p>"
+                                        "<hr/>" + body_html +
+                                        "<p>Die Aktivität ist direkt im Titel verlinkt.</p>",
+                                };
+                                deliver_notification(db, wm, u, content, {current_user->email, graph_token});
                             }
                         }
                     }
