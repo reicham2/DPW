@@ -59,7 +59,7 @@
 										:key="department"
 										:department="department"
 									/>
-									<template v-else>—</template>
+									<span v-if="activityDepartments(activity).length === 0">—</span>
 								</span>
 							</div>
 						</div>

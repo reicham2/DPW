@@ -1,5 +1,6 @@
 #include "utils/permissions.hpp"
 #include "utils/strings.hpp"
+#include <algorithm>
 
 // ── Permission helpers ──────────────────────────────────────────────────────
 
