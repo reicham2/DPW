@@ -10,6 +10,19 @@ class Database;
 
 std::string activity_absolute_link(Database &db, const std::string &activity_id);
 std::string format_date_ddmmyyyy(const std::string &iso);
+
+// Start and end of an activity as EventON stores them (evcal_srow/evcal_erow): the
+// local wall-clock time read as UTC, so 18:00 is sent as 18:00 UTC in summer and winter.
+struct EventTimeWindow
+{
+    long start_unix;
+    long end_unix;
+};
+// date "YYYY-MM-DD", times "HH:MM". An end before the start ends on the next day; a
+// missing or invalid end ends the event at its start. nullopt for an invalid date or start.
+std::optional<EventTimeWindow> eventon_time_window(const std::string &date,
+                                                   const std::string &start_time,
+                                                   const std::string &end_time);
 std::string join_display(const std::vector<std::string> &items);
 std::vector<std::string> unique_names_from_material(const std::vector<MaterialItem> &material);
 bool user_in_assignee_list(const std::vector<std::string> &assignees, const UserRecord &user);

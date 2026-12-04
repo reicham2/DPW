@@ -1,29 +1,13 @@
 #include "infra/activity_import_sync.hpp"
 #include "db/database.hpp"
 #include "infra/wp_client.hpp"
+#include "utils/activity_helpers.hpp"
 
 #include <cstdio>
-#include <ctime>
 #include <thread>
 
 namespace
 {
-    // "YYYY-MM-DD" + "HH:MM" in the server's local time zone (TZ=Europe/Zurich in the container),
-    // as for manually published Events.
-    long local_unix(const std::string &date, const std::string &time)
-    {
-        struct tm t{};
-        if (std::sscanf(date.c_str(), "%d-%d-%d", &t.tm_year, &t.tm_mon, &t.tm_mday) == 3)
-        {
-            t.tm_year -= 1900;
-            t.tm_mon -= 1;
-        }
-        if (time.size() >= 5)
-            std::sscanf(time.c_str(), "%d:%d", &t.tm_hour, &t.tm_min);
-        t.tm_isdst = -1;
-        return static_cast<long>(mktime(&t));
-    }
-
     void run_batch(const std::string &conn_str, const std::string &batch_id)
     {
         Database db(conn_str, false);
@@ -44,8 +28,13 @@ namespace
         }
         for (const auto &event : db.list_activity_import_pending_events(batch_id))
         {
-            auto wp = wp_create_event(event.title, event.body_html, local_unix(event.date, event.start_time),
-                                      local_unix(event.date, event.end_time), event.location, event.department, db);
+            auto time = eventon_time_window(event.date, event.start_time, event.end_time);
+            if (!time)
+            {
+                ++create_failed;
+                continue;
+            }
+            auto wp = wp_create_event(event.title, event.body_html, *time, event.location, event.department, db);
             if (wp && db.update_event_publication_wp_id(event.activity_id, wp->wp_event_id))
                 ++created;
             else

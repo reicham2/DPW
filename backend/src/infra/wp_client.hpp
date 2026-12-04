@@ -1,6 +1,7 @@
 #pragma once
 #include <string>
 #include <optional>
+#include "utils/activity_helpers.hpp"
 
 class Database;
 
@@ -11,6 +12,9 @@ class Database;
 struct WpEventResult
 {
     std::string wp_event_id; // WordPress post ID as string
+    // False when WordPress accepted the post but dropped the EventON start/end fields
+    // (meta not exposed to the REST API); the website then shows EventON's default time.
+    bool time_saved = true;
 };
 
 // Returns true if WordPress integration is configured.
@@ -20,8 +24,7 @@ bool wp_configured(Database &db);
 // department is used as the EventON "event_type" taxonomy term.
 std::optional<WpEventResult> wp_create_event(const std::string &title,
                                              const std::string &body_html,
-                                             long start_unix,
-                                             long end_unix,
+                                             const EventTimeWindow &time,
                                              const std::string &location,
                                              const std::string &department,
                                              Database &db);
@@ -30,8 +33,7 @@ std::optional<WpEventResult> wp_create_event(const std::string &title,
 std::optional<WpEventResult> wp_update_event(const std::string &wp_id,
                                              const std::string &title,
                                              const std::string &body_html,
-                                             long start_unix,
-                                             long end_unix,
+                                             const EventTimeWindow &time,
                                              const std::string &location,
                                              const std::string &department,
                                              Database &db);
