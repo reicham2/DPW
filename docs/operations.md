@@ -544,7 +544,9 @@ die komplette CI-Matrix ausgefuehrt.
 
 Die API-HTTP- und Berechtigungsregressionstests laufen gemeinsam über die
 Postman-Collection. Echtzeitberechtigungen über WebSockets werden ergänzend mit
-einem separaten Node-Test geprüft.
+einem separaten Node-Test geprüft, rollenübergreifende Regeln (Benutzerverwaltung,
+Rollenberechtigungen, Mail-/Formularentwürfe, Formularantworten) mit
+[api-permission-tests.mjs](../scripts/api-permission-tests.mjs).
 
 ## Web Push / PWA Benachrichtigungen
 
@@ -737,6 +739,23 @@ Jede Rolle hat folgende Berechtigungen, jeweils mit einem Scope-Level (`none`, `
 | `ideenkiste_delete_scope` | Ideen loeschen | none / own_dept / all |
 
 Zusaetzlich gibt es Cross-Department-Zugriff (`role_dept_access`) um Rollen Lese-/Schreibzugriff auf andere Abteilungen zu geben.
+
+Weitere Regeln, die das Backend unabhängig von der UI erzwingt:
+
+- Die Rolle `admin` hat immer alle Berechtigungen; der Schema-Sync setzt ihre
+  Zeile in `role_permissions` bei jedem Start auf `all`.
+- Benutzerverwaltung: Ohne Admin-Rolle lassen sich nur Benutzer mit einer
+  tieferen Rolle (Reihenfolge unter «Stufen & Rollen») bearbeiten oder löschen,
+  nie Admins oder gleichrangige Rollen. Die eigene Rolle ist nicht änderbar; die
+  Stufe ändert sich nur mit `user_dept_scope` `all` (bzw. `own` für sich selbst)
+  oder mit `own_dept` hin zur eigenen Stufe.
+- Als verantwortlich eingetragene Benutzer sehen die Aktivität auch in einer
+  fremden Stufe.
+- Mail-Entwürfe brauchen `mail_send_scope` für die jeweilige Aktivität,
+  Formular-Entwürfe, -Antworten und die einzelnen Antworten in der Statistik
+  `form_scope`. Lesende sehen in der Statistik nur die Anzahlen.
+- Jede lesbare Aktivität hat einen Share-Link; widerrufen kann ihn nur, wer die
+  Aktivität bearbeiten darf.
 Aktivitäten ohne Stufe können nur mit dem Erstellungs-Scope `all` angelegt
 werden; für `own_dept` oder einen stufenübergreifenden Schreibzugriff muss die
 Zielstufe angegeben werden.

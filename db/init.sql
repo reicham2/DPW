@@ -771,6 +771,24 @@ INSERT INTO role_permissions (role, can_read_own_dept, can_write_own_dept, can_r
     ('Mitglied', true, true, false, false, 'same_dept', 'own_dept', 'own', 'own', 'none', 'own', 'none', 'none', 'none', 'none', 'none', 'none', 'none', 'none')
 ON CONFLICT (role) DO NOTHING;
 
+-- The admin role always has every permission. Columns added later via ALTER TABLE
+-- default to 'none' on existing installs, so re-assert the full grant on every start.
+UPDATE role_permissions SET
+    can_read_own_dept = true, can_write_own_dept = true, can_read_all_depts = true, can_write_all_depts = true,
+    activity_read_scope = 'all', activity_create_scope = 'all', activity_edit_scope = 'all',
+    mail_send_scope = 'all', mail_templates_scope = 'all', form_scope = 'all', form_templates_scope = 'all',
+    event_templates_scope = 'all', event_publish_scope = 'all', user_dept_scope = 'all', user_role_scope = 'all',
+    locations_manage_scope = 'all', materials_manage_scope = 'all',
+    ideenkiste_scope = 'all', ideenkiste_add_scope = 'all', ideenkiste_delete_scope = 'all'
+WHERE role = 'admin' AND (
+    can_read_own_dept IS DISTINCT FROM true OR can_write_own_dept IS DISTINCT FROM true
+    OR can_read_all_depts IS DISTINCT FROM true OR can_write_all_depts IS DISTINCT FROM true
+    OR activity_read_scope <> 'all' OR activity_create_scope <> 'all' OR activity_edit_scope <> 'all'
+    OR mail_send_scope <> 'all' OR mail_templates_scope <> 'all' OR form_scope <> 'all' OR form_templates_scope <> 'all'
+    OR event_templates_scope <> 'all' OR event_publish_scope <> 'all' OR user_dept_scope <> 'all' OR user_role_scope <> 'all'
+    OR locations_manage_scope <> 'all' OR materials_manage_scope <> 'all'
+    OR ideenkiste_scope <> 'all' OR ideenkiste_add_scope <> 'all' OR ideenkiste_delete_scope <> 'all');
+
 -- Triggers for departments & roles updated_at
 DROP TRIGGER IF EXISTS trg_departments_updated_at ON departments;
 CREATE TRIGGER trg_departments_updated_at

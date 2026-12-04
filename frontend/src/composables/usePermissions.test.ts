@@ -254,4 +254,25 @@ describe('usePermissions', () => {
 		expect(p.readableDepts('Pfadi')).toEqual(['Pfadi', 'Wolfe']);
 		expect(p.writableDepts('Pfadi')).toEqual(['Pfadi', 'Wolfe']);
 	});
+
+	it('resource tabs follow their own scopes, not user_role_scope', () => {
+		const p = usePermissions();
+		p.myPermissions.value = makePermissions({
+			user_role_scope: 'all',
+			locations_manage_scope: 'none',
+			materials_manage_scope: 'none',
+		});
+		expect(p.canManageLocations()).toBe(false);
+		expect(p.canManageMaterials()).toBe(false);
+		p.myPermissions.value = makePermissions({ materials_manage_scope: 'all' });
+		expect(p.canManageMaterials()).toBe(true);
+	});
+
+	it('responsible users can read activities of other departments', () => {
+		const p = usePermissions();
+		p.myPermissions.value = makePermissions({ activity_read_scope: 'same_dept' });
+		const activity = makeActivity({ department: 'Pfadi', responsible: ['user-1'] });
+		expect(p.canReadActivity(activity, 'Name', 'Wolfe')).toBe(false);
+		expect(p.canReadActivity(activity, 'Name', 'Wolfe', 'user-1')).toBe(true);
+	});
 });

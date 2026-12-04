@@ -93,11 +93,23 @@ bool is_activity_responsible(const Activity &activity, const UserRecord &user,
     return false;
 }
 
+bool is_activity_responsible_by_id(const Activity &activity, const UserRecord &user)
+{
+    for (const auto &responsible : activity.responsible)
+        if (trim_ascii(responsible) == user.id)
+            return true;
+    return false;
+}
+
 bool can_read_activity(const RolePermission &perm, const UserRecord &user,
                        const std::vector<RoleDeptAccess> &dept_access,
                        const Activity &activity)
 {
     if (is_admin(user))
+        return true;
+    // Users assigned as responsible must see the activities they can edit,
+    // even when it belongs to another department.
+    if (is_activity_responsible_by_id(activity, user))
         return true;
     if (perm.activity_read_scope == "all")
         return true;
@@ -136,5 +148,43 @@ bool can_publish_event(const RolePermission &perm, const UserRecord &user,
                is_activity_responsible(activity, user, email);
     if (perm.event_publish_scope == "own")
         return is_activity_responsible(activity, user, email);
+    return false;
+}
+
+int role_rank(const std::vector<RoleRecord> &roles, const std::string &role)
+{
+    for (size_t i = 0; i < roles.size(); ++i)
+        if (roles[i].name == role)
+            return static_cast<int>(i);
+    return -1;
+}
+
+bool can_manage_user_target(const UserRecord &actor, const UserRecord &target,
+                            const std::vector<RoleRecord> &roles)
+{
+    if (is_admin(actor))
+        return true;
+    if (actor.id == target.id)
+        return true;
+    if (is_admin(target))
+        return false;
+    const int actor_rank = role_rank(roles, actor.role);
+    const int target_rank = role_rank(roles, target.role);
+    // Roles are ordered from most to least privileged; only strictly lower roles can be managed.
+    return actor_rank >= 0 && target_rank > actor_rank;
+}
+
+bool can_manage_activity_form(const RolePermission &perm, const UserRecord &user,
+                              const Activity &activity, const std::string &email)
+{
+    if (is_admin(user))
+        return true;
+    if (perm.form_scope == "all")
+        return true;
+    if (perm.form_scope == "same_dept" && activity.department && user.department &&
+        *activity.department == *user.department)
+        return true;
+    if (perm.form_scope == "own" && is_activity_responsible(activity, user, email))
+        return true;
     return false;
 }

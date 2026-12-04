@@ -4,6 +4,7 @@
 
 #include <sys/wait.h>
 #include <unistd.h>
+#include <algorithm>
 #include <charconv>
 
 // ── Permission management (admin only) ──────────────────────────────────────
@@ -1170,9 +1171,34 @@ void handle_put_role_permission(HttpRes *res, HttpReq *req, Database &db)
         std::string user_dept_scope = j.value("user_dept_scope", "none");
         std::string user_role_scope = j.value("user_role_scope", "none");
         std::string locations_manage_scope = j.value("locations_manage_scope", "none");
+        std::string materials_manage_scope = j.value("materials_manage_scope", "none");
         std::string ideenkiste_scope = j.value("ideenkiste_scope", "none");
         std::string ideenkiste_add_scope = j.value("ideenkiste_add_scope", "none");
         std::string ideenkiste_delete_scope = j.value("ideenkiste_delete_scope", "none");
+
+        const std::vector<std::pair<const std::string *, std::vector<std::string>>> allowed_values = {
+            {&activity_read_scope, {"none", "same_dept", "all"}},
+            {&activity_create_scope, {"none", "own_dept", "all"}},
+            {&activity_edit_scope, {"none", "own", "same_dept", "all"}},
+            {&mail_send_scope, {"none", "own", "same_dept", "all"}},
+            {&mail_templates_scope, {"none", "own_dept", "all"}},
+            {&form_scope, {"none", "own", "same_dept", "all"}},
+            {&form_templates_scope, {"none", "own_dept", "all"}},
+            {&event_templates_scope, {"none", "own_dept", "all"}},
+            {&event_publish_scope, {"none", "own", "own_dept", "all"}},
+            {&user_dept_scope, {"none", "own", "own_dept", "all"}},
+            {&user_role_scope, {"none", "own", "own_dept", "all"}},
+            {&locations_manage_scope, {"none", "all"}},
+            {&materials_manage_scope, {"none", "all"}},
+            {&ideenkiste_scope, {"none", "own_dept", "all"}},
+            {&ideenkiste_add_scope, {"none", "own_dept", "all"}},
+            {&ideenkiste_delete_scope, {"none", "own_dept", "all"}}};
+        for (const auto &[value, allowed] : allowed_values) {
+            if (std::find(allowed.begin(), allowed.end(), *value) == allowed.end()) {
+                send_json(res, 400, R"({"error":"Ungültiger Berechtigungswert"})");
+                return;
+            }
+        }
 
         bool can_read_own_dept = activity_read_scope == "same_dept" || activity_read_scope == "all";
         bool can_read_all_depts = activity_read_scope == "all";
@@ -1188,6 +1214,7 @@ void handle_put_role_permission(HttpRes *res, HttpReq *req, Database &db)
                                                 form_scope, form_templates_scope,
                                                 event_templates_scope, event_publish_scope,
                                                 user_dept_scope, user_role_scope, locations_manage_scope,
+                                                materials_manage_scope,
                                                 ideenkiste_scope, ideenkiste_add_scope, ideenkiste_delete_scope);
             if (!ok) {
                 send_json(res, 404, R"({"error":"Rolle nicht gefunden"})");

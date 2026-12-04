@@ -289,9 +289,12 @@ async function loadActivityFormsPage(id: string) {
 	activity.value = act;
 	activityDepartment.value = act?.department ?? undefined;
 
-	// Permission gate: redirect if no form access
+	// Permission gate: redirect if the activity is not readable or there is no form access
+	if (!act) {
+		router.replace(`/activities/${id}`);
+		return;
+	}
 	if (
-		act &&
 		user.value &&
 		myPermissions.value &&
 		!canForms(act, user.value.id, user.value.department)

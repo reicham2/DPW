@@ -743,7 +743,7 @@ function unlockSection(section: EditSection, event?: FocusEvent) {
 const canView = computed(() => {
 	if (isGuestEdit.value) return true;
 	if (!user.value || !activity.value) return true; // don't block during loading
-	return canReadActivity(activity.value, user.value.display_name, user.value.department);
+	return canReadActivity(activity.value, user.value.display_name, user.value.department, user.value.id);
 });
 
 function canEditByScope(scope: 'none' | 'own' | 'same_dept' | 'all') {

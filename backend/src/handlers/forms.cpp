@@ -62,29 +62,17 @@ namespace
     bool can_form_access(Database &db, const RolePermission &perm, const UserRecord &user,
                          const TokenClaims &claims, const std::string &activity_id, bool /*write*/)
     {
-        if (is_admin(user))
-            return true;
-        if (perm.form_scope == "none")
-            return false;
         auto act = db.get_activity_by_id(activity_id);
         if (!act)
-            return false;
-        if (perm.form_scope == "all")
-            return true;
-        if (perm.form_scope == "same_dept" && act->department && user.department && *act->department == *user.department)
-            return true;
-        if (perm.form_scope == "own" && is_activity_responsible(*act, user, claims.email))
-            return true;
-        return false;
+            return is_admin(user);
+        return can_manage_activity_form(perm, user, *act, claims.email);
     }
 
-    // Helper: resolve activity department from activity_id
-    std::optional<std::string> get_activity_dept(Database &db, const std::string &activity_id)
+    // A response id is only valid together with the activity whose form it belongs to.
+    bool response_belongs_to_activity(Database &db, const FormResponse &response, const std::string &activity_id)
     {
-        auto act = db.get_activity_by_id(activity_id);
-        if (!act)
-            return std::nullopt;
-        return act->department;
+        auto form = db.get_form_for_activity(activity_id);
+        return form && form->id == response.form_id;
     }
 
     // Helper: parse questions array from JSON
@@ -378,7 +366,7 @@ void handle_get_form_response(HttpRes *res, HttpReq *req, Database &db)
         }
 
         auto response = db.get_response(response_id);
-        if (!response)
+        if (!response || !response_belongs_to_activity(db, *response, activity_id))
         {
             send_json(res, 404, R"({"error":"Antwort nicht gefunden"})");
             return;
@@ -416,6 +404,12 @@ void handle_delete_form_response(HttpRes *res, HttpReq *req, Database &db)
             return;
         }
 
+        auto existing = db.get_response(response_id);
+        if (!existing || !response_belongs_to_activity(db, *existing, activity_id))
+        {
+            send_json(res, 404, R"({"error":"Antwort nicht gefunden"})");
+            return;
+        }
         bool ok = db.delete_response(response_id);
         if (!ok)
         {
@@ -450,20 +444,14 @@ void handle_get_form_stats(HttpRes *res, HttpReq *req, Database &db)
         auto perm = db.get_role_permission(current_user->role);
         auto dept_access = db.list_role_dept_access(current_user->role);
 
-        auto act_dept = get_activity_dept(db, activity_id);
-        bool allowed = false;
-        if (perm)
-        {
-            if (act_dept)
-                allowed = can_read_dept(*perm, *current_user, dept_access, *act_dept);
-            else
-                allowed = perm->can_read_all_depts || perm->can_read_own_dept;
-        }
-        if (!allowed)
+        auto activity = db.get_activity_by_id(activity_id);
+        if (!activity || !perm || !can_read_activity(*perm, *current_user, dept_access, *activity))
         {
             send_json(res, 403, R"({"error":"Keine Berechtigung"})");
             return;
         }
+        // Readers get the counts; individual answers (children's names, remarks) need form rights.
+        const bool can_see_answers = can_manage_activity_form(*perm, *current_user, *activity, claims.email);
 
         auto form = db.get_form_for_activity(activity_id);
         if (!form)
@@ -474,6 +462,8 @@ void handle_get_form_stats(HttpRes *res, HttpReq *req, Database &db)
 
         auto stats = db.get_form_stats(form->id);
         stats["form_type"] = form->form_type;
+        if (!can_see_answers)
+            stats["questions"] = nlohmann::json::object();
         send_json(res, 200, nlohmann::json{{"exists", true}, {"stats", stats}}.dump());
     }
     catch (std::exception &e)

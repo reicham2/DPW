@@ -9,6 +9,11 @@ BEGIN
     END IF;
     FOR fixture IN SELECT * FROM upgrade_test.expected LOOP
         FOR old_row IN SELECT value FROM jsonb_array_elements(fixture.rows) LOOP
+            -- Intentional transformation: schema sync grants the admin role every
+            -- permission (asserted below), so only the role itself must survive.
+            IF fixture.table_name = 'role_permissions' AND old_row->>'role' = 'admin' THEN
+                old_row := jsonb_build_object('role', 'admin');
+            END IF;
             -- New columns are allowed, but every existing value must survive.
             EXECUTE format('SELECT EXISTS (
                 SELECT 1 FROM public.%I t WHERE (to_jsonb(t) - ''updated_at'') @> $1
@@ -21,6 +26,15 @@ BEGIN
 END $$;
 
 \if :upgraded
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM role_permissions p, jsonb_each(to_jsonb(p) - 'role') AS col(key, value)
+        WHERE p.role = 'admin' AND value NOT IN ('"all"'::jsonb, 'true'::jsonb)
+    ) THEN
+        RAISE EXCEPTION 'Schema sync did not grant the admin role every permission';
+    END IF;
+END $$;
 DO $$
 BEGIN
     -- Legacy baselines lack these columns; assert their defaults after upgrading.

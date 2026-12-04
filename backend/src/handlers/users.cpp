@@ -302,35 +302,51 @@ void handle_patch_admin_user(HttpRes *res, HttpReq *req, Database &db)
             return;
         }
 
-        // Check scope-based restrictions
-        std::string role = j.value("role", "Mitglied");
-        std::optional<std::string> department;
-        if (j.contains("department") && j["department"].is_string())
-            department = j["department"].get<std::string>();
-
         std::optional<UserRecord> target;
+        std::vector<RoleRecord> roles;
         try {
             target = db.get_user_by_id(target_id);
+            roles = db.list_roles();
         } catch (const std::exception& e) {
             send_internal_error(res, "handler", e);
             return;
         }
-        if (current_perm) {
-            if (!target) {
-                send_json(res, 404, R"({"error":"Benutzer nicht gefunden"})");
+        if (!target) {
+            send_json(res, 404, R"({"error":"Benutzer nicht gefunden"})");
+            return;
+        }
+
+        // Missing fields keep their current value instead of falling back to a default.
+        std::string role = target->role;
+        if (j.contains("role") && j["role"].is_string())
+            role = j["role"].get<std::string>();
+        std::optional<std::string> department = target->department;
+        if (j.contains("department")) {
+            if (j["department"].is_string())
+                department = j["department"].get<std::string>();
+            else if (j["department"].is_null())
+                department = std::nullopt;
+        }
+
+        if (!is_admin(*current_user)) {
+            const std::string dept_scope = current_perm ? current_perm->user_dept_scope : "none";
+            const std::string role_scope = current_perm ? current_perm->user_role_scope : "none";
+            const bool is_self = target_id == current_user->id;
+
+            // Never manage admins, peers or higher-ranked roles.
+            if (!can_manage_user_target(*current_user, *target, roles)) {
+                send_json(res, 403, R"({"error":"Keine Berechtigung für diesen Benutzer"})");
                 return;
             }
 
             // own scope: only own user record
-            if (current_perm->user_dept_scope == "own" || current_perm->user_role_scope == "own") {
-                if (target_id != current_user->id) {
-                    send_json(res, 403, R"({"error":"Keine Berechtigung"})");
-                    return;
-                }
+            if ((dept_scope == "own" || role_scope == "own") && !is_self) {
+                send_json(res, 403, R"({"error":"Keine Berechtigung"})");
+                return;
             }
 
             // own_dept scope: only users in same department
-            if (current_perm->user_dept_scope == "own_dept" || current_perm->user_role_scope == "own_dept") {
+            if (dept_scope == "own_dept" || role_scope == "own_dept") {
                 if (!current_user->department || !target->department ||
                     *target->department != *current_user->department) {
                     send_json(res, 403, R"({"error":"Keine Berechtigung"})");
@@ -338,31 +354,33 @@ void handle_patch_admin_user(HttpRes *res, HttpReq *req, Database &db)
                 }
             }
 
-            // Cannot change role if role scope is not enough
-            if (current_perm->user_role_scope != "all" &&
-                current_perm->user_role_scope != "own_dept" &&
-                current_perm->user_role_scope != "own") {
-                role = target->role;
-            }
-            else if (current_user->role != "admin" && role != target->role) {
-                auto roles = db.list_roles();
-                int current_role_index = -1;
-                int new_role_index = -1;
-                for (size_t i = 0; i < roles.size(); ++i) {
-                    if (roles[i].name == current_user->role) current_role_index = static_cast<int>(i);
-                    if (roles[i].name == role) new_role_index = static_cast<int>(i);
+            if (role != target->role) {
+                if (role_scope == "none") {
+                    send_json(res, 403, R"({"error":"Keine Berechtigung, Rollen zu ändern"})");
+                    return;
                 }
-                if (current_role_index < 0 || new_role_index < 0 || new_role_index <= current_role_index) {
+                if (is_self) {
+                    send_json(res, 403, R"({"error":"Die eigene Rolle kann nicht geändert werden"})");
+                    return;
+                }
+                const int current_rank = role_rank(roles, current_user->role);
+                const int new_rank = role_rank(roles, role);
+                if (current_rank < 0 || new_rank < 0 || new_rank <= current_rank) {
                     send_json(res, 403, R"({"error":"Diese Rolle darf nicht vergeben werden"})");
                     return;
                 }
             }
 
-            // Cannot change department if dept scope is not enough
-            if (current_perm->user_dept_scope != "all" &&
-                current_perm->user_dept_scope != "own_dept" &&
-                current_perm->user_dept_scope != "own") {
-                department = target->department;
+            if (department != target->department) {
+                // Same rule as PATCH /me: own department only changes with scope own/all.
+                const bool may_change =
+                    dept_scope == "all" || (dept_scope == "own" && is_self) ||
+                    (dept_scope == "own_dept" && !is_self && department && current_user->department &&
+                     *department == *current_user->department);
+                if (!may_change) {
+                    send_json(res, 403, R"({"error":"Keine Berechtigung, die Stufe zu ändern"})");
+                    return;
+                }
             }
         }
 
@@ -433,15 +451,21 @@ void handle_delete_admin_user(HttpRes *res, HttpReq *req, Database &db)
         return;
     }
 
+    if (!can_manage_user_target(*current_user, *target, db.list_roles()))
+    {
+        send_json(res, 403, R"({"error":"Keine Berechtigung für diesen Benutzer"})");
+        return;
+    }
+
     // own scope: only own user record (self-delete still blocked above)
-    if (current_perm->user_dept_scope == "own" || current_perm->user_role_scope == "own")
+    if (!is_admin(*current_user) && (current_perm->user_dept_scope == "own" || current_perm->user_role_scope == "own"))
     {
         send_json(res, 403, R"({"error":"Keine Berechtigung"})");
         return;
     }
 
     // own_dept scope: only users in same department
-    if (current_perm->user_dept_scope == "own_dept" || current_perm->user_role_scope == "own_dept")
+    if (!is_admin(*current_user) && (current_perm->user_dept_scope == "own_dept" || current_perm->user_role_scope == "own_dept"))
     {
         if (!current_user->department || !target->department ||
             *target->department != *current_user->department)

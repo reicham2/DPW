@@ -303,11 +303,11 @@ public:
                                 const std::string &event_publish_scope,
                                 const std::string &user_dept_scope,
                                 const std::string &user_role_scope,
-                                const std::string &locations_manage_scope = "none",
-                                const std::string &materials_manage_scope = "none",
-                                const std::string &ideenkiste_scope = "none",
-                                const std::string &ideenkiste_add_scope = "none",
-                                const std::string &ideenkiste_delete_scope = "none");
+                                const std::string &locations_manage_scope,
+                                const std::string &materials_manage_scope,
+                                const std::string &ideenkiste_scope,
+                                const std::string &ideenkiste_add_scope,
+                                const std::string &ideenkiste_delete_scope);
 
     // Role department access
     std::vector<RoleDeptAccess> list_role_dept_access(const std::string &role);
