@@ -191,11 +191,11 @@
               <input v-model="form.notify_material_assigned" type="checkbox" />
               <span>Material an dich zugewiesen</span>
             </label>
-            <label class="notify-option">
+            <label v-if="isFeatureEnabled('mail')" class="notify-option">
               <input v-model="form.notify_mail_own_activity" type="checkbox" />
               <span>Mail versendet für deine Aktivität</span>
             </label>
-            <label class="notify-option">
+            <label v-if="isFeatureEnabled('mail')" class="notify-option">
               <input v-model="form.notify_mail_department" type="checkbox" />
               <span>Mail versendet in deiner Stufe</span>
             </label>
@@ -207,7 +207,7 @@
               <input v-model="form.notify_channel_websocket" type="checkbox" />
               <span>Browser / App</span>
             </label>
-            <label class="notify-option">
+            <label v-if="isFeatureEnabled('notification_mail')" class="notify-option">
               <input v-model="form.notify_channel_email" type="checkbox" />
               <span>E-Mail</span>
             </label>
@@ -230,6 +230,7 @@ import { ref, computed, onMounted, watch, onUnmounted, nextTick } from 'vue'
 import { user } from '../composables/useAuth'
 import { apiFetch } from '../composables/useApi'
 import { usePermissions } from '../composables/usePermissions'
+import { isFeatureEnabled } from '../composables/useFeatures'
 import { requestBrowserNotificationPermission, syncPushSubscription } from '../composables/useNotifications'
 import { statsDisplayMode, themeMode } from '../composables/useUserPrefs'
 import ErrorAlert from '../components/ErrorAlert.vue'

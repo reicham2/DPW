@@ -113,6 +113,7 @@ export type WsEvent =
 	| { event: 'editors'; activity_id: string; users: string[] }
 	| { event: 'locks_state'; activity_id: string; locks: SectionLock[] }
 	| { event: 'onboarding_assigned' }
+	| { event: 'features_updated'; features: Record<string, boolean> }
 	| {
 			event: 'maintenance_status';
 			active: boolean;

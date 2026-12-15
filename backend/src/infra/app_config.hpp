@@ -5,6 +5,7 @@
 #include <vector>
 #include "db/database.hpp"
 #include "json.hpp"
+#include "utils/features.hpp"
 
 namespace app_config
 {
@@ -75,4 +76,17 @@ namespace app_config
     inline constexpr const char *kMaintenanceScheduledStart = "maintenance.scheduled_start";
     inline constexpr const char *kMaintenanceScheduledEnd = "maintenance.scheduled_end";
     inline constexpr const char *kMaintenanceWindowsJson = "maintenance.windows_json";
+    // Feature switches (see utils/features.hpp); all default to "true".
+    inline constexpr const char *kFeatureMail = "features.mail";
+    inline constexpr const char *kFeatureNotificationMail = "features.notification_mail";
+    inline constexpr const char *kFeatureForms = "features.forms";
+    inline constexpr const char *kFeatureIdeaBox = "features.idea_box";
+    inline constexpr const char *kFeatureEventPublication = "features.event_publication";
+    inline constexpr const char *kFeatureSharing = "features.sharing";
+
+    // True unless the admin switched the feature setting off.
+    inline bool feature_enabled(Database &db, const std::string &setting_key)
+    {
+        return feature_value_enabled(get(db, setting_key));
+    }
 }

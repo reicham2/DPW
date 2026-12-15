@@ -198,6 +198,15 @@ starten; Systemadministratoren weisen sie unter **Admin > System >
 Einstellungen** allen oder ausgewählten Personen erneut zu. Details stehen in der
 [Betriebsreferenz](docs/operations.md#einführungstour).
 
+## Funktionen ein- und ausschalten
+
+Unter **Admin > System > Funktionen** schalten Systemadministratoren Mail-Versand,
+Benachrichtigungen per Mail, Anmeldeformulare, Ideenkiste,
+Website-Veröffentlichung sowie Teilen und Gastlinks für alle ein oder aus.
+Ausgeschaltete Funktionen verschwinden aus der Oberfläche; gespeicherte Daten
+bleiben erhalten. Stufen (Abteilungen) legen sie unter **Admin > Stufen & Rollen**
+frei an. Details stehen in der [Betriebsreferenz](docs/operations.md#funktionen-ein--und-ausschalten).
+
 ## Aktivitäten aus der Excel-Datenliste importieren
 
 Unter **Administration > Import** laden Systemadministratoren die jährliche

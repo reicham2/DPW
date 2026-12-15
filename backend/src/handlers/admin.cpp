@@ -582,6 +582,67 @@ void handle_get_admin_app_settings(HttpRes *res, HttpReq *req, Database &db)
     }
 }
 
+// ---- Feature switches (issue #73) -------------------------------------------
+
+nlohmann::json features_to_json(Database &db)
+{
+    nlohmann::json out = nlohmann::json::object();
+    for (const auto &def : feature_definitions())
+        out[def.id] = app_config::feature_enabled(db, def.setting_key);
+    return out;
+}
+
+// PUT /admin/features  {"mail": false, "forms": true, ...}
+// Only the listed features change; unknown ids or non-boolean values are rejected.
+void handle_put_admin_features(HttpRes *res, HttpReq *req, Database &db, WebSocketManager &wm)
+{
+    if (!require_admin(res, req, db))
+        return;
+
+    auto buf = std::make_shared<std::string>();
+    res->onAborted([] {});
+    res->onData([res, buf, &db, &wm](std::string_view chunk, bool last)
+                {
+        buf->append(chunk.data(), chunk.size());
+        if (!last) return;
+
+        auto j = nlohmann::json::parse(*buf, nullptr, false);
+        if (!j.is_object() || j.empty()) {
+            send_json(res, 400, R"({"error":"Bitte mindestens eine Funktion angeben"})");
+            return;
+        }
+        std::vector<std::pair<const FeatureDef *, bool>> changes;
+        for (auto it = j.begin(); it != j.end(); ++it) {
+            const FeatureDef *def = find_feature(it.key());
+            if (!def) {
+                send_json(res, 400, nlohmann::json{{"error", "Unbekannte Funktion: " + it.key()}}.dump());
+                return;
+            }
+            if (!it.value().is_boolean()) {
+                send_json(res, 400, R"({"error":"Funktionen können nur mit true oder false ein- oder ausgeschaltet werden"})");
+                return;
+            }
+            changes.emplace_back(def, it.value().get<bool>());
+        }
+
+        try {
+            const auto before = features_to_json(db);
+            for (const auto &[def, enabled] : changes) {
+                std::string err;
+                if (!app_config::set_from_admin(db, def->setting_key, enabled ? std::string("true") : std::string("false"), err)) {
+                    send_json(res, 500, R"({"error":"Funktionen konnten nicht gespeichert werden"})");
+                    return;
+                }
+            }
+            const auto after = features_to_json(db);
+            audit_record_change(res, before, after);
+            send_json(res, 200, after.dump());
+            wm.broadcast(nlohmann::json{{"event", "features_updated"}, {"features", after}}.dump());
+        } catch (std::exception &e) {
+            send_internal_error(res, "handle_put_admin_features", e);
+        } });
+}
+
 void handle_put_admin_app_setting(HttpRes *res, HttpReq *req, Database &db)
 {
     if (!require_admin(res, req, db))

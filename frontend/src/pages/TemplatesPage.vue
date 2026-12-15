@@ -4,6 +4,7 @@ import { CalendarDays, ClipboardList, Mail } from 'lucide-vue-next'
 import { useRouter } from 'vue-router'
 import { usePermissions } from '../composables/usePermissions'
 import { config } from '../config'
+import { isFeatureEnabled } from '../composables/useFeatures'
 import MailTemplatePage from './MailTemplatePage.vue'
 import FormTemplatePage from './FormTemplatePage.vue'
 import EventTemplatePage from './EventTemplatePage.vue'
@@ -12,9 +13,11 @@ const router = useRouter()
 const { myPermissions, fetchMyPermissions } = usePermissions()
 
 const canSeeMailTab = computed(() =>
+  isFeatureEnabled('mail') &&
   myPermissions.value?.mail_templates_scope && myPermissions.value.mail_templates_scope !== 'none'
 )
 const canSeeFormTab = computed(() =>
+  isFeatureEnabled('forms') &&
   myPermissions.value?.form_templates_scope && myPermissions.value.form_templates_scope !== 'none'
 )
 const canSeeEventTab = computed(() =>

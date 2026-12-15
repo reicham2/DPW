@@ -1,10 +1,15 @@
 #pragma once
 
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "core/models/all_models.hpp"
+
+// Values returned by the app_config stubs in test_stubs.cpp; tests that set a
+// key must erase it again so later tests see the defaults.
+std::map<std::string, std::string> &test_app_settings();
 
 inline Activity make_activity()
 {

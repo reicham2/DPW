@@ -6,6 +6,18 @@
 
 import { reactive } from 'vue';
 
+/** Admin-switchable features (System → Funktionen); mirrors backend utils/features.cpp. */
+export const FEATURE_IDS = [
+	'mail',
+	'notification_mail',
+	'forms',
+	'idea_box',
+	'event_publication',
+	'sharing',
+] as const;
+export type FeatureId = (typeof FEATURE_IDS)[number];
+export type FeatureFlags = Record<FeatureId, boolean>;
+
 interface AppConfig {
 	AZURE_CLIENT_ID: string;
 	AZURE_TENANT_ID: string;
@@ -17,6 +29,8 @@ interface AppConfig {
 	GITHUB_BUG_REPORT_ENABLED: boolean;
 	WP_URL: string;
 	PUBLIC_BASE_URL: string;
+	/** Feature switches; every feature is on until the server says otherwise. */
+	FEATURES: FeatureFlags;
 }
 
 interface RuntimeConfigUpdate {
@@ -28,6 +42,7 @@ interface RuntimeConfigUpdate {
 	githubBugReportEnabled?: boolean;
 	wpUrl?: string;
 	publicBaseUrl?: string;
+	features?: Partial<Record<string, unknown>>;
 }
 
 const w = window as unknown as { __APP_CONFIG__?: Record<string, string> };
@@ -62,7 +77,23 @@ export const config = reactive<AppConfig>({
 	GITHUB_BUG_REPORT_ENABLED: false,
 	WP_URL: w.__APP_CONFIG__?.WP_URL ?? '',
 	PUBLIC_BASE_URL: w.__APP_CONFIG__?.DPW_PUBLIC_URL ?? '',
+	FEATURES: Object.fromEntries(FEATURE_IDS.map((id) => [id, true])) as FeatureFlags,
 });
+
+// WordPress publishing needs both the WordPress credentials and the feature switch.
+let wpConfigured = false;
+function syncWpPublishing(): void {
+	config.WP_PUBLISHING_ENABLED = wpConfigured && config.FEATURES.event_publication;
+}
+
+/** Applies a `{ mail: true, forms: false, … }` map from the server; unknown keys are ignored. */
+export function applyFeatureFlags(features: Partial<Record<string, unknown>> | null | undefined): void {
+	if (!features || typeof features !== 'object') return;
+	for (const id of FEATURE_IDS) {
+		if (typeof features[id] === 'boolean') config.FEATURES[id] = features[id] as boolean;
+	}
+	syncWpPublishing();
+}
 
 export function applyRuntimeConfig(update: RuntimeConfigUpdate): void {
 	if (
@@ -90,8 +121,10 @@ export function applyRuntimeConfig(update: RuntimeConfigUpdate): void {
 		config.MIDATA_ENABLED = update.midataEnabled;
 	}
 	if (typeof update.wpPublishingEnabled === 'boolean') {
-		config.WP_PUBLISHING_ENABLED = update.wpPublishingEnabled;
+		wpConfigured = update.wpPublishingEnabled;
+		syncWpPublishing();
 	}
+	if (update.features) applyFeatureFlags(update.features);
 	if (typeof update.githubBugReportEnabled === 'boolean') {
 		config.GITHUB_BUG_REPORT_ENABLED = update.githubBugReportEnabled;
 	}

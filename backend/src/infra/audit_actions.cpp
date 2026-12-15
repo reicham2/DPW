@@ -35,6 +35,7 @@ std::optional<AuditAction> audit_action(const std::string &method, const std::st
         {"/admin/role-permissions", {"Rollenberechtigungen", "role"}},
         {"/admin/role-dept-access", {"Abteilungszugriff", "role"}},
         {"/admin/app-settings/:key", {"Systemeinstellung", "system"}},
+        {"/admin/features", {"Funktionen", "system"}},
         {"/admin/cron-jobs/:id", {"Cron-Job", "system"}},
         {"/admin/reset-azure-auth", {"Anmeldekonfiguration zurücksetzen", "system"}},
         {"/admin/activities/:id/restore", {"Aktivität wiederherstellen", "activity"}},

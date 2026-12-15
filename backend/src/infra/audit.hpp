@@ -29,6 +29,8 @@ class AuditApp
         auto action = audit_action(method, route);
         return [this, route, action, handler = std::move(handler)](HttpRes *res, HttpReq *req) mutable
         {
+            if (!require_route_feature(res, db_, route))
+                return;
             if (action && !audit_begin(res, req, db_, route, *action))
                 return;
             if (action && route != "/setup/auth-config")
@@ -37,6 +39,18 @@ class AuditApp
                 if (!require_auth(res, req, claims))
                     return;
             }
+            handler(res, req);
+        };
+    }
+
+    // Reads are only gated by the feature switches; they are not journaled.
+    template <typename Handler>
+    auto feature_gated(const std::string &route, Handler handler)
+    {
+        return [this, route, handler = std::move(handler)](HttpRes *res, HttpReq *req) mutable
+        {
+            if (!require_route_feature(res, db_, route))
+                return;
             handler(res, req);
         };
     }
@@ -52,7 +66,7 @@ public:
     }
 
     template <typename H> AuditApp &get(const std::string &route, H handler)
-    { app_.get(route, std::move(handler)); return *this; }
+    { app_.get(route, feature_gated(route, std::move(handler))); return *this; }
     template <typename H> AuditApp &options(const std::string &route, H handler)
     { app_.options(route, std::move(handler)); return *this; }
     template <typename H> AuditApp &post(const std::string &route, H handler)

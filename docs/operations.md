@@ -620,6 +620,42 @@ Der Wartungs-Integrationstest laeuft gegen einen wegwerfbaren Debug-Stack mit
 DPW_API_BASE_URL=http://127.0.0.1:<frontend-port>/api node --test scripts/api-maintenance-tests.mjs
 ```
 
+## Funktionen ein- und ausschalten
+
+Unter **Admin > System > Funktionen** schalten Systemadministratoren (Rolle
+`admin` oder Benutzerverwaltung für alle) einzelne Funktionen für alle Benutzer
+ein oder aus. Standardmässig ist alles eingeschaltet, bestehende Installationen
+verhalten sich nach dem Update also unverändert. Gespeichert wird pro Funktion als
+`app_settings`-Eintrag `features.<id>`; andere offene Browser übernehmen
+Änderungen sofort per WebSocket.
+
+| Funktion | Wirkung wenn ausgeschaltet |
+| --- | --- |
+| Mail-Versand (`mail`) | Mail-Composer, Mailvorlagen, Mail-Entwürfe und Versandverlauf gesperrt |
+| Benachrichtigungen per Mail (`notification_mail`) | Benachrichtigungen kommen nur noch im Browser/in der App an |
+| Anmeldeformulare (`forms`) | Formulare, Formularvorlagen und öffentliche Formularseiten gesperrt; Events werden ohne Formular veröffentlicht |
+| Ideenkiste (`idea_box`) | Ideenkiste und Übernahme in Programmpunkte gesperrt |
+| Website-Veröffentlichung (`event_publication`) | Event-Vorlagen und Veröffentlichung auf WordPress gesperrt |
+| Teilen und Gastlinks (`sharing`) | Lese- und Gastlinks gesperrt, auch bereits verschickte |
+
+Der Server lehnt Anfragen ausgeschalteter Funktionen zentral mit `403` ab, auch
+für Admins; die Zuordnung der Routen steht in
+[features.cpp](../backend/src/utils/features.cpp). Daten werden dabei nicht
+gelöscht und sind nach dem Einschalten wieder da. Hintergrundabgleiche (z. B.
+das Löschen eines Website-Events beim Löschen einer Aktivität oder der
+Website-Abgleich im Import) laufen unabhängig vom Schalter weiter.
+
+Stufen (Abteilungen) sind nicht fest vorgegeben: Systemadministratoren legen sie
+unter **Admin > Stufen & Rollen** mit Name, Farbe und optionaler MiData-Gruppe an,
+benennen sie um oder löschen sie (Aktivitäten und Benutzer werden dabei
+übertragen oder gelöscht). Nur die Standardstufe `Allgemein` bleibt bestehen.
+
+Integrationstest gegen einen wegwerfbaren Debug-Stack:
+
+```bash
+DPW_API_BASE_URL=http://127.0.0.1:<frontend-port>/api node --test scripts/api-feature-tests.mjs
+```
+
 ## Zentrale Cron-Jobs
 
 Das Backend registriert wiederkehrende Serveraufgaben in `CronScheduler` und startet

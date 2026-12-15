@@ -23,6 +23,7 @@ rather than relying on this summary. General rules are in the
 | Record who changed what | Automatic audit + `audit_record_change` | [audit.hpp](../../backend/src/infra/audit.hpp), [audit_actions.cpp](../../backend/src/infra/audit_actions.cpp) |
 | Run something periodically | `cron.add(...)` | [main.cpp](../../backend/src/main.cpp) |
 | Add an admin-configurable setting | `app_config` definitions | [app_config.cpp](../../backend/src/infra/app_config.cpp) |
+| Let admins switch a feature off | Route prefix in `feature_for_route` + `FEATURE_IDS`/`isFeatureEnabled` | [features.cpp](../../backend/src/utils/features.cpp), [useFeatures.ts](../../frontend/src/composables/useFeatures.ts) |
 | Cache a GET response | `cache_key` + `redis_cache()` + `cache_bump_version` | [cache.hpp](../../backend/src/infra/cache.hpp) |
 | Render user HTML safely | `sanitizeHtml` | [sanitizeHtml.ts](../../frontend/src/utils/sanitizeHtml.ts) |
 | Template variables (`{{titel}}`, …) | `TemplateVarsDropdown`, `templateVars.ts`, backend `templates.hpp` | [templateVars.ts](../../frontend/src/utils/templateVars.ts) |

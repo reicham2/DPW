@@ -69,6 +69,7 @@ async function loadSetupStatus(): Promise<boolean> {
 			maintenance_message?: string;
 			maintenance_scheduled_start?: string;
 			maintenance_scheduled_end?: string;
+			features?: Record<string, unknown>;
 		};
 		if (
 			!data || typeof data !== 'object' || Array.isArray(data) ||
@@ -91,6 +92,7 @@ async function loadSetupStatus(): Promise<boolean> {
 			githubBugReportEnabled: data.github_bug_report_configured,
 			wpUrl: data.wp_url,
 			publicBaseUrl: data.public_base_url,
+			features: data.features,
 		});
 
 		applyMaintenanceData({

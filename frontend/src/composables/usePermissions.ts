@@ -1,6 +1,7 @@
 import { ref } from 'vue';
 import { apiFetch } from './useApi';
 import { wsAddGlobalHandler } from './useWebSocket';
+import { isFeatureEnabled } from './useFeatures';
 import type {
 	DepartmentRecord,
 	LocationRecord,
@@ -265,7 +266,7 @@ function canForms(
 	userDept?: string | null,
 ): boolean {
 	const p = myPermissions.value;
-	if (!p) return false;
+	if (!p || !isFeatureEnabled('forms')) return false;
 	if (p.form_scope === 'all') return true;
 	if (
 		p.form_scope === 'same_dept' &&
@@ -281,19 +282,19 @@ function canForms(
 
 function canFormTemplates(): boolean {
 	const p = myPermissions.value;
-	if (!p) return false;
+	if (!p || !isFeatureEnabled('forms')) return false;
 	return p.form_templates_scope !== 'none';
 }
 
 function canEventTemplates(): boolean {
 	const p = myPermissions.value;
-	if (!p) return false;
+	if (!p || !isFeatureEnabled('event_publication')) return false;
 	return p.event_templates_scope !== 'none';
 }
 
 function canPublishEvents(): boolean {
 	const p = myPermissions.value;
-	if (!p) return false;
+	if (!p || !isFeatureEnabled('event_publication')) return false;
 	return p.event_publish_scope !== 'none';
 }
 
@@ -326,19 +327,19 @@ function canManageMaterials(): boolean {
 
 function canIdeenkiste(): boolean {
 	const p = myPermissions.value;
-	if (!p) return false;
+	if (!p || !isFeatureEnabled('idea_box')) return false;
 	return p.ideenkiste_scope !== 'none';
 }
 
 function canIdeenkisteAdd(): boolean {
 	const p = myPermissions.value;
-	if (!p) return false;
+	if (!p || !isFeatureEnabled('idea_box')) return false;
 	return p.ideenkiste_add_scope !== 'none';
 }
 
 function canIdeenkisteDelete(): boolean {
 	const p = myPermissions.value;
-	if (!p) return false;
+	if (!p || !isFeatureEnabled('idea_box')) return false;
 	return p.ideenkiste_delete_scope !== 'none';
 }
 

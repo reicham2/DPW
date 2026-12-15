@@ -278,6 +278,12 @@ namespace app_config
             {kMaintenanceScheduledStart, "", "", false, true, ValueType::Text, 0, 0},
             {kMaintenanceScheduledEnd, "", "", false, true, ValueType::Text, 0, 0},
             {kMaintenanceWindowsJson, "", "[]", false, true, ValueType::Text, 0, 0},
+            {kFeatureMail, "", "true", false, true, ValueType::Boolean, 0, 0},
+            {kFeatureNotificationMail, "", "true", false, true, ValueType::Boolean, 0, 0},
+            {kFeatureForms, "", "true", false, true, ValueType::Boolean, 0, 0},
+            {kFeatureIdeaBox, "", "true", false, true, ValueType::Boolean, 0, 0},
+            {kFeatureEventPublication, "", "true", false, true, ValueType::Boolean, 0, 0},
+            {kFeatureSharing, "", "true", false, true, ValueType::Boolean, 0, 0},
         };
         return defs;
     }

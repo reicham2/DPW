@@ -356,6 +356,11 @@ jobs:
           docker run --rm --network host -v "$PWD:/tests:ro" -w /tests node:22-alpine \
             node --test scripts/api-maintenance-tests.mjs
 
+      - name: API - Run feature switch tests
+        run: |
+          docker run --rm --network host -v "$PWD:/tests:ro" -w /tests node:22-alpine \
+            node --test scripts/api-feature-tests.mjs
+
       - name: API - Run local proofreading integration tests
         run: node --test scripts/api-proofreading-tests.mjs
 

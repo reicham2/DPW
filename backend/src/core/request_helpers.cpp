@@ -5,6 +5,8 @@
 #include "db/database.hpp"
 #include "json.hpp"
 #include "utils/strings.hpp"
+#include "utils/features.hpp"
+#include "infra/app_config.hpp"
 #include <string>
 #include <stdexcept>
 #include <cstdio>
@@ -113,6 +115,28 @@ void send_unauthorized(HttpRes *res, const std::exception &e)
 {
     fprintf(stderr, "[auth] token rejected: %s\n", sanitize_for_log(e.what()).c_str());
     send_json(res, 401, R"({"error":"Nicht autorisiert"})");
+}
+
+bool require_route_feature(HttpRes *res, Database &db, const std::string &route)
+{
+    const auto setting_key = feature_for_route(route);
+    if (!setting_key)
+        return true;
+    bool enabled = true;
+    try
+    {
+        enabled = app_config::feature_enabled(db, *setting_key);
+    }
+    catch (const std::exception &e)
+    {
+        // Fail open: a settings lookup error must not take whole features offline.
+        fprintf(stderr, "[features] lookup failed for %s: %s\n", setting_key->c_str(),
+                sanitize_for_log(e.what()).c_str());
+    }
+    if (enabled)
+        return true;
+    send_json(res, 403, R"({"error":"Diese Funktion wurde von den Admins deaktiviert."})");
+    return false;
 }
 
 void send_internal_error(HttpRes *res, const char *context, const std::exception &e)

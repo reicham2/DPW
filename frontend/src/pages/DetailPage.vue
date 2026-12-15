@@ -170,7 +170,7 @@ function configuredPublicBaseUrl(): string | null {
 	return normalized || null;
 }
 
-const canShareActivity = computed(() => !!configuredPublicBaseUrl())
+const canShareActivity = computed(() => isFeatureEnabled('sharing') && !!configuredPublicBaseUrl())
 
 const shareButtonTitle = computed(() => {
 	if (!canShareActivity.value) return 'Öffentliche Basis-URL ist nicht konfiguriert'
@@ -775,7 +775,7 @@ const canDelete = computed(() => {
 });
 
 const canMail = computed(() => {
-	if (!user.value || !activity.value) return false;
+	if (!user.value || !activity.value || !isFeatureEnabled('mail')) return false;
 	const p = myPermissions.value;
 	if (!p) return false;
 	const isOwnResponsible = activity.value.responsible.includes(user.value.id);
@@ -786,6 +786,11 @@ const canMail = computed(() => {
 });
 
 async function handleMailClick() {
+	// Without forms there is no registration link to offer first.
+	if (!isFeatureEnabled('forms')) {
+		router.push(`/activities/${id}/mail`);
+		return;
+	}
 	const existingForm = await fetchForm(id);
 	if (existingForm) {
 		router.push(`/activities/${id}/mail`);
@@ -961,11 +966,17 @@ function closeEventPreview() {
 async function handlePublishEventClick() {
 	if (!activity.value) return;
 
-	// Check if a form exists for this activity
-	const existingForm = await fetchForm(id);
+	// Check if a form exists for this activity (events go out without one when forms are off)
+	const formsEnabled = isFeatureEnabled('forms');
+	const existingForm = formsEnabled ? await fetchForm(id) : null;
 	const baseUrl = configuredPublicBaseUrl();
 	if (eventPublication.value) {
 		eventFormUrl.value = existingForm && baseUrl ? `${baseUrl}/forms/${existingForm.public_slug}` : '';
+		await openEventPreviewModal(eventPublication.value);
+		return;
+	}
+	if (!existingForm && !formsEnabled) {
+		eventFormUrl.value = '';
 		await openEventPreviewModal(eventPublication.value);
 		return;
 	}
@@ -1556,7 +1567,7 @@ function expectedParticipantsFromStats(stats: FormStats): number | null {
 
 async function refreshEstimatedParticipantsFromSimilar() {
 	const requestId = ++similarActivityEstimateRequestId;
-	const candidates = similarActivities.value.slice(0, 8);
+	const candidates = isFeatureEnabled('forms') ? similarActivities.value.slice(0, 8) : [];
 	if (!candidates.length) {
 		similarActivityStats.value = {};
 		similarActivityEstimateLoading.value = false;
@@ -1697,7 +1708,7 @@ onMounted(async () => {
 		if (activity.value && myPermissions.value && !canView.value) {
 			router.replace('/');
 		}
-		if (activity.value && canEdit.value) void loadGuestEditLink();
+		if (activity.value && canEdit.value && isFeatureEnabled('sharing')) void loadGuestEditLink();
 	});
 
 	if (activity.value) {
@@ -3404,6 +3415,7 @@ function closeActivityPreview() {
 
 // ---- Auto-save --------------------------------------------------------------
 import { config } from '../config';
+import { isFeatureEnabled } from '../composables/useFeatures';
 const autosaveInterval = () => config.AUTOSAVE_INTERVAL;
 const autosaveDebounce = () => config.AUTOSAVE_DEBOUNCE;
 
@@ -3821,6 +3833,7 @@ function closeShareDialog() {
 						<span>Word-Export</span>
 					</button>
 					<button
+						v-if="isFeatureEnabled('sharing')"
 						type="button"
 						class="activity-actions-mobile-item"
 						:disabled="!canShareActivity || shareLoading"
@@ -3903,7 +3916,7 @@ function closeShareDialog() {
 					Word-Export
 				</button>
 				<button
-					v-if="activity && mode === 'view'"
+					v-if="activity && mode === 'view' && isFeatureEnabled('sharing')"
 					type="button"
 					class="btn-mail"
 					:title="shareButtonTitle"
