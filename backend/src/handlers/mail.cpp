@@ -49,11 +49,28 @@ static bool can_send_mail_for_activity(const RolePermission &perm, const UserRec
         return true;
     if (perm.mail_send_scope == "same_dept")
     {
-        return (activity.department && user.department && *activity.department == *user.department) ||
+        return (user.department &&
+                std::find(activity.departments.begin(), activity.departments.end(), *user.department) != activity.departments.end()) ||
                is_activity_responsible(activity, user, email);
     }
     if (perm.mail_send_scope == "own")
         return is_activity_responsible(activity, user, email);
+    return false;
+}
+
+static bool can_use_activity_department(const RolePermission &perm, const UserRecord &user,
+                                       const Activity &activity, const std::string &scope,
+                                       const std::string &email, const std::string &department)
+{
+    if (std::find(activity.departments.begin(), activity.departments.end(), department) == activity.departments.end())
+        return false;
+    if (is_admin(user) || scope == "all")
+        return true;
+    if (scope == "own")
+        return is_activity_responsible(activity, user, email);
+    if (scope == "same_dept" || scope == "own_dept")
+        return (user.department && *user.department == department) ||
+               is_activity_responsible(activity, user, email);
     return false;
 }
 
@@ -222,9 +239,28 @@ void handle_get_mail_composer_context(HttpRes *res, HttpReq *req, Database &db)
             };
         }
 
-        if (activity->department)
+        std::optional<std::string> department_context;
+        const std::string requested_department = url_decode(std::string{req->getQuery("department")});
+        if (!requested_department.empty())
         {
-            auto templates = db.list_mail_templates(*activity->department);
+            if (!is_admin(*current_user) &&
+                (!perm || !can_use_activity_department(*perm, *current_user, *activity,
+                                                       perm->mail_send_scope, claims.email, requested_department)))
+            {
+                send_json(res, 403, R"({"error":"Keine Berechtigung für diese Stufe"})");
+                return;
+            }
+            department_context = requested_department;
+        }
+        else
+            department_context = current_user->department
+            ? current_user->department
+            : (activity->departments.size() == 1
+                ? std::optional<std::string>(activity->departments.front())
+                : std::nullopt);
+        if (department_context)
+        {
+            auto templates = db.list_mail_templates(*department_context);
             nlohmann::json template_list = nlohmann::json::array();
             for (const auto &tpl : templates)
                 template_list.push_back(template_to_json(tpl));
@@ -521,8 +557,27 @@ void handle_get_event_template_context(HttpRes *res, HttpReq *req, Database &db)
             return;
         }
         nlohmann::json templates = nlohmann::json::array();
-        if (activity->department)
-            for (const auto &tpl : db.list_event_templates(*activity->department))
+        std::optional<std::string> department_context;
+        const std::string requested_department = url_decode(std::string{req->getQuery("department")});
+        if (!requested_department.empty())
+        {
+            if (!is_admin(*current_user) && (!permission || !can_use_activity_department(
+                    *permission, *current_user, *activity, permission->event_publish_scope,
+                    claims.email, requested_department)))
+            {
+                send_json(res, 403, R"({"error":"Keine Berechtigung für diese Stufe"})");
+                return;
+            }
+            department_context = requested_department;
+        }
+        else
+            department_context = current_user->department
+                ? current_user->department
+                : (activity->departments.size() == 1
+                    ? std::optional<std::string>(activity->departments.front())
+                    : std::nullopt);
+        if (department_context)
+            for (const auto &tpl : db.list_event_templates(*department_context))
                 templates.push_back(event_template_to_json(tpl));
         send_json(res, 200, nlohmann::json{{"templates", templates}}.dump());
     }
@@ -831,27 +886,25 @@ void handle_put_event_publication(HttpRes *res, HttpReq *req, Database &db)
 
     std::string activity_id{req->getParameter(0)};
 
-    // Scope check: own / own_dept requires checking the activity
-    if (!is_admin(*current_user) && perm && perm->event_publish_scope != "all")
+    auto activity = db.get_activity_by_id(activity_id);
+    if (!activity)
     {
-        auto activity = db.get_activity_by_id(activity_id);
-        if (!activity)
-        {
-            send_json(res, 404, R"({"error":"Aktivität nicht gefunden"})");
-            return;
-        }
-        if (!can_publish_event(*perm, *current_user, *activity, current_user->email))
-        {
-            send_json(res, 403, R"({"error":"Keine Berechtigung für diese Aktivität"})");
-            return;
-        }
+        send_json(res, 404, R"({"error":"Aktivität nicht gefunden"})");
+        return;
+    }
+    if (!is_admin(*current_user) &&
+        (!perm || !can_publish_event(*perm, *current_user, *activity, claims.email)))
+    {
+        send_json(res, 403, R"({"error":"Keine Berechtigung für diese Aktivität"})");
+        return;
     }
 
     std::string user_id = current_user->id;
 
     auto buf = std::make_shared<std::string>();
     res->onAborted([] {});
-    res->onData([res, buf, activity_id, user_id, &db](std::string_view chunk, bool last)
+    res->onData([res, buf, activity_id, user_id, current_user = *current_user,
+                 permission = perm, activity = *activity, email = claims.email, &db](std::string_view chunk, bool last)
                 {
         buf->append(chunk.data(), chunk.size());
         if (!last) return;
@@ -864,6 +917,23 @@ void handle_put_event_publication(HttpRes *res, HttpReq *req, Database &db)
 
         std::string title    = j.value("title", "");
         std::string body_html = j.value("body_html", "");
+        if (j.contains("department") && !j["department"].is_null() && !j["department"].is_string()) {
+            send_json(res, 400, R"({"error":"department muss Text oder null sein"})");
+            return;
+        }
+        const std::string selected_department = j.contains("department") && j["department"].is_string()
+            ? j["department"].get<std::string>() : "";
+        if (!selected_department.empty() && !is_admin(current_user) &&
+            (!permission || !can_use_activity_department(
+                *permission, current_user, activity, permission->event_publish_scope,
+                email, selected_department))) {
+            send_json(res, 403, R"({"error":"Keine Berechtigung für diese Stufe"})");
+            return;
+        }
+        const std::string department_context = !selected_department.empty()
+            ? selected_department
+            : current_user.department.value_or(
+                activity.departments.size() == 1 ? activity.departments.front() : "");
 
         if (title.empty()) {
             send_json(res, 400, R"({"error":"Titel erforderlich"})");
@@ -879,11 +949,9 @@ void handle_put_event_publication(HttpRes *res, HttpReq *req, Database &db)
 
             // ── WordPress / EventON sync ──────────────────────────────
             if (wp_configured(db)) {
-                auto activity = db.get_activity_by_id(activity_id);
-                auto time = activity ? eventon_time_window(activity->date, activity->start_time, activity->end_time)
-                                     : std::nullopt;
-                std::string location = activity ? activity->location : "";
-                std::string department = activity ? activity->department.value_or("") : "";
+                auto time = eventon_time_window(activity.date, activity.start_time, activity.end_time);
+                std::string location = activity.location;
+                std::string department = department_context;
 
                 if (!time) {
                     audit_mark_uncertain(res);
@@ -1028,6 +1096,12 @@ void handle_post_send_mail(HttpRes *res, HttpReq *req, Database &db, WebSocketMa
         std::string from_email  = j.value("from", "");
         std::string graph_token = j.value("access_token", "");
         std::string activity_id = j.value("activity_id", "");
+        if (j.contains("department") && !j["department"].is_null() && !j["department"].is_string()) {
+            send_json(res, 400, R"({"error":"department muss Text oder null sein"})");
+            return;
+        }
+        const std::string selected_department = j.contains("department") && j["department"].is_string()
+            ? j["department"].get<std::string>() : "";
 
         if (subject.empty() || body_html.empty() || graph_token.empty()) {
             send_json(res, 400, R"({"error":"subject, body and access_token are required"})");
@@ -1039,6 +1113,20 @@ void handle_post_send_mail(HttpRes *res, HttpReq *req, Database &db, WebSocketMa
                 if (!can_send_mail_for_activity_id(db, *current_user, activity_id, current_user->email)) {
                     send_json(res, 403, R"({"error":"Keine Berechtigung für diese Aktivität"})");
                     return;
+                }
+                if (!selected_department.empty()) {
+                    auto activity = db.get_activity_by_id(activity_id);
+                    auto permission = db.get_role_permission(current_user->role);
+                    if (!activity) {
+                        send_json(res, 404, R"({"error":"Aktivität nicht gefunden"})");
+                        return;
+                    }
+                    if (!is_admin(*current_user) && (!permission || !can_use_activity_department(
+                            *permission, *current_user, *activity, permission->mail_send_scope,
+                            current_user->email, selected_department))) {
+                        send_json(res, 403, R"({"error":"Keine Berechtigung für diese Stufe"})");
+                        return;
+                    }
                 }
             } catch (const std::exception &e) {
                 send_internal_error(res, "send-mail permission", e);
@@ -1094,7 +1182,9 @@ void handle_post_send_mail(HttpRes *res, HttpReq *req, Database &db, WebSocketMa
                                 {"activity_title", activity->title},
                                 {"activity_date", activity->date},
                                 {"activity_date_display", date_short},
-                                {"activity_department", activity->department ? nlohmann::json(*activity->department) : nlohmann::json(nullptr)},
+                                {"activity_department", activity->departments.size() == 1
+                                    ? nlohmann::json(activity->departments.front()) : nlohmann::json(nullptr)},
+                                {"activity_departments", activity->departments},
                                 {"mail_subject", subject},
                                 {"mail_body_html", body_html},
                                 {"to", to_emails},
@@ -1108,7 +1198,8 @@ void handle_post_send_mail(HttpRes *res, HttpReq *req, Database &db, WebSocketMa
                             };
 
                             bool is_own_activity = contains_name_ci(activity->responsible, u.display_name);
-                            bool is_same_department = activity->department && u.department && *activity->department == *u.department;
+                            bool is_same_department = u.department &&
+                                std::find(activity->departments.begin(), activity->departments.end(), *u.department) != activity->departments.end();
 
                             if (is_own_activity && u.notify_mail_own_activity) {
                                 NotificationContent content{

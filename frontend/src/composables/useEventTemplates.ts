@@ -111,10 +111,11 @@ export function useEventTemplates() {
 		}
 	}
 
-	async function fetchActivityTemplates(activityId: string): Promise<EventTemplate[] | null> {
+	async function fetchActivityTemplates(activityId: string, department?: Department): Promise<EventTemplate[] | null> {
 		error.value = null;
 		try {
-			const res = await apiFetch(`${BASE}/activities/${encodeURIComponent(activityId)}/event-template-context`);
+			const query = department ? `?department=${encodeURIComponent(department)}` : '';
+			const res = await apiFetch(`${BASE}/activities/${encodeURIComponent(activityId)}/event-template-context${query}`);
 			if (!res.ok) throw new Error(await res.text());
 			const context = await res.json() as { templates: EventTemplate[] };
 			return context.templates;
@@ -143,6 +144,7 @@ export function useEventTemplates() {
 		activityId: string,
 		title: string,
 		bodyHtml: string,
+		department: Department | null = null,
 	): Promise<EventPublication | null> {
 		error.value = null;
 		try {
@@ -150,7 +152,7 @@ export function useEventTemplates() {
 				`${BASE}/activities/${encodeURIComponent(activityId)}/event-publication`,
 				{
 					method: 'PUT',
-					body: JSON.stringify({ title, body_html: bodyHtml }),
+					body: JSON.stringify({ title, body_html: bodyHtml, department }),
 				},
 			);
 			if (!res.ok) throw new Error(await res.text());

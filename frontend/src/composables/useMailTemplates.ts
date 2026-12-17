@@ -159,6 +159,7 @@ export function useMailTemplates() {
 		fromEmail: string,
 		activityId?: string,
 		cc: string[] = [],
+		department: Department | null = null,
 	): Promise<boolean> {
 		sending.value = true;
 		error.value = null;
@@ -174,6 +175,7 @@ export function useMailTemplates() {
 					from: fromEmail,
 					access_token: graphToken,
 					...(activityId ? { activity_id: activityId } : {}),
+					...(activityId ? { department } : {}),
 				}),
 			});
 			if (!res.ok) {
@@ -254,10 +256,12 @@ export function useMailTemplates() {
 
 	async function fetchComposerContext(
 		activityId: string,
+		department?: Department,
 	): Promise<MailComposerContext | null> {
 		try {
+			const query = department ? `?department=${encodeURIComponent(department)}` : '';
 			const res = await apiFetch(
-				`${BASE}/activities/${encodeURIComponent(activityId)}/mail-context`,
+				`${BASE}/activities/${encodeURIComponent(activityId)}/mail-context${query}`,
 			);
 			if (!res.ok) return null;
 			return (await res.json()) as MailComposerContext;

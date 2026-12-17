@@ -30,15 +30,28 @@ TEST(program_to_json_empty_responsible)
 TEST(activity_to_json_fields)
 {
     Activity a = make_activity();
+    a.departments = {"Pfadi", "Wölfe"};
     auto j = to_json(a);
     ASSERT_STR_EQ(j["id"].get<std::string>(), "act-1");
     ASSERT_STR_EQ(j["title"].get<std::string>(), "Pfadilager");
     ASSERT_STR_EQ(j["date"].get<std::string>(), "2026-07-15");
     ASSERT_STR_EQ(j["guiding_thread"].get<std::string>(), "Eine gemeinsame Geschichte");
-    ASSERT_STR_EQ(j["department"].get<std::string>(), "Pfadi");
+    ASSERT_TRUE(j["department"].is_null());
+    ASSERT_EQ((int)j["departments"].size(), 2);
+    ASSERT_STR_EQ(j["departments"][0].get<std::string>(), "Pfadi");
+    ASSERT_STR_EQ(j["departments"][1].get<std::string>(), "Wölfe");
     ASSERT_EQ((int)j["responsible"].size(), 2);
     ASSERT_EQ((int)j["programs"].size(), 1);
     ASSERT_EQ((int)j["material"].size(), 2);
+}
+
+TEST(activity_to_json_single_department_alias)
+{
+    Activity a = make_activity();
+    a.departments = {"Pfadi"};
+    auto j = to_json(a);
+    ASSERT_STR_EQ(j["department"].get<std::string>(), "Pfadi");
+    ASSERT_EQ((int)j["departments"].size(), 1);
 }
 
 TEST(activity_to_json_material_without_responsible_omits_field)
@@ -52,7 +65,7 @@ TEST(activity_to_json_material_without_responsible_omits_field)
 TEST(activity_to_json_null_optionals)
 {
     Activity a = make_activity();
-    a.department = std::nullopt;
+    a.departments.clear();
     a.guiding_thread = std::nullopt;
     a.siko_text = std::nullopt;
     a.bad_weather_info = std::nullopt;

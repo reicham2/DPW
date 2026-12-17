@@ -275,4 +275,16 @@ describe('usePermissions', () => {
 		expect(p.canReadActivity(activity, 'Name', 'Wolfe')).toBe(false);
 		expect(p.canReadActivity(activity, 'Name', 'Wolfe', 'user-1')).toBe(true);
 	});
+
+	it('treats every associated department equally when checking visibility', () => {
+		const p = usePermissions();
+		p.myPermissions.value = makePermissions({ activity_read_scope: 'same_dept' });
+		const activity = makeActivity({
+			departments: ['Pfadi', 'Wolfe'],
+			responsible: [],
+		});
+		expect(p.canReadActivity(activity, 'Name', 'Pfadi')).toBe(true);
+		expect(p.canReadActivity(activity, 'Name', 'Wolfe')).toBe(true);
+		expect(p.canReadActivity(activity, 'Name', 'Pio')).toBe(false);
+	});
 });

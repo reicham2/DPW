@@ -3,6 +3,7 @@ import type { Activity } from '../types'
 import { MapPin } from 'lucide-vue-next'
 import DepartmentBadge from './DepartmentBadge.vue'
 import ResponsibleAvatars from './ResponsibleAvatars.vue'
+import { activityDepartments } from '../utils/activityDepartments'
 
 const props = defineProps<{
   activity: Activity
@@ -24,7 +25,14 @@ function formatDate(d: string): string {
   <div class="activity-card" :class="{ 'activity-card--dimmed': dimmed }">
     <div class="card-header">
       <span class="card-title">{{ activity.title }}</span>
-      <DepartmentBadge :department="activity.department" :active="false" />
+      <div class="activity-card__departments">
+        <DepartmentBadge
+          v-for="department in activityDepartments(activity)"
+          :key="department"
+          :department="department"
+          :active="false"
+        />
+      </div>
     </div>
     <div class="card-meta">
       <span class="card-date">

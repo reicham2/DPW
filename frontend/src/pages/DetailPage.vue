@@ -31,6 +31,7 @@ import { replaceDateOffsets } from '../utils/templateDateVars';
 import { defaultRichTextToolbarState, readRichTextToolbarState } from '../utils/richTextToolbar';
 import type { RichTextToolbarState } from '../utils/richTextToolbar';
 import { replaceGuidingThreadPlaceholder } from '../utils/templateText';
+import { activityDepartments } from '../utils/activityDepartments';
 import {
 	getProgramText,
 	getProofreadingRange,
@@ -150,10 +151,14 @@ const eventPreviewTitle = ref('');
 const eventPreviewBody = ref('');
 const eventTemplates = ref<EventTemplate[]>([]);
 const selectedEventTemplateId = ref('');
+const selectedEventDepartment = ref<Department | ''>('');
 const eventTemplatesLoading = ref(false);
-const eventTemplateOptions = computed(() =>
-	[...eventTemplates.value].sort((a, b) => a.name.localeCompare(b.name, 'de', { sensitivity: 'base' }) || a.id.localeCompare(b.id)),
-);
+const eventTemplateOptions = computed(() => {
+	const department = eventDepartmentContext();
+	return [...eventTemplates.value]
+		.filter((template) => !department || template.department === department)
+		.sort((a, b) => a.name.localeCompare(b.name, 'de', { sensitivity: 'base' }) || a.id.localeCompare(b.id));
+});
 let eventPreviewBaseline = { title: '', body: '' };
 let eventPreviewRequest = 0;
 const eventPublishing = ref(false);
@@ -416,7 +421,7 @@ const editGoal = ref('');
 const editGuidingThread = ref('');
 const editLocation = ref('');
 const editResponsible = ref<string[]>([]);
-const editDepartment = ref<Department | ''>('');
+const editDepartments = ref<Department[]>([]);
 const editMaterial = ref<MaterialItem[]>([{ name: '', responsible: [] }]);
 const editTnMaterial = ref<string[]>(['']);
 const editSikoText = ref('');
@@ -455,7 +460,7 @@ interface EditSnapshot {
 	guidingThread: string;
 	location: string;
 	responsible: string[];
-	department: Department | '';
+	departments: Department[];
 	material: MaterialItem[];
 	tnMaterial: string[];
 	sikoText: string;
@@ -503,7 +508,7 @@ function applyEditSnapshot(snapshot: EditSnapshot) {
 	editGuidingThread.value = snapshot.guidingThread;
 	editLocation.value = snapshot.location;
 	editResponsible.value = [...snapshot.responsible];
-	editDepartment.value = snapshot.department;
+	editDepartments.value = [...snapshot.departments];
 	editMaterial.value = cloneSnapshotMaterial(snapshot.material);
 	editTnMaterial.value = cloneSnapshotStringList(snapshot.tnMaterial);
 	editSikoText.value = snapshot.sikoText;
@@ -521,7 +526,7 @@ function buildCurrentEditSnapshot(): EditSnapshot {
 		guidingThread: editGuidingThread.value,
 		location: editLocation.value,
 		responsible: [...editResponsible.value],
-		department: editDepartment.value,
+		departments: [...editDepartments.value],
 		material: cloneSnapshotMaterial(editMaterial.value),
 		tnMaterial: cloneSnapshotStringList(editTnMaterial.value),
 		sikoText: editSikoText.value,
@@ -543,10 +548,18 @@ function readLocalDraft(): LocalEditDraft | null {
 		if (parsed.activityId !== id) return null;
 		if (!parsed.data || typeof parsed.savedAt !== 'number') return null;
 		const draftData: Partial<EditSnapshot> = parsed.data;
+		const legacyData = parsed.data as Partial<EditSnapshot> & { department?: Department | '' };
+		const draftDepartments = Array.isArray(draftData.departments)
+			? draftData.departments
+			: [...new Set([
+				...(activity.value ? activityDepartments(activity.value) : []),
+				...(legacyData.department ? [legacyData.department] : []),
+			])];
 		return {
 			...parsed,
 			data: {
 				...parsed.data,
+				departments: draftDepartments,
 				tnMaterial: Array.isArray(draftData.tnMaterial) ? draftData.tnMaterial : [],
 				guidingThread: typeof draftData.guidingThread === 'string' ? draftData.guidingThread : editGuidingThread.value,
 			},
@@ -755,7 +768,7 @@ function canEditByScope(scope: 'none' | 'own' | 'same_dept' | 'all') {
 	};
 	if (scope === 'all') return true;
 	if (scope === 'same_dept') {
-		return (!!activity.value.department && activity.value.department === user.value.department) || isOwnResponsible();
+		return activityDepartments(activity.value).includes(user.value.department ?? '') || isOwnResponsible();
 	}
 	if (scope === 'own') {
 		return isOwnResponsible();
@@ -780,7 +793,8 @@ const canMail = computed(() => {
 	if (!p) return false;
 	const isOwnResponsible = activity.value.responsible.includes(user.value.id);
 	if (p.mail_send_scope === 'all') return true;
-	if (p.mail_send_scope === 'same_dept' && activity.value.department === user.value.department) return true;
+	if (p.mail_send_scope === 'same_dept' &&
+		activityDepartments(activity.value).includes(user.value.department ?? '')) return true;
 	if (p.mail_send_scope === 'own' && isOwnResponsible) return true;
 	return false;
 });
@@ -805,7 +819,8 @@ const canPublishEvent = computed(() => {
 	const p = myPermissions.value;
 	if (!p) return false;
 	if (p.event_publish_scope === 'all') return true;
-	if (p.event_publish_scope === 'own_dept' && activity.value.department && activity.value.department === user.value.department) return true;
+	if (p.event_publish_scope === 'own_dept' &&
+		activityDepartments(activity.value).includes(user.value.department ?? '')) return true;
 	if (p.event_publish_scope === 'own' && user.value.id && activity.value.responsible.includes(user.value.id)) return true;
 	return false;
 });
@@ -830,11 +845,18 @@ function evtFormatPrograms(act: Activity): string {
 	}).join('\n');
 }
 
+function eventDepartmentContext(): string {
+	return selectedEventDepartment.value || user.value?.department ||
+		(activity.value && activityDepartments(activity.value).length === 1
+			? activityDepartments(activity.value)[0]
+			: '');
+}
+
 function evtSubstituteVarsPlain(text: string, act: Activity, formUrl = ''): string {
 	const vars: Record<string, string> = {
 		titel: act.title, datum: evtFormatDateLong(act.date), datum_kurz: evtFormatDateShort(act.date),
 		startzeit: act.start_time, endzeit: act.end_time, ort: act.location,
-		verantwortlich: act.responsible.map(r => resolveResponsibleName(r)).join(', '), abteilung: act.department ?? '',
+		verantwortlich: act.responsible.map(r => resolveResponsibleName(r)).join(', '), abteilung: eventDepartmentContext(),
 		ziel: act.goal, roter_faden: act.guiding_thread ?? '', tn_material: act.tn_material.join(', ') || '',
 		schlechtwetter: act.bad_weather_info ?? '', programm: evtFormatPrograms(act),
 	};
@@ -848,7 +870,7 @@ function evtSubstituteVarsHtml(text: string, act: Activity, formUrl = ''): strin
 	const vars: Record<string, string> = {
 		titel: act.title, datum: evtFormatDateLong(act.date), datum_kurz: evtFormatDateShort(act.date),
 		startzeit: act.start_time, endzeit: act.end_time, ort: act.location,
-		verantwortlich: act.responsible.map(r => resolveResponsibleName(r)).join(', '), abteilung: act.department ?? '',
+		verantwortlich: act.responsible.map(r => resolveResponsibleName(r)).join(', '), abteilung: eventDepartmentContext(),
 		ziel: act.goal, roter_faden: act.guiding_thread ?? '', tn_material: act.tn_material.join(', ') || '',
 		schlechtwetter: act.bad_weather_info ?? '', programm: evtFormatPrograms(act),
 	};
@@ -933,6 +955,7 @@ async function openEventPreviewModal(publication: EventPublication | null = null
 	eventTemplatesLoading.value = true;
 	eventTemplates.value = [];
 	selectedEventTemplateId.value = '';
+	selectedEventDepartment.value = '';
 	eventError.value = null;
 	showEventPreview.value = true;
 	if (publication) {
@@ -946,10 +969,30 @@ async function openEventPreviewModal(publication: EventPublication | null = null
 	if (request !== eventPreviewRequest) return;
 	eventTemplatesLoading.value = false;
 	if (!showEventPreview.value || !templates) return;
-	eventTemplates.value = templates.filter(template => template.department === activity.value?.department);
+	eventTemplates.value = templates;
 	if (!publication) {
 		applyEventTemplate(eventTemplates.value.find(template => template.is_default) ?? null);
 	}
+}
+
+async function onEventDepartmentChange(event: Event) {
+	const select = event.target as HTMLSelectElement;
+	if (select.value === selectedEventDepartment.value) return;
+	const currentBody = eventPreviewEditorRef.value?.innerHTML ?? eventPreviewBody.value;
+	if ((eventPublication.value || eventPreviewTitle.value !== eventPreviewBaseline.title || currentBody !== eventPreviewBaseline.body) &&
+		!window.confirm('Deine bisherigen Änderungen werden durch die gewählte Stufe und Vorlage ersetzt. Möchtest du fortfahren?')) {
+		select.value = selectedEventDepartment.value;
+		return;
+	}
+	selectedEventDepartment.value = select.value as Department | '';
+	eventTemplatesLoading.value = true;
+	eventTemplates.value = [];
+	selectedEventTemplateId.value = '';
+	const templates = await fetchActivityTemplates(id, selectedEventDepartment.value || undefined);
+	eventTemplatesLoading.value = false;
+	if (!templates || !showEventPreview.value) return;
+	eventTemplates.value = templates;
+	applyEventTemplate(eventTemplates.value.find(template => template.is_default) ?? null);
 }
 
 function closeEventPreview() {
@@ -992,7 +1035,8 @@ async function confirmPublishEvent() {
 	// Sync editor content before publishing
 	if (eventPreviewEditorRef.value) eventPreviewBody.value = eventPreviewEditorRef.value.innerHTML;
 	eventPublishing.value = true;
-	const result = await publishEvent(id, eventPreviewTitle.value, eventPreviewBody.value);
+	const result = await publishEvent(id, eventPreviewTitle.value, eventPreviewBody.value,
+		selectedEventDepartment.value || null);
 	eventPublishing.value = false;
 	if (result) {
 		eventPublication.value = result;
@@ -1514,8 +1558,10 @@ function getSimilarityWindowStart(dateStr: string): number | null {
 }
 
 const similarActivities = computed(() => {
-	if (!activity.value?.department) return [] as Activity[];
+	if (!activity.value) return [] as Activity[];
 	const current = activity.value;
+	const currentDepartments = activityDepartments(current);
+	if (!currentDepartments.length) return [] as Activity[];
 	const currentDate = Date.parse(current.date);
 	const windowStartDate = getSimilarityWindowStart(current.date);
 	const currentBucket = getDayBucket(current.date);
@@ -1523,7 +1569,7 @@ const similarActivities = computed(() => {
 
 	return activities.value
 		.filter((a) => a.id !== current.id)
-		.filter((a) => a.department === current.department)
+		.filter((a) => activityDepartments(a).some((department) => currentDepartments.includes(department)))
 		.filter((a) => {
 			if (Number.isNaN(currentDate)) return true;
 			const candidateDate = Date.parse(a.date);
@@ -1832,7 +1878,7 @@ function syncEditFields(a: typeof activity.value) {
 	editGuidingThread.value = a.guiding_thread ?? '';
 	editLocation.value = a.location;
 	editResponsible.value = [...a.responsible];
-	editDepartment.value = a.department ?? '';
+	editDepartments.value = activityDepartments(a);
 	editMaterial.value = [...a.material.map(m => ({ name: m.name, responsible: m.responsible ?? [] })), { name: '', responsible: [] }]; // trailing empty = sentinel input
 	editTnMaterial.value = [...(a.tn_material ?? []), '']; // trailing empty = sentinel input
 	editSikoText.value = a.siko_text ?? '';
@@ -1879,8 +1925,8 @@ watch(lastUpdatedActivity, (updated) => {
 			editLocation.value = updated.location;
 		if (JSON.stringify(updated.responsible) !== JSON.stringify(prev.responsible))
 			editResponsible.value = [...updated.responsible];
-		if (updated.department !== prev.department)
-			editDepartment.value = updated.department ?? '';
+		if (JSON.stringify(activityDepartments(updated)) !== JSON.stringify(activityDepartments(prev)))
+			editDepartments.value = activityDepartments(updated);
 		if (updated.siko_text !== prev.siko_text)
 			editSikoText.value = updated.siko_text ?? '';
 		if (updated.bad_weather_info !== prev.bad_weather_info)
@@ -2214,7 +2260,7 @@ function locationOverlapsFor(loc: string): OverlapInfo[] {
 		a.end_time > currentStart
 	).map(a => ({
 		id: a.id, title: a.title, start: a.start_time, end: a.end_time,
-		department: a.department, location: a.location, kind: 'exact' as const,
+		department: activityDepartments(a).join(', '), location: a.location, kind: 'exact' as const,
 	}));
 }
 
@@ -2226,10 +2272,15 @@ function onLocationBlur() {
 
 // ---- Department dropdown ----------------------------------------------------
 const editWritableDepts = computed(() => writableDepts(user.value?.department));
-const deptFieldDisabled = computed(() => editWritableDepts.value.length <= 1);
-const editDeptItems = computed(() =>
-	editWritableDepts.value.map((d) => ({ value: d })),
-);
+const deptFieldDisabled = computed(() => editWritableDepts.value.length === 0);
+const editDeptItems = computed(() => {
+	const writable = new Set(editWritableDepts.value);
+	const current = activity.value ? activityDepartments(activity.value) : [];
+	return [...new Set([...current, ...editWritableDepts.value])].map((department) => ({
+		value: department,
+		disabled: current.includes(department) && !writable.has(department),
+	}));
+});
 
 const draggedProgramIndex = ref<number | null>(null);
 const dragOverProgramIndex = ref<number | null>(null);
@@ -2454,7 +2505,7 @@ async function saveToIdeenkiste(i: number) {
 			title: prog.title,
 			duration_minutes: prog.duration_minutes,
 			description: prog.description,
-			department: activity.value?.department ?? null,
+			department: user.value?.department ?? null,
 		});
 		if (result) savedToIdeen.set(prog, result.id);
 	}
@@ -3367,7 +3418,7 @@ const locationOverlaps = computed<OverlapInfo[]>(() => {
 	// Exact matches first
 	for (const a of timeOverlaps) {
 		if (a.location.toLowerCase() === loc.toLowerCase()) {
-			results.push({ id: a.id, title: a.title, start: a.start_time, end: a.end_time, department: a.department, location: a.location, kind: 'exact' });
+			results.push({ id: a.id, title: a.title, start: a.start_time, end: a.end_time, department: activityDepartments(a).join(', '), location: a.location, kind: 'exact' });
 			seenIds.add(a.id);
 		}
 	}
@@ -3376,7 +3427,7 @@ const locationOverlaps = computed<OverlapInfo[]>(() => {
 		if (seenIds.has(a.id)) continue;
 		if (!a.location) continue;
 		if (locationsSimilar(loc, a.location)) {
-			results.push({ id: a.id, title: a.title, start: a.start_time, end: a.end_time, department: a.department, location: a.location, kind: 'fuzzy' });
+			results.push({ id: a.id, title: a.title, start: a.start_time, end: a.end_time, department: activityDepartments(a).join(', '), location: a.location, kind: 'fuzzy' });
 		}
 	}
 	return results;
@@ -3487,7 +3538,7 @@ watch(
 		editGuidingThread,
 		editLocation,
 		editResponsible,
-		editDepartment,
+		editDepartments,
 		editMaterial,
 		editTnMaterial,
 		editSikoText,
@@ -3505,7 +3556,7 @@ watch([editStartTime], () => markDirty('start_time'));
 watch([editEndTime], () => markDirty('end_time'));
 watch([editLocation], () => markDirty('location'));
 watch([editResponsible], () => markDirty('responsible'), { deep: true });
-watch([editDepartment], () => markDirty('department'));
+watch([editDepartments], () => markDirty('departments'), { deep: true });
 watch([editTnMaterial], () => markDirty('tn_material'), { deep: true });
 watch([editSikoText], () => markDirty('siko_text'));
 watch([editGoal], () => markDirty('goal'));
@@ -3555,7 +3606,7 @@ async function doSave(opts: { skipFuzzyCheck?: boolean } = {}) {
 			: {}),
 		location: editLocation.value.trim(),
 		responsible: [...editResponsible.value],
-		department: editDepartment.value || null,
+		departments: [...editDepartments.value],
 		material: editMaterial.value.filter((m) => m.name.trim()).map(m => ({ name: m.name.trim(), ...(m.responsible?.length ? { responsible: [...m.responsible] } : {}) })),
 		tn_material: editTnMaterial.value.map((value) => value.trim()).filter(Boolean),
 		siko_text: editSikoText.value.trim() || null,
@@ -4158,11 +4209,17 @@ function closeShareDialog() {
 								<span class="detail-value"><ResponsibleAvatars :names="activity.responsible" /></span>
 							</div>
 							<div class="detail-field">
-								<span class="detail-label">Stufe</span>
-								<span class="detail-value">
-									<DepartmentBadge v-if="activity.department" :department="activity.department" />
-									<template v-else>—</template>
-								</span>
+								<span class="detail-label">Stufen</span>
+								<div class="activity-department-list">
+									<span
+										v-for="department in activityDepartments(activity)"
+										:key="department"
+										class="activity-department-item"
+									>
+										<DepartmentBadge :department="department" />
+									</span>
+									<span v-if="activityDepartments(activity).length === 0" class="detail-value">—</span>
+								</div>
 							</div>
 						</div>
 					</div>
@@ -4609,16 +4666,17 @@ function closeShareDialog() {
 					</div>
 				</div>
 				<div class="form-group">
-					<label>Stufe</label>
+					<label>Stufen</label>
 					<BadgeSelect
 						kind="department"
 						:items="editDeptItems"
-						placeholder="Stufe wählen…"
+						placeholder="Stufen wählen…"
 						:disabled="isLockedByOther('location') || deptFieldDisabled"
-						:model-value="editDepartment || null"
-						@update:model-value="(v) => { editDepartment = (v ?? '') as Department | ''; markDirty('department'); }"
+						multiple
+						:model-value="editDepartments"
+						@update:model-value="(v) => { editDepartments = Array.isArray(v) ? v as Department[] : []; markDirty('departments'); }"
 					/>
-					<span v-if="savedFields['department']" class="field-saved-icon field-saved-icon--inline" :key="savedFields['department']"><Save :size="12" aria-hidden="true" /></span>
+					<span v-if="savedFields['departments']" class="field-saved-icon field-saved-icon--inline" :key="savedFields['departments']"><Save :size="12" aria-hidden="true" /></span>
 				</div>
 			</div>
 
@@ -5377,11 +5435,23 @@ function closeShareDialog() {
 			<div class="event-preview-form">
 				<!-- Read-only meta info -->
 				<div class="event-preview-meta">
-					<DepartmentBadge v-if="activity?.department" :department="activity.department" />
+					<DepartmentBadge
+						v-for="department in activity ? activityDepartments(activity) : []"
+						:key="department"
+						:department="department"
+					/>
 					<span v-if="activity?.date" class="event-preview-meta-item">{{ evtFormatDateLong(activity.date) }}</span>
 					<span v-if="activity?.start_time || activity?.end_time" class="event-preview-meta-item">{{ activity.start_time }}{{ activity.end_time ? ' – ' + activity.end_time : '' }}</span>
 				</div>
 				<ErrorAlert :error="eventError" />
+				<label class="event-preview-label" for="event-department-selector">Stufe</label>
+				<select id="event-department-selector" class="event-preview-input"
+					:value="selectedEventDepartment" :disabled="eventTemplatesLoading || eventPublishing"
+					@change="onEventDepartmentChange">
+					<option value="">Nicht trennen</option>
+					<option v-for="department in activity ? activityDepartments(activity) : []"
+						:key="department" :value="department">{{ department }}</option>
+				</select>
 				<label class="event-preview-label" for="event-template-selector">Vorlage</label>
 				<select id="event-template-selector" class="event-preview-input" :value="selectedEventTemplateId"
 					:disabled="eventTemplatesLoading || eventPublishing" @change="onEventTemplateChange">
@@ -5543,8 +5613,12 @@ function closeShareDialog() {
 				<div class="activity-preview-popup__row">
 					<span class="detail-label">Stufe</span>
 					<span>
-						<DepartmentBadge v-if="previewActivity.department" :department="previewActivity.department" />
-						<template v-else>—</template>
+						<DepartmentBadge
+							v-for="department in activityDepartments(previewActivity)"
+							:key="department"
+							:department="department"
+						/>
+						<template v-if="activityDepartments(previewActivity).length === 0">—</template>
 					</span>
 				</div>
 				<div class="activity-preview-popup__row">

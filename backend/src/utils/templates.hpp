@@ -15,3 +15,4 @@ std::string replace_template_vars(const std::string &text, const Activity &act,
 std::string str_field(const nlohmann::json &j, const char *key,
                       const std::string &def = "");
 ActivityInput parse_activity_input(const nlohmann::json &j);
+bool valid_activity_department_input(const nlohmann::json &j);

@@ -19,14 +19,13 @@ const title      = ref('')
 const date       = ref('')
 const start_time = ref('')
 const end_time   = ref('')
-const department = ref<Department | ''>('')
+const selectedDepartments = ref<Department[]>([])
 const guiding_thread = ref('')
 const createdActivityId = ref<string | null>(null)
 const submitting = ref(false)
 const loaded     = ref(false)
 
 const availableDepts = computed(() => writableDepts(user.value?.department))
-const onlyOneDept = computed(() => availableDepts.value.length === 1)
 const availableDeptItems = computed(() => availableDepts.value.map(d => ({ value: d })))
 
 onMounted(async () => {
@@ -39,16 +38,16 @@ onMounted(async () => {
   // Pre-select: own dept if writable, else the single available dept
   const userDept = user.value?.department
   if (userDept && depts.includes(userDept)) {
-    department.value = userDept
+    selectedDepartments.value = [userDept]
   } else if (depts.length === 1) {
-    department.value = depts[0]
+    selectedDepartments.value = [depts[0]]
   }
   loaded.value = true
 })
 
 // ---- Submit ----------------------------------------------------------------
 async function submit() {
-  if (!department.value || createdActivityId.value) return
+  if (!selectedDepartments.value.length || createdActivityId.value) return
   const guidingThread = guiding_thread.value.trim()
   if (guidingThread && !activityGuidingThreadSupported.value) {
     error.value = 'Der rote Faden kann erst nach dem Backend-Update gespeichert werden. Bitte den Text bis dahin kopieren.'
@@ -66,7 +65,7 @@ async function submit() {
     guiding_thread:  guidingThread || null,
     location:        '',
     responsible:     user.value ? [user.value.id] : [],
-    department:      department.value,
+    departments:     [...selectedDepartments.value],
     material:        [],
     tn_material:     [],
     bad_weather_info: null,
@@ -126,14 +125,14 @@ async function submit() {
 
       <!-- Stufe -->
       <div class="form-group" data-tour="create-dept">
-        <label for="department">Stufe</label>
+        <label for="department">Stufen</label>
         <BadgeSelect
           kind="department"
           :items="availableDeptItems"
-          :disabled="onlyOneDept"
-          placeholder="Stufe wählen…"
-          :model-value="department || null"
-          @update:model-value="(v) => department = (v ?? '') as Department | ''"
+          multiple
+          placeholder="Stufen wählen…"
+          :model-value="selectedDepartments"
+          @update:model-value="(v) => selectedDepartments = Array.isArray(v) ? v as Department[] : []"
         />
       </div>
 

@@ -94,6 +94,7 @@ describe('mail deadline variables', () => {
 			['to@example.com'], 'Pfadilager: Anmeldung bis 08.07.2026',
 			expect.stringContaining('<strong>Mittwoch, 8. Juli 2026</strong>'),
 			'anna@example.com', 'act-1', [],
+			null,
 		);
 		expect(sendMail.mock.calls[0][2]).toContain('08.07.2026');
 		expect(sendMail.mock.calls[0][2]).toContain('<ul><li>Flasche</li><li>Regenschutz</li></ul>');

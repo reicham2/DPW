@@ -391,6 +391,10 @@ int main()
               { handle_put_activity_actuals(res, req, db); })
 
          // Single activity CRUD
+         .post("/activities/:id/departments", [&](auto *res, auto *req)
+               { handle_post_activity_department_link(res, req, db, wm); })
+         .del("/activities/:id/departments/:department", [&](auto *res, auto *req)
+              { handle_delete_activity_department_link(res, req, db, wm); })
          .get("/activities/:id", [&](auto *res, auto *req)
               { handle_get_activity(res, req, db); })
          .patch("/activities/:id", [&](auto *res, auto *req)

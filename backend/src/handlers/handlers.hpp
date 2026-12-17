@@ -49,6 +49,8 @@ void handle_put_activity_weather_location(HttpRes *res, HttpReq *req, Database &
 void handle_get_activity_expected_weather(HttpRes *res, HttpReq *req, Database &db);
 void handle_post_activity(HttpRes *res, HttpReq *req, Database &db, WebSocketManager &wm);
 void handle_patch_activity(HttpRes *res, HttpReq *req, Database &db, WebSocketManager &wm);
+void handle_post_activity_department_link(HttpRes *res, HttpReq *req, Database &db, WebSocketManager &wm);
+void handle_delete_activity_department_link(HttpRes *res, HttpReq *req, Database &db, WebSocketManager &wm);
 void handle_delete_activity(HttpRes *res, HttpReq *req, Database &db, WebSocketManager &wm);
 void handle_get_admin_activity_trash(HttpRes *res, HttpReq *req, Database &db);
 void handle_post_admin_activity_restore(HttpRes *res, HttpReq *req, Database &db, WebSocketManager &wm);

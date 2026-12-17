@@ -2040,6 +2040,31 @@ video {
 	white-space: pre-wrap;
 }
 
+.activity-department-list,
+.activity-department-item,
+.activity-department-controls {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.activity-department-controls {
+	margin-top: 6px;
+}
+
+.activity-department-controls select {
+	max-width: 240px;
+	min-height: 40px;
+}
+
+.activity-card__departments {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+
 .detail-hero {
 	display: flex;
 	align-items: flex-start;

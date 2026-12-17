@@ -159,6 +159,9 @@ BEGIN
     ) THEN
         RAISE EXCEPTION 'Existing activity changed or new field is not null';
     END IF;
+    IF to_regclass('public.activity_department_links') IS NULL THEN
+        RAISE EXCEPTION 'Activity department links table was not created';
+    END IF;
     IF NOT EXISTS (
         SELECT 1 FROM programs
         WHERE id = '00000000-0000-0000-0000-000000000002'
@@ -221,6 +224,8 @@ BEGIN
         RAISE EXCEPTION 'Existing activities must not belong to an import batch';
     END IF;
 END $$;
+INSERT INTO activity_department_links (activity_id, department)
+VALUES ('00000000-0000-0000-0000-000000000001', 'Pfadi');
 DELETE FROM activity_import_legend WHERE code = 'APV';
 DELETE FROM activity_import_types WHERE name = 'Plauschabig';
 DELETE FROM activity_import_department_codes WHERE department = 'Biber';
@@ -262,6 +267,13 @@ BEGIN
           AND guiding_thread = E'Erste Zeile\nZweite Zeile'
     ) THEN
         RAISE EXCEPTION 'Repeated schema sync changed the guiding thread';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM activity_department_links
+        WHERE activity_id = '00000000-0000-0000-0000-000000000001'
+          AND department = 'Pfadi'
+    ) THEN
+        RAISE EXCEPTION 'Repeated schema sync removed an activity department link';
     END IF;
     IF NOT EXISTS (
         SELECT 1 FROM users WHERE microsoft_oid = 'legacy-reminder-user'

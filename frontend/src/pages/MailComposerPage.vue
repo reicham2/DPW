@@ -17,6 +17,7 @@ import { config } from '../config';
 import { useUserResolver } from '../composables/useUserResolver';
 import { replaceGuidingThreadPlaceholder } from '../utils/templateText';
 import { replaceTemplateVarsPlain } from '../utils/templateVars';
+import { activityDepartments } from '../utils/activityDepartments';
 
 const route = useRoute()
 const router = useRouter()
@@ -28,6 +29,7 @@ const { myPermissions, fetchMyPermissions } = usePermissions()
 const { resolveResponsibleName } = useUserResolver()
 
 const activity = ref<Activity | null>(null)
+const selectedMailDepartment = ref('')
 const mailTemplates = ref<MailTemplate[]>([])
 const selectedTemplateId = ref('')
 let composerHasUserEdits = false
@@ -247,7 +249,8 @@ function replaceTemplateVars(text: string, act: Activity, opts: { htmlLists?: bo
     endzeit: act.end_time,
     ort: act.location,
     verantwortlich: act.responsible.map(r => resolveResponsibleName(r)).join(', '),
-    abteilung: act.department ?? '—',
+    abteilung: selectedMailDepartment.value || user.value?.department ||
+      (activityDepartments(act).length === 1 ? activityDepartments(act)[0] : '—'),
     ziel: act.goal,
     roter_faden: act.guiding_thread ?? '—',
 		tn_material: act.tn_material.join(', ') || '—',
@@ -358,6 +361,25 @@ function onMailTemplateChange(event: Event) {
   if (select.value !== selectedTemplateId.value) {
     select.value = selectedTemplateId.value
   }
+}
+
+async function onMailDepartmentChange(event: Event) {
+	const select = event.target as HTMLSelectElement
+	if (select.value === selectedMailDepartment.value || !activity.value) return
+	if (composerHasUserEdits && !window.confirm('Deine bisherigen Änderungen werden durch die gewählte Stufe und Vorlage ersetzt. Möchtest du fortfahren?')) {
+		select.value = selectedMailDepartment.value
+		return
+	}
+	selectedMailDepartment.value = select.value
+	const context = await fetchComposerContext(activityId, selectedMailDepartment.value || undefined)
+	if (!context) {
+		loadError.value = 'Die Vorlagen für diese Stufe konnten nicht geladen werden.'
+		return
+	}
+	loadError.value = null
+	mailTemplates.value = context.templates ?? (context.template ? [context.template] : [])
+	const template = mailTemplates.value.find((item) => item.is_default) ?? context.template
+	applyMailTemplate(template ?? null, activity.value)
 }
 
 onMounted(async () => {
@@ -724,7 +746,8 @@ async function handleSend() {
 	const bodyHtml = body.value;
 
 	const validCc = cc.value.map((r) => r.trim()).filter(Boolean);
-	const ok = await sendMail(validTo, subject.value, bodyHtml, fromEmail, activityId, validCc);
+	const ok = await sendMail(validTo, subject.value, bodyHtml, fromEmail, activityId, validCc,
+		selectedMailDepartment.value || null);
 	if (ok) {
 		await deleteDraft(activityId);
 		clearLocalDraft();
@@ -880,8 +903,22 @@ async function cancelAndRevert() {
 			<form class="detail-form" @submit.prevent="handleSend">
 			<!-- Activity info -->
 			<div class="mail-activity-info">
-				<DepartmentBadge :department="activity.department" />
+				<DepartmentBadge
+					v-for="department in activityDepartments(activity)"
+					:key="department"
+					:department="department"
+				/>
 				<strong>{{ activity.title }}</strong>
+			</div>
+
+			<div v-if="activityDepartments(activity).length > 1" class="form-group">
+				<label for="mail-department-selector">Stufe für Vorlagen</label>
+				<select id="mail-department-selector" :value="selectedMailDepartment" @change="onMailDepartmentChange">
+					<option value="">Nicht trennen</option>
+					<option v-for="department in activityDepartments(activity)" :key="department" :value="department">
+						{{ department }}
+					</option>
+				</select>
 			</div>
 
 			<div v-if="mailTemplates.length > 1" class="form-group">

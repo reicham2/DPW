@@ -176,7 +176,7 @@ TEST(template_vars_form_title_plain_and_current)
 TEST(template_vars_no_department)
 {
     Activity a = make_activity();
-    a.department = std::nullopt;
+    a.departments.clear();
     ASSERT_STR_EQ(replace_template_vars("{{abteilung}}", a), "\xe2\x80\x94");
 }
 
@@ -310,9 +310,18 @@ TEST(can_read_activity_via_dept_access)
     auto u = make_user("Mitglied", "Wölfe");
     auto p = make_perm("same_dept");
     Activity a = make_activity();
-    a.department = "Pfadi";
+    a.departments = {"Pfadi"};
     std::vector<RoleDeptAccess> access = {{"Mitglied", "Pfadi", true, false}};
     ASSERT_TRUE(can_read_activity(p, u, access, a));
+}
+
+TEST(can_read_activity_via_linked_department)
+{
+    auto u = make_user("Mitglied", "Wölfe");
+    auto p = make_perm("same_dept");
+    Activity a = make_activity();
+    a.departments = {"Pfadi", "Wölfe"};
+    ASSERT_TRUE(can_read_activity(p, u, {}, a));
 }
 
 TEST(can_edit_activity_own_responsible)
@@ -390,6 +399,20 @@ TEST(parse_activity_input_minimal)
     ASSERT_FALSE(input.guiding_thread_present);
     ASSERT_FALSE(input.guiding_thread.has_value());
     ASSERT_TRUE(input.programs.empty());
+}
+
+TEST(parse_activity_input_departments)
+{
+    const nlohmann::json j = {{"departments", {"Pfadi", "Wölfe"}}};
+    auto input = parse_activity_input(j);
+    ASSERT_EQ(input.departments.size(), static_cast<std::size_t>(2));
+    ASSERT_STR_EQ(input.departments[0], "Pfadi");
+    ASSERT_STR_EQ(input.departments[1], "Wölfe");
+    ASSERT_TRUE(valid_activity_department_input(j));
+    ASSERT_TRUE(valid_activity_department_input({{"departments", nlohmann::json::array()}}));
+    ASSERT_FALSE(valid_activity_department_input({{"departments", {"Pfadi", "Pfadi"}}}));
+    ASSERT_FALSE(valid_activity_department_input({{"departments", {"Pfadi", 42}}}));
+    ASSERT_FALSE(valid_activity_department_input({{"department", "Pfadi"}, {"departments", {"Pfadi", "Wölfe"}}}));
 }
 
 TEST(parse_activity_input_guiding_thread_presence)
@@ -614,7 +637,7 @@ TEST(can_read_activity_without_department_scope_dependent)
 {
     auto u = make_user("Mitglied", "Pfadi");
     Activity a = make_activity();
-    a.department = std::nullopt;
+    a.departments.clear();
 
     auto p_none = make_perm("none", "none", "none");
     ASSERT_FALSE(can_read_activity(p_none, u, {}, a));
@@ -629,9 +652,37 @@ TEST(can_edit_activity_same_dept_scope_by_department_match)
     u.display_name = "Nicht Verantwortlich";
     auto p = make_perm("none", "none", "same_dept");
     Activity a = make_activity();
-    a.department = "Pfadi";
+    a.departments = {"Pfadi"};
     a.responsible = {"Jemand Anders"};
     ASSERT_TRUE(can_edit_activity(p, u, a, "user@example.com"));
+}
+
+TEST(can_edit_activity_same_dept_scope_via_linked_department)
+{
+    auto u = make_user("Mitglied", "Wölfe");
+    u.display_name = "Nicht Verantwortlich";
+    auto p = make_perm("none", "none", "same_dept");
+    Activity a = make_activity();
+    a.departments = {"Pfadi", "Wölfe"};
+    a.responsible = {"Jemand Anders"};
+    ASSERT_TRUE(can_edit_activity(p, u, a, "user@example.com"));
+}
+
+TEST(can_link_activity_department_requires_edit_and_target_write_access)
+{
+    auto u = make_user("Mitglied", "Pfadi");
+    auto p = make_perm("none", "none", "own");
+    Activity a = make_activity();
+    a.departments = {"Pfadi"};
+    a.responsible = {u.id};
+    std::vector<RoleDeptAccess> access = {{"Mitglied", "Wölfe", true, true}};
+
+    ASSERT_TRUE(can_link_activity_department(p, u, access, a, u.email, "Wölfe"));
+    access[0].can_write = false;
+    ASSERT_FALSE(can_link_activity_department(p, u, access, a, u.email, "Wölfe"));
+    access[0].can_write = true;
+    a.responsible.clear();
+    ASSERT_FALSE(can_link_activity_department(p, u, access, a, u.email, "Wölfe"));
 }
 
 TEST(can_edit_activity_own_scope_false_when_not_responsible)
@@ -650,7 +701,7 @@ TEST(can_publish_event_all_scope)
     RolePermission p{};
     p.event_publish_scope = "all";
     Activity a = make_activity();
-    a.department = "Pfadi";
+    a.departments = {"Pfadi"};
     ASSERT_TRUE(can_publish_event(p, u, a, "x@example.com"));
 }
 
@@ -661,7 +712,7 @@ TEST(can_publish_event_own_dept_via_responsible)
     RolePermission p{};
     p.event_publish_scope = "own_dept";
     Activity a = make_activity();
-    a.department = "Pfadi";
+    a.departments = {"Pfadi"};
     a.responsible = {"Anna"};
     ASSERT_TRUE(can_publish_event(p, u, a, "anna@example.com"));
 }
@@ -690,7 +741,7 @@ TEST(parse_activity_input_department_non_string_ignored)
 {
     nlohmann::json j = {{"title", ""}, {"date", ""}, {"start_time", ""}, {"end_time", ""}, {"goal", ""}, {"location", ""}, {"department", 99}};
     auto input = parse_activity_input(j);
-    ASSERT_FALSE(input.department.has_value());
+    ASSERT_TRUE(input.departments.empty());
 }
 
 TEST(parse_activity_input_material_mixed_filters_empty_names)
@@ -784,7 +835,7 @@ TEST(can_read_activity_admin_always_true)
     auto u = make_user("admin", "Wolfe");
     auto p = make_perm("none", "none", "none");
     Activity a = make_activity();
-    a.department = "Pfadi";
+    a.departments = {"Pfadi"};
     ASSERT_TRUE(can_read_activity(p, u, {}, a));
 }
 
@@ -793,7 +844,7 @@ TEST(can_read_activity_all_scope_true)
     auto u = make_user("Mitglied", "Wolfe");
     auto p = make_perm("all", "none", "none");
     Activity a = make_activity();
-    a.department = "Pfadi";
+    a.departments = {"Pfadi"};
     ASSERT_TRUE(can_read_activity(p, u, {}, a));
 }
 
@@ -802,7 +853,7 @@ TEST(can_read_activity_same_dept_true)
     auto u = make_user("Mitglied", "Pfadi");
     auto p = make_perm("same_dept", "none", "none");
     Activity a = make_activity();
-    a.department = "Pfadi";
+    a.departments = {"Pfadi"};
     ASSERT_TRUE(can_read_activity(p, u, {}, a));
 }
 
@@ -811,7 +862,7 @@ TEST(can_read_activity_write_only_dept_access_is_not_enough)
     auto u = make_user("Mitglied", "Wolfe");
     auto p = make_perm("none", "none", "none");
     Activity a = make_activity();
-    a.department = "Pfadi";
+    a.departments = {"Pfadi"};
     std::vector<RoleDeptAccess> access = {{"Mitglied", "Pfadi", false, true}};
     ASSERT_FALSE(can_read_activity(p, u, access, a));
 }
@@ -838,9 +889,18 @@ TEST(can_edit_activity_same_dept_scope_via_responsible)
     u.display_name = "Anna";
     auto p = make_perm("none", "none", "same_dept");
     Activity a = make_activity();
-    a.department = "Pfadi";
+    a.departments = {"Pfadi"};
     a.responsible = {"Anna"};
     ASSERT_TRUE(can_edit_activity(p, u, a, "anna@example.com"));
+}
+
+TEST(can_edit_activity_same_dept_scope_via_any_department_membership)
+{
+    auto u = make_user("Mitglied", "Wölfe");
+    auto p = make_perm("none", "none", "same_dept");
+    Activity a = make_activity();
+    a.departments = {"Pfadi", "Wölfe"};
+    ASSERT_TRUE(can_edit_activity(p, u, a, "x@example.com"));
 }
 
 TEST(can_publish_event_admin_always_true)
@@ -870,7 +930,7 @@ TEST(can_publish_event_own_dept_scope_true_by_department_match)
     RolePermission p{};
     p.event_publish_scope = "own_dept";
     Activity a = make_activity();
-    a.department = "Pfadi";
+    a.departments = {"Pfadi"};
     a.responsible = {"Jemand"};
     ASSERT_TRUE(can_publish_event(p, u, a, "x@example.com"));
 }
@@ -923,8 +983,8 @@ TEST(parse_activity_input_department_empty_string_kept)
 {
     nlohmann::json j = {{"title", ""}, {"date", ""}, {"start_time", ""}, {"end_time", ""}, {"goal", ""}, {"location", ""}, {"department", ""}};
     auto input = parse_activity_input(j);
-    ASSERT_TRUE(input.department.has_value());
-    ASSERT_STR_EQ(*input.department, "");
+    ASSERT_EQ(input.departments.size(), static_cast<std::size_t>(1));
+    ASSERT_STR_EQ(input.departments.front(), "");
 }
 
 TEST(sanitize_for_log_escapes_control_characters)
@@ -950,7 +1010,7 @@ TEST(can_read_activity_responsible_by_id_across_departments)
     auto u = make_user("Leiter", "Wölfe");
     auto p = make_perm("same_dept");
     Activity a = make_activity();
-    a.department = "Pfadi";
+    a.departments = {"Pfadi"};
     ASSERT_FALSE(can_read_activity(p, u, {}, a));
     a.responsible = {u.id};
     ASSERT_TRUE(can_read_activity(p, u, {}, a));
@@ -978,7 +1038,7 @@ TEST(can_manage_activity_form_scopes)
 {
     auto u = make_user("Leiter", "Pfadi");
     Activity a = make_activity();
-    a.department = "Pfadi";
+    a.departments = {"Pfadi"};
     RolePermission p = make_perm("same_dept");
     p.form_scope = "none";
     ASSERT_FALSE(can_manage_activity_form(p, u, a, "x@example.com"));

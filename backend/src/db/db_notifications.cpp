@@ -66,14 +66,22 @@ std::optional<NotificationRecord> Database::get_current_activity_reminder(const 
         SELECT n.* FROM notifications n
         JOIN activity_reminders r ON r.notification_id = n.id
         JOIN activities a ON a.id = r.activity_id AND a.reminder_revision = r.revision
-        JOIN users u ON u.id = n.user_id AND u.department = a.department
+        JOIN users u ON u.id = n.user_id AND u.department = n.payload->>'department'
         WHERE n.id = $1::uuid AND NOT n.is_read AND a.deleted_at IS NULL
+          AND EXISTS (
+              SELECT 1 FROM (
+                  SELECT a.department AS department WHERE a.department IS NOT NULL
+                  UNION
+                  SELECT l.department FROM activity_department_links l WHERE l.activity_id = a.id
+              ) membership
+              WHERE membership.department = u.department
+          )
           AND activity_reminder_start(a.date, a.start_time) > NOW()
           AND u.notify_activity_reminder AND u.notify_channel_websocket
           AND EXISTS (SELECT 1 FROM role_permissions p WHERE p.role = u.role AND (
               u.role = 'admin' OR p.activity_read_scope IN ('all', 'same_dept')
               OR EXISTS (SELECT 1 FROM role_dept_access d
-                  WHERE d.role = u.role AND d.department = a.department AND d.can_read)))
+                  WHERE d.role = u.role AND d.department = u.department AND d.can_read)))
     )SQL", 1, nullptr, params, nullptr, nullptr, 0);
     if (PQresultStatus(res) != PGRES_TUPLES_OK) {
         const std::string error = PQresultErrorMessage(res);

@@ -172,6 +172,7 @@ describe('MailComposerPage template variables', () => {
 			'anna@example.com',
 			'activity-1',
 			[],
+			null,
 		);
 		wrapper.unmount();
 	});
@@ -243,6 +244,7 @@ describe('MailComposerPage template variables', () => {
 			'anna@example.com',
 			'activity-1',
 			['copy@example.com'],
+			null,
 		);
 		wrapper.unmount();
 	});
