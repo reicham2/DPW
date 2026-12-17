@@ -261,9 +261,21 @@ fallback), and gate the step or its text with `tourPermissions` the same way the
 UI gates the feature. Keep `data-tour` names stable; renaming one silently drops
 the highlight (the step then shows its text without one). Steps never click,
 save or send anything for the user: use `clickToContinue` when the user should
-click the highlighted button or link themselves. A disabled target is skipped;
+click the highlighted button or link themselves; a click step whose element is
+missing is skipped. Mark steps for elements that only some layouts show as
+`optional`, use a `[...]` selector in `targets` as a fallback, and set
+`routeMatch` when the step fits more than one path. A disabled target is skipped;
 `actionsIntro` lists only the enabled `data-tour-action` children of the target
 (see the action bar in `DetailPage.vue`). Texts never mention permissions.
+
+**Keep the tour in sync.** When a change affects something the tour shows,
+update the tour in the same PR: a moved, renamed or removed `data-tour` element,
+a changed button label or menu entry, a new step in a toured flow (navigation,
+activity list, creating or editing an activity, stats, ideas, templates,
+profile), or a new main page that deserves a step. Adjust the step's `route`,
+`targets` and text in `onboardingSteps.ts`, extend `onboardingSteps.test.ts`,
+and click through the affected chapter via the **?** menu (*Einzelnes
+Kapitel*). Changes outside what the tour shows need no tour update.
 
 ## Rich text and templates
 

@@ -30,6 +30,10 @@ convention, add it to the building blocks in the same PR.
   dependencies, configuration/defaults, authentication, user-facing behavior,
   database/schema compatibility, retention, background jobs, CI and deployment.
   Update affected documentation in the **same PR** as the implementation.
+- If a change touches something the onboarding tour shows (a toured screen,
+  button, `data-tour` target, label or flow), update the tour in the same PR;
+  see [Onboarding tour](docs/development/building-blocks.md#onboarding-tour).
+  Changes the tour does not cover need no tour update.
 - Verify commands and claims against the actual source and, where practical,
   execute the documented steps in a disposable environment. Do not invent
   flags, scripts, settings, permissions or guarantees. Never use production

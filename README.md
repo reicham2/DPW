@@ -189,7 +189,8 @@ gespeichert.
 
 ## Einführungstour
 
-Beim ersten Login lädt eine Karte zur **Einführungstour** ein. Die Tour erklärt
+Beim ersten Login lädt ein Dialog in der Bildschirmmitte zur **Einführungstour**
+ein. Die Tour erklärt
 Kapitel für Kapitel Navigation, Aktivitätenliste, Erstellen und Bearbeiten,
 Statistik, Ideenkiste, Vorlagen und Profil, jeweils nur mit den Bereichen, auf
 die die Person Zugriff hat. Bei Knöpfen klickt die Person selbst. Über das
