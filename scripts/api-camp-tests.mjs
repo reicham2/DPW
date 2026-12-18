@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+// Camp planning API: per-camp roles, validation and team rules.
+// Uses the users from db/seed.sql: Stufenleiter (Pfadi), Leiter Eins (Pfadi), Leiter Zwei (Wölfe).
+const baseUrl = (process.env.DPW_API_BASE_URL || 'http://127.0.0.1:8000/api').replace(/\/+$/, '');
+const ids = {
+	admin: 'a0000000-0000-0000-0000-000000000001',
+	stufenleiter: 'a0000000-0000-0000-0000-000000000002',
+	leiterPfadi: 'a0000000-0000-0000-0000-000000000003',
+	leiterWoelfe: 'a0000000-0000-0000-0000-000000000004',
+};
+
+async function call(user, method, path, body) {
+	const headers = { Authorization: `Bearer debug:${ids[user]}` };
+	if (body !== undefined) headers['Content-Type'] = 'application/json';
+	const res = await fetch(`${baseUrl}${path}`, {
+		method,
+		headers,
+		body: body === undefined ? undefined : JSON.stringify(body),
+		signal: AbortSignal.timeout(20000),
+	});
+	const text = await res.text();
+	let json = null;
+	try {
+		json = text ? JSON.parse(text) : null;
+	} catch {
+		// 204 responses have no body.
+	}
+	return { status: res.status, text, json };
+}
+
+function expectStatus(result, status) {
+	assert.equal(result.status, status, result.text);
+	return result.json;
+}
+
+test('camp roles, program, team and material', async () => {
+	const full = expectStatus(await call('stufenleiter', 'POST', '/camps', {
+		title: 'API-Testlager',
+		department: 'Pfadi',
+		period: { description: 'Hauptlager', start_date: '2030-07-06', end_date: '2030-07-12' },
+	}), 201);
+	const campId = full.camp.id;
+	try {
+		assert.equal(full.my_role, 'manager');
+		assert.equal(full.categories.length, 4);
+		const periodId = full.periods[0].id;
+		const ls = full.categories.find((c) => c.short === 'LS').id;
+		const list = full.material_lists[0].id;
+
+		// Invalid input is rejected with German messages.
+		const badPeriod = await call('stufenleiter', 'POST', '/camps', {
+			title: 'x', period: { start_date: '2030-07-12', end_date: '2030-07-06' },
+		});
+		assert.equal(badPeriod.status, 400);
+		assert.match(badPeriod.json.error, /Enddatum/);
+
+		// Department members read as guests; other departments do not see the camp.
+		assert.equal(expectStatus(await call('leiterPfadi', 'GET', `/camps/${campId}`), 200).my_role, 'guest');
+		expectStatus(await call('leiterWoelfe', 'GET', `/camps/${campId}`), 404);
+		expectStatus(await call('leiterPfadi', 'POST', `/camps/${campId}/activities`, {
+			title: 'Gast', category_id: ls, period_id: periodId, start_offset: 480, end_offset: 540,
+		}), 403);
+
+		const activity = expectStatus(await call('stufenleiter', 'POST', `/camps/${campId}/activities`, {
+			title: 'Morgefit', category_id: ls, period_id: periodId, start_offset: 1440 + 450, end_offset: 1440 + 480,
+			responsible_ids: [ids.stufenleiter],
+		}), 201);
+		expectStatus(await call('stufenleiter', 'POST', `/camps/${campId}/activities`, {
+			title: 'Zu spät', category_id: ls, period_id: periodId, start_offset: 7 * 1440, end_offset: 7 * 1440 + 60,
+		}), 400);
+		expectStatus(await call('stufenleiter', 'PATCH', `/camps/${campId}/schedule-entries/${activity.schedule_entry.id}`, {
+			end_offset: 10,
+		}), 400);
+
+		// Members edit the program but not the camp settings.
+		expectStatus(await call('stufenleiter', 'POST', `/camps/${campId}/members`, { user_id: ids.leiterWoelfe, role: 'member' }), 201);
+		expectStatus(await call('leiterWoelfe', 'PATCH', `/camps/${campId}/activities/${activity.id}`, {
+			storyboard: [{ time: '00:00', text: 'Aufwärmen', responsible: 'alle' }],
+		}), 200);
+		expectStatus(await call('leiterWoelfe', 'PATCH', `/camps/${campId}/categories/${ls}`, { color: '#123456' }), 403);
+		expectStatus(await call('leiterWoelfe', 'DELETE', `/camps/${campId}`), 403);
+
+		// A category in use cannot be deleted; the last manager cannot be removed.
+		expectStatus(await call('stufenleiter', 'DELETE', `/camps/${campId}/categories/${ls}`), 409);
+		expectStatus(await call('stufenleiter', 'PATCH', `/camps/${campId}/members/${ids.stufenleiter}`, { role: 'member' }), 409);
+
+		expectStatus(await call('leiterWoelfe', 'POST', `/camps/${campId}/material-items`, {
+			list_id: list, activity_id: activity.id, article: 'Seil', quantity: 2, unit: 'Stk',
+		}), 201);
+		expectStatus(await call('stufenleiter', 'PUT', `/camps/${campId}/day-responsibles`, {
+			period_id: periodId, day_offset: 1, user_ids: [ids.leiterWoelfe],
+		}), 200);
+
+		const after = expectStatus(await call('stufenleiter', 'GET', `/camps/${campId}`), 200);
+		assert.equal(after.activities[0].storyboard[0].text, 'Aufwärmen');
+		assert.deepEqual(after.activities[0].responsible_ids, [ids.stufenleiter]);
+		assert.equal(after.material_items.length, 1);
+		assert.equal(after.day_responsibles[0].user_id, ids.leiterWoelfe);
+
+		// Members may leave; afterwards the camp is gone for them.
+		expectStatus(await call('leiterWoelfe', 'DELETE', `/camps/${campId}/members/${ids.leiterWoelfe}`), 204);
+		expectStatus(await call('leiterWoelfe', 'GET', `/camps/${campId}`), 404);
+	} finally {
+		await call('stufenleiter', 'DELETE', `/camps/${campId}`);
+	}
+	expectStatus(await call('admin', 'GET', `/camps/${campId}`), 404);
+});

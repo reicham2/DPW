@@ -113,6 +113,7 @@ export type WsEvent =
 	| { event: 'editors'; activity_id: string; users: string[] }
 	| { event: 'locks_state'; activity_id: string; locks: SectionLock[] }
 	| { event: 'onboarding_assigned' }
+	| { event: 'camp_changed'; camp_id: string; by: string; deleted?: boolean }
 	| {
 			event: 'maintenance_status';
 			active: boolean;
@@ -459,4 +460,140 @@ export interface ActivityExpectedWeather {
 	source?: string;
 	note?: string | null;
 	error?: string;
+}
+
+// ── Camp planning (camp.<domain>) ─────────────────────────────────────────────
+
+export type CampRole = 'manager' | 'member' | 'guest';
+export type CampNumberingStyle = '1' | 'a' | 'A' | 'i' | 'I' | '-';
+
+export interface CampSummary {
+	id: string;
+	title: string;
+	short_title: string;
+	motto: string;
+	department: string | null;
+	start_date: string | null;
+	end_date: string | null;
+	my_role: CampRole;
+}
+
+export interface Camp {
+	id: string;
+	title: string;
+	short_title: string;
+	motto: string;
+	department: string | null;
+	address_name: string;
+	address_street: string;
+	address_zipcode: string;
+	address_city: string;
+	created_by: string | null;
+	created_at: string;
+	updated_at: string;
+}
+
+export interface CampMember {
+	user_id: string;
+	role: CampRole;
+	display_name: string;
+	email: string;
+	department: string | null;
+	avatar_color: string;
+}
+
+export interface CampPeriod {
+	id: string;
+	camp_id: string;
+	description: string;
+	start_date: string;
+	end_date: string;
+}
+
+export interface CampCategory {
+	id: string;
+	camp_id: string;
+	short: string;
+	name: string;
+	color: string;
+	numbering_style: CampNumberingStyle;
+	position: number;
+}
+
+export interface CampProgressLabel {
+	id: string;
+	camp_id: string;
+	title: string;
+	position: number;
+}
+
+export interface CampStoryboardRow {
+	time?: string;
+	text?: string;
+	responsible?: string;
+}
+
+export interface CampActivity {
+	id: string;
+	camp_id: string;
+	category_id: string;
+	progress_label_id: string | null;
+	title: string;
+	location: string;
+	story: string;
+	safety: string;
+	notes: string;
+	storyboard: CampStoryboardRow[];
+	responsible_ids: string[];
+	created_at: string;
+	updated_at: string;
+}
+
+/** Minutes from 00:00 of the period's first day. */
+export interface CampScheduleEntry {
+	id: string;
+	camp_id: string;
+	activity_id: string;
+	period_id: string;
+	start_offset: number;
+	end_offset: number;
+}
+
+export interface CampDayResponsible {
+	period_id: string;
+	day_offset: number;
+	user_id: string;
+}
+
+export interface CampMaterialList {
+	id: string;
+	camp_id: string;
+	name: string;
+}
+
+export interface CampMaterialItem {
+	id: string;
+	camp_id: string;
+	list_id: string;
+	activity_id: string | null;
+	period_id: string | null;
+	article: string;
+	quantity: number | null;
+	unit: string;
+	done: boolean;
+	created_at: string;
+}
+
+export interface CampFull {
+	camp: Camp;
+	my_role: CampRole;
+	members: CampMember[];
+	periods: CampPeriod[];
+	categories: CampCategory[];
+	progress_labels: CampProgressLabel[];
+	activities: CampActivity[];
+	schedule_entries: CampScheduleEntry[];
+	day_responsibles: CampDayResponsible[];
+	material_lists: CampMaterialList[];
+	material_items: CampMaterialItem[];
 }

@@ -14,6 +14,7 @@ import IdeaBoxPage from '../pages/IdeaBoxPage.vue';
 import SetupPage from '../pages/SetupPage.vue';
 import MaintenancePage from '../pages/MaintenancePage.vue';
 import LegalInfoPage from '../pages/LegalInfoPage.vue';
+import { isCampHost, isCampPath } from '../utils/campHost';
 import { user, authLoading } from '../composables/useAuth';
 import { ensureSetupStatus } from '../composables/useSetupAuthConfig';
 
@@ -38,6 +39,10 @@ export const router = createRouter({
 		{ path: '/stats', component: StatsPage },
 		{ path: '/profile', component: ProfilePage },
 		{ path: '/admin', component: AdminPage },
+		// Camp planning (served on camp.<domain>, also reachable under /camp)
+		{ path: '/camp', component: () => import('../pages/camp/CampListPage.vue') },
+		{ path: '/camp/:campId/activity/:activityId', component: () => import('../pages/camp/CampPage.vue') },
+		{ path: '/camp/:campId/:tab(program|activities|material|admin)?', component: () => import('../pages/camp/CampPage.vue') },
 		// Public form page — no auth required
 		{ path: '/forms/:slug', component: FormPublicPage, meta: { public: true } },
 		// Public shared activity — no auth required
@@ -65,6 +70,11 @@ router.beforeEach(async (to) => {
 
 	// If setup is complete and we're on setup page, redirect away.
 	if (to.path === '/setup') return '/';
+
+	// The camp subdomain only serves the camp planning (and the profile).
+	if (isCampHost(window.location.hostname) && !isCampPath(to.path) && to.path !== '/profile') {
+		return '/camp';
+	}
 
 	// Wait for auth to initialise before any navigation decision
 	if (authLoading.value) {

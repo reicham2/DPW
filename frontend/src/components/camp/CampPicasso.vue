@@ -1,0 +1,527 @@
+<template>
+  <section class="picasso-card">
+    <div class="picasso-toolbar">
+      <h2 class="picasso-title">Grobprogramm</h2>
+      <select v-if="periods.length > 1" v-model="periodId" class="picasso-period" aria-label="Lagerabschnitt">
+        <option v-for="p in periods" :key="p.id" :value="p.id">{{ p.description || 'Lagerabschnitt' }} ({{ formatDateRange(p.start_date, p.end_date) }})</option>
+      </select>
+      <span v-else-if="period" class="picasso-period-label">{{ period.description }}</span>
+      <div class="picasso-actions">
+        <button
+          v-if="canEdit"
+          type="button"
+          class="btn-secondary"
+          data-tour="camp-picasso-lock"
+          :aria-pressed="!locked"
+          :title="locked ? 'Bearbeiten: Blöcke verschieben und neue Blöcke durch Klick erstellen' : 'Bearbeiten beenden'"
+          @click="locked = !locked"
+        >
+          <component :is="locked ? Lock : LockOpen" :size="15" aria-hidden="true" />
+          {{ locked ? 'Bearbeiten' : 'Fertig' }}
+        </button>
+        <button v-if="canEdit" type="button" class="btn-primary" @click="openNew(0, 8 * 60)">
+          <Plus :size="15" aria-hidden="true" /> Block
+        </button>
+      </div>
+    </div>
+    <p v-if="canEdit && !locked" class="picasso-hint">Klicke in einen Tag, um einen Block zu erstellen. Ziehe Blöcke zum Verschieben, unten zum Verlängern.</p>
+    <p v-if="!period" class="empty">Noch kein Lagerabschnitt. Lege im Admin einen an.</p>
+
+    <div v-else ref="scroller" class="picasso-scroll">
+      <div class="picasso-grid" :style="{ '--days': days.length }">
+        <div class="picasso-corner" />
+        <div v-for="d in days" :key="`h${d.offset}`" class="picasso-dayhead" :class="{ 'picasso-dayhead--today': d.date === today }">
+          <div class="picasso-dayhead-date"><strong>{{ d.number }}.</strong> {{ formatDayLabel(d.date) }}</div>
+          <button
+            type="button"
+            class="picasso-dayresp"
+            :disabled="!canEdit"
+            :title="canEdit ? 'Tagesverantwortliche bearbeiten' : 'Tagesverantwortliche'"
+            @click="openDayResp(d.offset)"
+          >
+            <template v-if="d.responsibles.length">
+              <span v-for="m in d.responsibles" :key="m.user_id" class="picasso-chip" :style="{ background: m.avatar_color, color: contrastText(m.avatar_color) }">{{ m.display_name }}</span>
+            </template>
+            <span v-else class="picasso-dayresp-empty">{{ canEdit ? '+ Tagesverantwortung' : '–' }}</span>
+          </button>
+        </div>
+
+        <div class="picasso-times">
+          <div v-for="h in 24" :key="h" class="picasso-time" :style="{ height: `${60 * PX}px` }">{{ String(h - 1).padStart(2, '0') }}:00</div>
+        </div>
+        <div
+          v-for="d in days"
+          :key="`c${d.offset}`"
+          class="picasso-day"
+          :class="{ 'picasso-day--editable': canEdit && !locked }"
+          :style="{ height: `${1440 * PX}px` }"
+          @click.self="onDayClick($event, d.offset)"
+        >
+          <div
+            v-for="b in blocksByDay.get(d.offset) ?? []"
+            :key="b.id"
+            class="picasso-block"
+            :class="{ 'picasso-block--drag': drag?.id === b.id, 'picasso-block--movable': canEdit && !locked }"
+            :style="blockStyle(b)"
+            role="button"
+            tabindex="0"
+            :aria-label="`${b.number} ${b.category?.short ?? ''}: ${b.activity.title}, ${formatClock(b.start)}–${formatClock(b.end)}`"
+            @pointerdown="onPointerDown($event, b, 'move')"
+            @keydown.enter="openActivity(b.activity.id)"
+          >
+            <div class="picasso-block-title">
+              {{ b.number ? `${b.number} ` : '' }}{{ b.category?.short }}: {{ b.activity.title }}
+            </div>
+            <div v-if="b.end - b.start >= 45" class="picasso-block-meta">
+              <span v-if="b.activity.location">{{ b.activity.location }}</span>
+              <span v-if="b.responsibles">{{ b.responsibles }}</span>
+            </div>
+            <div v-if="canEdit && !locked" class="picasso-block-resize" @pointerdown.stop="onPointerDown($event, b, 'resize')" />
+          </div>
+        </div>
+      </div>
+    </div>
+    <ErrorAlert :error="error" />
+  </section>
+
+  <CampNewActivityDialog
+    v-if="newSlot && period"
+    :period="period"
+    :day-offset="newSlot.day"
+    :start="newSlot.start"
+    @close="newSlot = null"
+    @created="onCreated"
+  />
+
+  <div v-if="dayRespDay !== null" class="modal-backdrop" @click.self="dayRespDay = null">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="dayresp-title">
+      <h2 id="dayresp-title" class="modal-title">Tagesverantwortliche</h2>
+      <p class="modal-desc">{{ days[dayRespDay]?.number }}. Tag, {{ days[dayRespDay] ? formatDayLabel(days[dayRespDay].date, true) : '' }}</p>
+      <label v-for="m in camp?.members ?? []" :key="m.user_id" class="form-check">
+        <input v-model="dayRespSelection" type="checkbox" :value="m.user_id" />
+        <span>{{ m.display_name }}</span>
+      </label>
+      <ErrorAlert :error="dayRespError" />
+      <div class="modal-actions">
+        <button type="button" class="btn-cancel" @click="dayRespDay = null">Abbrechen</button>
+        <button type="button" class="btn-primary" :disabled="dayRespSaving" @click="saveDayResp">{{ dayRespSaving ? 'Speichern…' : 'Speichern' }}</button>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { Lock, LockOpen, Plus } from 'lucide-vue-next'
+import ErrorAlert from '../ErrorAlert.vue'
+import CampNewActivityDialog from './CampNewActivityDialog.vue'
+import type { CampActivity, CampCategory } from '../../types'
+import { useCamps, useCampLookups } from '../../composables/useCamps'
+import { formatApiError } from '../../composables/useApi'
+import {
+  MINUTES_PER_DAY,
+  campDayNumber,
+  formatClock,
+  formatDateRange,
+  formatDayLabel,
+  layoutDay,
+  periodDayCount,
+  periodDayDate,
+  snapMinutes,
+} from '../../utils/campProgram'
+import { contrastText } from '../../utils/campLabels'
+
+/** Pixels per minute in the week grid. */
+const PX = 0.8
+
+interface Block {
+  id: string
+  start: number // minutes within the day
+  end: number
+  day: number
+  activity: CampActivity
+  category: CampCategory | undefined
+  number: string
+  responsibles: string
+}
+
+const router = useRouter()
+const { current: camp, updateResource, setDayResponsibles } = useCamps()
+const { canEdit, periods, categoryById, memberById, activityById, numbers } = useCampLookups()
+
+const periodId = ref('')
+const locked = ref(true)
+const error = ref<string | null>(null)
+const scroller = ref<HTMLElement | null>(null)
+const today = new Date().toISOString().slice(0, 10)
+
+const period = computed(() => periods.value.find((p) => p.id === periodId.value) ?? periods.value[0])
+
+watch(periods, (list) => {
+  if (list.some((p) => p.id === periodId.value)) return
+  // Today's period, otherwise the one with the most program.
+  const count = (id: string) => camp.value?.schedule_entries.filter((e) => e.period_id === id).length ?? 0
+  const busiest = [...list].sort((a, b) => count(b.id) - count(a.id))[0]
+  periodId.value = (list.find((p) => p.start_date <= today && today <= p.end_date) ?? busiest)?.id ?? ''
+}, { immediate: true })
+
+const days = computed(() => {
+  const p = period.value
+  if (!p || !camp.value) return []
+  const resp = camp.value.day_responsibles.filter((r) => r.period_id === p.id)
+  return Array.from({ length: periodDayCount(p) }, (_, offset) => ({
+    offset,
+    date: periodDayDate(p, offset),
+    number: campDayNumber(periods.value, p.id, offset),
+    responsibles: resp.filter((r) => r.day_offset === offset).map((r) => memberById.value.get(r.user_id)).filter((m) => !!m),
+  }))
+})
+
+// Drag state: preview offsets while a block is moved or resized.
+const drag = ref<{ id: string; mode: 'move' | 'resize'; x: number; y: number; start: number; end: number; newStart: number; newEnd: number; moved: boolean; colWidth: number } | null>(null)
+
+const blocksByDay = computed(() => {
+  const map = new Map<number, (Block & { column: number; columns: number })[]>()
+  const p = period.value
+  if (!p || !camp.value) return map
+  const dayCount = periodDayCount(p)
+  const raw: Block[] = []
+  for (const e of camp.value.schedule_entries) {
+    if (e.period_id !== p.id) continue
+    const activity = activityById.value.get(e.activity_id)
+    if (!activity) continue
+    const start = drag.value?.id === e.id ? drag.value.newStart : e.start_offset
+    const end = drag.value?.id === e.id ? drag.value.newEnd : e.end_offset
+    const day = Math.floor(start / MINUTES_PER_DAY)
+    if (day >= dayCount) continue
+    raw.push({
+      id: e.id,
+      day,
+      start: start - day * MINUTES_PER_DAY,
+      end: Math.min(end - day * MINUTES_PER_DAY, MINUTES_PER_DAY),
+      activity,
+      category: categoryById.value.get(activity.category_id),
+      number: numbers.value.get(e.id) ?? '',
+      responsibles: activity.responsible_ids.map((id) => memberById.value.get(id)?.display_name).filter(Boolean).join(', '),
+    })
+  }
+  for (let d = 0; d < dayCount; d++) {
+    const laid = layoutDay(raw.filter((b) => b.day === d))
+    map.set(d, laid.map((l) => ({ ...l.entry, column: l.column, columns: l.columns })))
+  }
+  return map
+})
+
+function blockStyle(b: Block & { column: number; columns: number }) {
+  const color = b.category?.color ?? '#90b7e4'
+  return {
+    top: `${b.start * PX}px`,
+    height: `${Math.max(14, (b.end - b.start) * PX - 2)}px`,
+    left: `calc(${(100 / b.columns) * b.column}% + 2px)`,
+    width: `calc(${100 / b.columns}% - 4px)`,
+    background: color,
+    color: contrastText(color),
+  }
+}
+
+function openActivity(id: string) {
+  if (camp.value) void router.push(`/camp/${camp.value.camp.id}/activity/${id}`)
+}
+
+// ── Create ───────────────────────────────────────────────────────────────────
+const newSlot = ref<{ day: number; start: number } | null>(null)
+function openNew(day: number, start: number) {
+  newSlot.value = { day, start }
+}
+function onDayClick(e: MouseEvent, day: number) {
+  if (!canEdit.value || locked.value) return
+  const minutes = snapMinutes(e.offsetY / PX, 15)
+  openNew(day, Math.min(minutes, MINUTES_PER_DAY - 60))
+}
+function onCreated(activityId: string) {
+  newSlot.value = null
+  openActivity(activityId)
+}
+
+// ── Drag & resize ────────────────────────────────────────────────────────────
+function onPointerDown(e: PointerEvent, b: Block, mode: 'move' | 'resize') {
+  if (e.button !== 0) return
+  const entry = camp.value?.schedule_entries.find((x) => x.id === b.id)
+  if (!entry) return
+  const col = (e.currentTarget as HTMLElement).closest('.picasso-day') as HTMLElement | null
+  drag.value = {
+    id: b.id,
+    mode,
+    x: e.clientX,
+    y: e.clientY,
+    start: entry.start_offset,
+    end: entry.end_offset,
+    newStart: entry.start_offset,
+    newEnd: entry.end_offset,
+    moved: false,
+    colWidth: col?.getBoundingClientRect().width ?? 120,
+  }
+  window.addEventListener('pointermove', onPointerMove)
+  window.addEventListener('pointerup', onPointerUp, { once: true })
+}
+
+function onPointerMove(e: PointerEvent) {
+  const d = drag.value
+  if (!d || !period.value) return
+  const dx = e.clientX - d.x
+  const dy = e.clientY - d.y
+  if (!d.moved && Math.hypot(dx, dy) < 5) return
+  if (!canEdit.value || locked.value) return
+  d.moved = true
+  const total = periodDayCount(period.value) * MINUTES_PER_DAY
+  const minutes = snapMinutes(dy / PX, 15)
+  if (d.mode === 'resize') {
+    d.newStart = d.start
+    d.newEnd = Math.min(total, Math.max(d.start + 15, d.end + minutes))
+  } else {
+    const dayShift = Math.round(dx / d.colWidth) * MINUTES_PER_DAY
+    const length = d.end - d.start
+    const start = Math.min(total - length, Math.max(0, d.start + minutes + dayShift))
+    d.newStart = start
+    d.newEnd = start + length
+  }
+}
+
+async function onPointerUp() {
+  window.removeEventListener('pointermove', onPointerMove)
+  const d = drag.value
+  if (!d) return
+  if (!d.moved) {
+    drag.value = null
+    const entry = camp.value?.schedule_entries.find((x) => x.id === d.id)
+    if (entry) openActivity(entry.activity_id)
+    return
+  }
+  if (d.newStart === d.start && d.newEnd === d.end) {
+    drag.value = null
+    return
+  }
+  try {
+    error.value = null
+    await updateResource('schedule-entries', d.id, { start_offset: d.newStart, end_offset: d.newEnd })
+  } catch (e) {
+    error.value = formatApiError(e)
+  } finally {
+    drag.value = null
+  }
+}
+
+// ── Day responsibles ─────────────────────────────────────────────────────────
+const dayRespDay = ref<number | null>(null)
+const dayRespSelection = ref<string[]>([])
+const dayRespSaving = ref(false)
+const dayRespError = ref<string | null>(null)
+function openDayResp(day: number) {
+  if (!canEdit.value) return
+  dayRespDay.value = day
+  dayRespError.value = null
+  dayRespSelection.value = days.value[day]?.responsibles.map((m) => m!.user_id) ?? []
+}
+async function saveDayResp() {
+  if (dayRespDay.value === null || !period.value) return
+  dayRespSaving.value = true
+  try {
+    await setDayResponsibles(period.value.id, dayRespDay.value, dayRespSelection.value)
+    dayRespDay.value = null
+  } catch (e) {
+    dayRespError.value = formatApiError(e)
+  } finally {
+    dayRespSaving.value = false
+  }
+}
+
+function onKey(e: KeyboardEvent) {
+  if (e.key === 'Escape') dayRespDay.value = null
+}
+onMounted(async () => {
+  document.addEventListener('keydown', onKey)
+  await nextTick()
+  if (scroller.value) scroller.value.scrollTop = (6 * 60 + 45) * PX
+})
+onUnmounted(() => {
+  document.removeEventListener('keydown', onKey)
+  window.removeEventListener('pointermove', onPointerMove)
+})
+</script>
+
+<style scoped>
+.picasso-card {
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 10px;
+  box-shadow: var(--card-shadow);
+  padding: 14px;
+}
+.picasso-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.picasso-title {
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+.picasso-period {
+  padding: 6px 10px;
+  border: 1px solid var(--input-border);
+  border-radius: 8px;
+  background: var(--input-bg);
+  color: var(--input-color);
+}
+.picasso-period-label {
+  color: var(--text-muted);
+}
+.picasso-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+}
+.picasso-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.picasso-hint {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+.picasso-scroll {
+  overflow: auto;
+  max-height: 72vh;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.picasso-grid {
+  display: grid;
+  grid-template-columns: 52px repeat(var(--days), minmax(118px, 1fr));
+  position: relative;
+}
+.picasso-corner,
+.picasso-dayhead {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border);
+}
+.picasso-corner {
+  left: 0;
+  z-index: 4;
+}
+.picasso-dayhead {
+  padding: 6px 6px 8px;
+  border-left: 1px solid var(--border);
+  text-align: center;
+  font-size: 0.82rem;
+  min-width: 0;
+}
+.picasso-dayhead--today {
+  background: var(--accent-bg);
+}
+.picasso-dayhead-date {
+  white-space: nowrap;
+}
+.picasso-dayresp {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 3px;
+  margin-top: 4px;
+  width: 100%;
+  min-height: 22px;
+  border: none;
+  background: none;
+  cursor: pointer;
+  padding: 0;
+}
+.picasso-dayresp:disabled {
+  cursor: default;
+}
+.picasso-dayresp-empty {
+  font-size: 0.75rem;
+  color: var(--text-subtle);
+}
+.picasso-chip {
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.picasso-times {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: var(--bg-surface);
+  border-right: 1px solid var(--border);
+}
+.picasso-time {
+  font-size: 0.7rem;
+  color: var(--text-subtle);
+  text-align: right;
+  padding-right: 6px;
+  transform: translateY(-6px);
+  box-sizing: border-box;
+}
+.picasso-day {
+  position: relative;
+  border-left: 1px solid var(--border);
+  background-image: linear-gradient(to bottom, var(--border) 1px, transparent 1px);
+  background-size: 100% 48px;
+}
+.picasso-day--editable {
+  cursor: copy;
+}
+.picasso-block {
+  position: absolute;
+  border-radius: 5px;
+  padding: 2px 5px;
+  font-size: 0.74rem;
+  line-height: 1.25;
+  overflow: hidden;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
+  user-select: none;
+  touch-action: auto;
+}
+.picasso-block--movable {
+  cursor: grab;
+  touch-action: none;
+}
+.picasso-block--drag {
+  opacity: 0.85;
+  z-index: 5;
+  outline: 2px solid var(--accent);
+}
+.picasso-block:focus-visible {
+  outline: 2px solid var(--focus-border);
+}
+.picasso-block-title {
+  font-weight: 700;
+}
+.picasso-block-meta {
+  display: flex;
+  flex-direction: column;
+  opacity: 0.85;
+}
+.picasso-block-resize {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 7px;
+  cursor: ns-resize;
+}
+</style>

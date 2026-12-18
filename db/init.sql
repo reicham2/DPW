@@ -1144,3 +1144,122 @@ END;
 $$;
 
 DROP TABLE pg_temp.activity_import_seed_state;
+
+-- ── Camp planning (camp.<domain>) ───────────────────────────────────────────
+-- Camps with periods, activity categories, program (schedule entries),
+-- day responsibles, team members and material lists. Members are DPWeb users.
+CREATE TABLE IF NOT EXISTS camps (
+    id              UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    title           TEXT        NOT NULL,
+    short_title     TEXT        NOT NULL DEFAULT '',
+    motto           TEXT        NOT NULL DEFAULT '',
+    department      TEXT        REFERENCES departments(name) ON UPDATE CASCADE ON DELETE SET NULL,
+    address_name    TEXT        NOT NULL DEFAULT '',
+    address_street  TEXT        NOT NULL DEFAULT '',
+    address_zipcode TEXT        NOT NULL DEFAULT '',
+    address_city    TEXT        NOT NULL DEFAULT '',
+    created_by      UUID        REFERENCES users(id) ON DELETE SET NULL,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS camp_members (
+    camp_id    UUID        NOT NULL REFERENCES camps(id) ON DELETE CASCADE,
+    user_id    UUID        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role       TEXT        NOT NULL DEFAULT 'member' CHECK (role IN ('manager', 'member', 'guest')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (camp_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_camp_members_user ON camp_members(user_id);
+
+CREATE TABLE IF NOT EXISTS camp_periods (
+    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    camp_id     UUID NOT NULL REFERENCES camps(id) ON DELETE CASCADE,
+    description TEXT NOT NULL DEFAULT '',
+    start_date  DATE NOT NULL,
+    end_date    DATE NOT NULL,
+    CHECK (end_date >= start_date AND end_date - start_date < 100)
+);
+CREATE INDEX IF NOT EXISTS idx_camp_periods_camp ON camp_periods(camp_id);
+
+CREATE TABLE IF NOT EXISTS camp_categories (
+    id              UUID    PRIMARY KEY DEFAULT gen_random_uuid(),
+    camp_id         UUID    NOT NULL REFERENCES camps(id) ON DELETE CASCADE,
+    short           TEXT    NOT NULL,
+    name            TEXT    NOT NULL,
+    color           TEXT    NOT NULL DEFAULT '#4f8cff',
+    numbering_style TEXT    NOT NULL DEFAULT '1' CHECK (numbering_style IN ('1', 'a', 'A', 'i', 'I', '-')),
+    position        INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_camp_categories_camp ON camp_categories(camp_id);
+
+CREATE TABLE IF NOT EXISTS camp_progress_labels (
+    id       UUID    PRIMARY KEY DEFAULT gen_random_uuid(),
+    camp_id  UUID    NOT NULL REFERENCES camps(id) ON DELETE CASCADE,
+    title    TEXT    NOT NULL,
+    position INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_camp_progress_labels_camp ON camp_progress_labels(camp_id);
+
+CREATE TABLE IF NOT EXISTS camp_activities (
+    id                UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    camp_id           UUID        NOT NULL REFERENCES camps(id) ON DELETE CASCADE,
+    category_id       UUID        NOT NULL REFERENCES camp_categories(id) ON DELETE RESTRICT,
+    progress_label_id UUID        REFERENCES camp_progress_labels(id) ON DELETE SET NULL,
+    title             TEXT        NOT NULL,
+    location          TEXT        NOT NULL DEFAULT '',
+    story             TEXT        NOT NULL DEFAULT '',
+    safety            TEXT        NOT NULL DEFAULT '',
+    notes             TEXT        NOT NULL DEFAULT '',
+    storyboard        JSONB       NOT NULL DEFAULT '[]'::jsonb,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_camp_activities_camp ON camp_activities(camp_id);
+
+CREATE TABLE IF NOT EXISTS camp_activity_responsibles (
+    activity_id UUID NOT NULL REFERENCES camp_activities(id) ON DELETE CASCADE,
+    user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    PRIMARY KEY (activity_id, user_id)
+);
+
+-- Offsets are minutes from 00:00 of the period's first day (like eCamp), so
+-- moving a period keeps the program in place relative to its days.
+CREATE TABLE IF NOT EXISTS camp_schedule_entries (
+    id           UUID    PRIMARY KEY DEFAULT gen_random_uuid(),
+    camp_id      UUID    NOT NULL REFERENCES camps(id) ON DELETE CASCADE,
+    activity_id  UUID    NOT NULL REFERENCES camp_activities(id) ON DELETE CASCADE,
+    period_id    UUID    NOT NULL REFERENCES camp_periods(id) ON DELETE CASCADE,
+    start_offset INTEGER NOT NULL CHECK (start_offset >= 0),
+    end_offset   INTEGER NOT NULL,
+    CHECK (end_offset > start_offset)
+);
+CREATE INDEX IF NOT EXISTS idx_camp_schedule_entries_camp ON camp_schedule_entries(camp_id);
+
+CREATE TABLE IF NOT EXISTS camp_day_responsibles (
+    period_id  UUID    NOT NULL REFERENCES camp_periods(id) ON DELETE CASCADE,
+    day_offset INTEGER NOT NULL CHECK (day_offset >= 0),
+    user_id    UUID    NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    PRIMARY KEY (period_id, day_offset, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS camp_material_lists (
+    id      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    camp_id UUID NOT NULL REFERENCES camps(id) ON DELETE CASCADE,
+    name    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_camp_material_lists_camp ON camp_material_lists(camp_id);
+
+CREATE TABLE IF NOT EXISTS camp_material_items (
+    id          UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    camp_id     UUID        NOT NULL REFERENCES camps(id) ON DELETE CASCADE,
+    list_id     UUID        NOT NULL REFERENCES camp_material_lists(id) ON DELETE CASCADE,
+    activity_id UUID        REFERENCES camp_activities(id) ON DELETE CASCADE,
+    period_id   UUID        REFERENCES camp_periods(id) ON DELETE CASCADE,
+    article     TEXT        NOT NULL,
+    quantity    NUMERIC,
+    unit        TEXT        NOT NULL DEFAULT '',
+    done        BOOLEAN     NOT NULL DEFAULT false,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_camp_material_items_camp ON camp_material_items(camp_id);

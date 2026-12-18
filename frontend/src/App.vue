@@ -23,11 +23,15 @@
           <span class="burger-line" />
           <span class="burger-line" />
         </button>
-        <router-link to="/" class="global-nav-logo">
+        <router-link :to="inCamp ? '/camp' : '/'" class="global-nav-logo">
           <img src="/logo.png" alt="DPWeb" class="global-nav-logo-img" />
           <span class="global-nav-title">DPWeb</span>
         </router-link>
-        <div v-if="user" class="global-nav-links" data-tour="nav-links">
+        <AppSwitcher v-if="user" />
+        <div v-if="user && inCamp" class="global-nav-links">
+          <router-link to="/camp" class="global-nav-link" :class="{ 'global-nav-link--active': route.path === '/camp' }">Meine Lager</router-link>
+        </div>
+        <div v-else-if="user" class="global-nav-links" data-tour="nav-links">
           <router-link to="/" class="global-nav-link" :class="{ 'global-nav-link--active': route.path === '/' || route.path.startsWith('/activities') }">Aktivitäten</router-link>
           <router-link to="/stats" class="global-nav-link" data-tour="nav-stats" :class="{ 'global-nav-link--active': route.path === '/stats' }">Statistik</router-link>
           <router-link v-if="showIdeenkiste" to="/ideas" class="global-nav-link" data-tour="nav-ideas" :class="{ 'global-nav-link--active': route.path === '/ideas' }">Ideenkiste</router-link>
@@ -55,11 +59,14 @@
       class="mobile-nav-drawer"
       :class="{ 'mobile-nav-drawer--open': mobileMenuOpen }"
     >
+      <router-link v-if="inCamp" to="/camp" class="mobile-nav-link" :class="{ 'mobile-nav-link--active': route.path === '/camp' }" @click="mobileMenuOpen = false">Meine Lager</router-link>
+      <template v-else>
       <router-link to="/" class="mobile-nav-link" :class="{ 'mobile-nav-link--active': route.path === '/' || route.path.startsWith('/activities') }" @click="mobileMenuOpen = false">Aktivitäten</router-link>
       <router-link to="/stats" class="mobile-nav-link" :class="{ 'mobile-nav-link--active': route.path === '/stats' }" @click="mobileMenuOpen = false">Statistik</router-link>
       <router-link v-if="showIdeenkiste" to="/ideas" class="mobile-nav-link" :class="{ 'mobile-nav-link--active': route.path === '/ideas' }" @click="mobileMenuOpen = false">Ideenkiste</router-link>
       <router-link v-if="showVorlagen" to="/templates" class="mobile-nav-link" :class="{ 'mobile-nav-link--active': route.path === '/templates' }" @click="mobileMenuOpen = false">Vorlagen</router-link>
       <router-link v-if="showAdmin" to="/admin" class="mobile-nav-link" :class="{ 'mobile-nav-link--active': route.path === '/admin' }" @click="mobileMenuOpen = false">Admin</router-link>
+      </template>
     </aside>
 
     <!-- Auth loading splash -->
@@ -129,6 +136,8 @@ import { ref, computed, onMounted, onUnmounted, watch, defineAsyncComponent } fr
 import { useRoute } from 'vue-router'
 import UserAvatar from './components/UserAvatar.vue'
 import HelpMenu from './components/HelpMenu.vue'
+import AppSwitcher from './components/AppSwitcher.vue'
+import { isCampHost, isCampPath } from './utils/campHost'
 import BugReportButton from './components/BugReportButton.vue'
 import MaintenanceBanner from './components/MaintenanceBanner.vue'
 import { user, authLoading, loginError, initAuth, login, isDebug, debugLogin } from './composables/useAuth'
@@ -151,8 +160,9 @@ import {
 const route = useRoute()
 const OnboardingTour = defineAsyncComponent(() => import('./components/OnboardingTour.vue'))
 const { onboardingUiNeeded } = useOnboarding()
-// Admin tables (users, import preview, logs) use the full width of large screens.
-const isWideLayout = computed(() => route.path === '/admin')
+const inCamp = computed(() => isCampHost(window.location.hostname) || isCampPath(route.path))
+// Admin tables (users, import preview, logs) and the camp program use the full width of large screens.
+const isWideLayout = computed(() => route.path === '/admin' || (isCampPath(route.path) && route.path !== '/camp'))
 const { myPermissions, fetchMyPermissions, resetMyPermissions } = usePermissions()
 const { startMidataAutoRefresh, stopMidataAutoRefresh, resetMidataCounts } = useMidataCounts()
 const { connected } = useWebSocket((event) => {

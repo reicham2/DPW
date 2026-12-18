@@ -168,3 +168,11 @@ describe('onboarding tour chapters', () => {
 		expect(tourSteps(chapters, null).length).toBe(chapters.reduce((n, c) => n + c.steps.length, 0));
 	});
 });
+
+describe('camp app switcher step', () => {
+	it('points at the switcher next to the logo', () => {
+		const step = tourSteps(buildTourChapters(ctx()), null).find((s) => s.id === 'welcome-app-switcher');
+		expect(step?.targets).toEqual(['app-switcher']);
+		expect(step?.optional).toBe(true);
+	});
+});

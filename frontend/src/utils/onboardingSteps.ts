@@ -120,6 +120,16 @@ function welcomeChapter(ctx: TourContext): TourChapter {
 				targets: ['nav-links', 'nav-burger'],
 			},
 			{
+				id: 'welcome-app-switcher',
+				route: '/',
+				title: 'Lagerplanung',
+				text:
+					'Über dieses Menü neben dem Logo wechselst du zwischen den Aktivitäten und der Lagerplanung (Camp). ' +
+					'Dort planst du ganze Lager mit Grobprogramm, Blöcken, Team und Material.',
+				targets: ['app-switcher'],
+				optional: true,
+			},
+			{
 				id: 'welcome-status',
 				route: '/',
 				title: 'Verbindungsstatus',

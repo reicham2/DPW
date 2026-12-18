@@ -929,6 +929,48 @@ beschränkten Endpunkte gesendet; reguläre Bearbeitungs-, Formular- und
 Veröffentlichungsendpunkte akzeptieren ihn nicht. Antworten mit Gastdaten
 werden nicht zwischengespeichert.
 
+## Lagerplanung (Camp)
+
+Die Lagerplanung ist Teil desselben Frontends und Backends
+([handlers/camps.cpp](../backend/src/handlers/camps.cpp),
+[pages/camp/](../frontend/src/pages/camp/)).
+
+**Erreichbarkeit.** Auf `camp.<DPWeb-Host>` zeigt das Frontend nur die
+Lagerplanung (und das Profil); andere Pfade leiten auf `/camp` um. Ohne
+Subdomain (localhost, IP-Adresse) ist sie unter `/camp` erreichbar. Das Menü
+neben dem Logo wechselt zwischen beiden Bereichen
+([campHost.ts](../frontend/src/utils/campHost.ts)). Für die Subdomain braucht es
+einen DNS-Eintrag, ein TLS-Zertifikat, dieselbe Weiterleitung auf den
+Frontend-Container und in Entra ID eine zusätzliche SPA-Redirect-URI
+`https://camp.<host>`. Die Anmeldung gilt pro Origin; auf der Subdomain meldet
+man sich einmal separat an (Microsoft-SSO meist ohne Passworteingabe).
+
+**Rechte.** Pro Lager gibt es die Rollen *Lagerleitung* (alles inkl.
+Lagerinfos, Abschnitte, Blockarten, Status, Team, Lager löschen),
+*Leiter\*in* (Programm, Blöcke, Tagesverantwortliche, Material) und *Gast*
+(nur lesen). Wer ein Lager erstellt, wird Lagerleitung; ein Lager behält
+mindestens eine Lagerleitung. Benutzer der dem Lager zugeordneten Stufe sehen
+es als Gast, Systemadministratoren verwalten alle Lager. Die DPWeb-Rollenrechte
+gelten in der Lagerplanung nicht. Alle Prüfungen erfolgen im Backend.
+
+**Daten.** Tabellen `camps`, `camp_members`, `camp_periods`, `camp_categories`,
+`camp_progress_labels`, `camp_activities`, `camp_activity_responsibles`,
+`camp_schedule_entries`, `camp_day_responsibles`, `camp_material_lists`,
+`camp_material_items` in [init.sql](../db/init.sql). Zeitpunkte von Blöcken sind
+Minuten ab Beginn des Lagerabschnitts; verschiebt man einen Abschnitt, wandern
+die Blöcke mit. Ein neues Lager erhält die Blockarten ES/LA/LP/LS, drei Status
+und die Listen *Packliste* und *Einkauf*. Löschen eines Lagers löscht alle
+zugehörigen Daten; eine Blockart in Gebrauch lässt sich nicht löschen.
+Bestehende DPWeb-Daten werden nicht verändert.
+
+**Live-Updates und Audit.** Änderungen senden `camp_changed` per WebSocket an
+Team, Stufe und Administratoren; offene Lager laden neu. Alle Änderungen
+erscheinen im Audit Log als *Lager…*.
+
+**Noch nicht enthalten** (gegenüber eCamp): PDF-Druck, Einladungen per Mail an
+Personen ohne DPWeb-Konto, Checklisten (J+S), Kommentare, Kopieren von Lagern
+und Vorlagen.
+
 ## Redis Cache (optional)
 
 Das Backend kann API-Responses in Redis cachen, um wiederholte Lese-Anfragen zu beschleunigen.
