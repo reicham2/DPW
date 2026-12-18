@@ -97,9 +97,7 @@ docker compose -f docker-compose.yml ps
 Open the browser URL in the repository reference above. Complete the initial
 `/setup` screen with Microsoft Entra ID/Azure tenant ID, client ID, client secret
 and a real contact email. Register the frontend's exact origin as the SPA redirect
-URI in Entra ID; the frontend uses `window.location.origin`. For the camp
-planning, also register `https://camp.<your-host>` and point its DNS/TLS at the
-same frontend. Login requests use
+URI in Entra ID; the frontend uses `window.location.origin`. Login requests use
 `openid`, `profile`, `email`; interactive Graph mail/people features request
 `Mail.Send`, `People.Read` as implemented in
 [useAuth.ts](frontend/src/composables/useAuth.ts).
@@ -215,13 +213,13 @@ und Stufen-Codes sind im selben Tab einstellbar; Details stehen in der
 
 ## Lagerplanung (Camp)
 
-Neben dem Logo wechselt ein Menü zwischen **Aktivitäten** und der **Lagerplanung**.
+Mit dem Pfeil neben dem Titel **DPWeb** wechselt man zur Lagerplanung; der Titel
+heisst dann **Lager**.
 Sie orientiert sich an [eCamp v3](https://github.com/ecamp/ecamp3): Lager mit
 Lagerabschnitten, Grobprogramm (Picasso) mit verschiebbaren Blöcken,
 Blockarten und Status, Blöcke mit Rotem Faden, Sicherheitskonzept, Programm und
 Material, Tagesverantwortliche, Materiallisten und einem Team aus DPWeb-Benutzern.
-Sie läuft auf der Subdomain `camp.` des DPWeb-Hosts (lokal und bei IP-Adressen
-unter `/camp`); Details in der
+Sie läuft unter `/camp` auf demselben Host; Details in der
 [Betriebsreferenz](docs/operations.md#lagerplanung-camp).
 
 ## Aktivitäten bearbeiten

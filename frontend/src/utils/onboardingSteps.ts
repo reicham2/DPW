@@ -124,7 +124,7 @@ function welcomeChapter(ctx: TourContext): TourChapter {
 				route: '/',
 				title: 'Lagerplanung',
 				text:
-					'Über dieses Menü neben dem Logo wechselst du zwischen den Aktivitäten und der Lagerplanung (Camp). ' +
+					'Mit dem Pfeil neben **DPWeb** wechselst du zur Lagerplanung (**Lager**) und wieder zurück. ' +
 					'Dort planst du ganze Lager mit Grobprogramm, Blöcken, Team und Material.',
 				targets: ['app-switcher'],
 				optional: true,

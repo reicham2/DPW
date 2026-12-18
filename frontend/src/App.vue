@@ -25,9 +25,8 @@
         </button>
         <router-link :to="inCamp ? '/camp' : '/'" class="global-nav-logo">
           <img src="/logo.png" alt="DPWeb" class="global-nav-logo-img" />
-          <span class="global-nav-title">DPWeb</span>
         </router-link>
-        <AppSwitcher v-if="user" />
+        <AppSwitcher :switchable="!!user" />
         <div v-if="user && inCamp" class="global-nav-links">
           <router-link to="/camp" class="global-nav-link" :class="{ 'global-nav-link--active': route.path === '/camp' }">Meine Lager</router-link>
         </div>
@@ -137,7 +136,7 @@ import { useRoute } from 'vue-router'
 import UserAvatar from './components/UserAvatar.vue'
 import HelpMenu from './components/HelpMenu.vue'
 import AppSwitcher from './components/AppSwitcher.vue'
-import { isCampHost, isCampPath } from './utils/campHost'
+import { isCampPath } from './utils/campRoutes'
 import BugReportButton from './components/BugReportButton.vue'
 import MaintenanceBanner from './components/MaintenanceBanner.vue'
 import { user, authLoading, loginError, initAuth, login, isDebug, debugLogin } from './composables/useAuth'
@@ -160,7 +159,7 @@ import {
 const route = useRoute()
 const OnboardingTour = defineAsyncComponent(() => import('./components/OnboardingTour.vue'))
 const { onboardingUiNeeded } = useOnboarding()
-const inCamp = computed(() => isCampHost(window.location.hostname) || isCampPath(route.path))
+const inCamp = computed(() => isCampPath(route.path))
 // Admin tables (users, import preview, logs) and the camp program use the full width of large screens.
 const isWideLayout = computed(() => route.path === '/admin' || (isCampPath(route.path) && route.path !== '/camp'))
 const { myPermissions, fetchMyPermissions, resetMyPermissions } = usePermissions()

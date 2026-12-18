@@ -1,20 +1,19 @@
 <template>
-  <div ref="root" class="app-switcher">
+  <div ref="root" class="app-switcher" :data-tour="switchable ? 'app-switcher' : undefined">
+    <router-link :to="inCamp ? '/camp' : '/'" class="app-switcher-title">{{ inCamp ? 'Lager' : 'DPWeb' }}</router-link>
     <button
+      v-if="switchable"
       type="button"
-      class="app-switcher-btn"
-      data-tour="app-switcher"
+      class="app-switcher-toggle"
       :aria-expanded="open"
       aria-haspopup="menu"
       aria-label="Bereich wechseln"
-      title="Zwischen Aktivitäten und Lagerplanung wechseln"
+      title="Zwischen DPWeb und Lager wechseln"
       @click="open = !open"
     >
-      <component :is="inCamp ? Tent : CalendarDays" :size="15" aria-hidden="true" />
-      <span class="app-switcher-label">{{ inCamp ? 'Lager' : 'Aktivitäten' }}</span>
-      <ChevronDown :size="14" aria-hidden="true" class="app-switcher-caret" :class="{ 'app-switcher-caret--open': open }" />
+      <ChevronDown :size="18" aria-hidden="true" class="app-switcher-caret" :class="{ 'app-switcher-caret--open': open }" />
     </button>
-    <div v-if="open" class="app-switcher-menu" role="menu">
+    <div v-if="open && switchable" class="app-switcher-menu" role="menu">
       <button
         v-for="item in items"
         :key="item.key"
@@ -22,14 +21,11 @@
         role="menuitem"
         class="app-switcher-item"
         :class="{ 'app-switcher-item--active': item.active }"
+        :data-testid="`app-switcher-${item.key}`"
         @click="go(item.target)"
       >
-        <component :is="item.icon" :size="16" aria-hidden="true" />
-        <span>
-          <strong>{{ item.title }}</strong>
-          <small>{{ item.desc }}</small>
-        </span>
-        <Check v-if="item.active" :size="15" aria-hidden="true" class="app-switcher-check" />
+        <span>{{ item.title }}</span>
+        <Check v-if="item.active" :size="15" aria-hidden="true" />
       </button>
     </div>
   </div>
@@ -38,26 +34,27 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { CalendarDays, Check, ChevronDown, Tent } from 'lucide-vue-next'
-import { appTargets, isCampHost, isCampPath } from '../utils/campHost'
+import { Check, ChevronDown } from 'lucide-vue-next'
+import { CAMP_BASE_PATH, isCampPath } from '../utils/campRoutes'
+
+/** Title «DPWeb» or «Lager»; the arrow next to it switches between the two areas. */
+const props = defineProps<{ switchable: boolean }>()
 
 const route = useRoute()
 const router = useRouter()
 const open = ref(false)
 const root = ref<HTMLElement | null>(null)
 
-const inCamp = computed(() => isCampHost(window.location.hostname) || isCampPath(route.path))
-const targets = computed(() => appTargets(window.location))
+const inCamp = computed(() => isCampPath(route.path))
 
 const items = computed(() => [
-  { key: 'dpw', title: 'DPWeb', desc: 'Aktivitäten planen', icon: CalendarDays, target: targets.value.dpw, active: !inCamp.value },
-  { key: 'camp', title: 'Camp', desc: 'Lager planen (wie eCamp)', icon: Tent, target: targets.value.camp, active: inCamp.value },
+  { key: 'dpw', title: 'DPWeb', target: '/', active: !inCamp.value },
+  { key: 'camp', title: 'Lager', target: CAMP_BASE_PATH, active: inCamp.value },
 ])
 
 function go(target: string) {
   open.value = false
-  if (/^https?:\/\//.test(target)) window.location.href = target
-  else void router.push(target)
+  if (props.switchable) void router.push(target)
 }
 
 function onDocClick(e: MouseEvent) {
@@ -79,24 +76,34 @@ onUnmounted(() => {
 <style scoped>
 .app-switcher {
   position: relative;
-  margin-left: 10px;
-}
-.app-switcher-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg-surface);
+  gap: 2px;
+  margin-left: 10px;
+}
+.app-switcher-title {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+.app-switcher-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: none;
   color: var(--text-secondary);
-  font-size: 0.85rem;
-  font-weight: 600;
   cursor: pointer;
 }
-.app-switcher-btn:hover {
-  border-color: var(--accent);
-  color: var(--accent);
+.app-switcher-toggle:hover {
+  background: var(--dropdown-hover);
+  color: var(--text-primary);
 }
 .app-switcher-caret {
   transition: transform 0.15s;
@@ -109,7 +116,7 @@ onUnmounted(() => {
   top: calc(100% + 6px);
   left: 0;
   z-index: 200;
-  min-width: 240px;
+  min-width: 160px;
   padding: 6px;
   background: var(--dropdown-bg);
   border: 1px solid var(--dropdown-border);
@@ -119,6 +126,7 @@ onUnmounted(() => {
 .app-switcher-item {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 10px;
   width: 100%;
   padding: 8px 10px;
@@ -126,6 +134,8 @@ onUnmounted(() => {
   border-radius: 8px;
   background: none;
   color: var(--text-primary);
+  font-size: 0.95rem;
+  font-weight: 600;
   text-align: left;
   cursor: pointer;
 }
@@ -135,18 +145,12 @@ onUnmounted(() => {
 .app-switcher-item--active {
   color: var(--accent);
 }
-.app-switcher-item span {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-}
-.app-switcher-item small {
-  color: var(--text-muted);
-  font-size: 0.78rem;
-}
 @media (max-width: 640px) {
-  .app-switcher-label {
-    display: none;
+  .app-switcher {
+    margin-left: 6px;
+  }
+  .app-switcher-title {
+    font-size: 1rem;
   }
 }
 </style>

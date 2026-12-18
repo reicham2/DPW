@@ -935,15 +935,12 @@ Die Lagerplanung ist Teil desselben Frontends und Backends
 ([handlers/camps.cpp](../backend/src/handlers/camps.cpp),
 [pages/camp/](../frontend/src/pages/camp/)).
 
-**Erreichbarkeit.** Auf `camp.<DPWeb-Host>` zeigt das Frontend nur die
-Lagerplanung (und das Profil); andere Pfade leiten auf `/camp` um. Ohne
-Subdomain (localhost, IP-Adresse) ist sie unter `/camp` erreichbar. Das Menü
-neben dem Logo wechselt zwischen beiden Bereichen
-([campHost.ts](../frontend/src/utils/campHost.ts)). Für die Subdomain braucht es
-einen DNS-Eintrag, ein TLS-Zertifikat, dieselbe Weiterleitung auf den
-Frontend-Container und in Entra ID eine zusätzliche SPA-Redirect-URI
-`https://camp.<host>`. Die Anmeldung gilt pro Origin; auf der Subdomain meldet
-man sich einmal separat an (Microsoft-SSO meist ohne Passworteingabe).
+**Erreichbarkeit.** Die Lagerplanung liegt unter `/camp` auf demselben Host;
+es braucht weder DNS-Eintrag noch zusätzliche Redirect-URI. Der Pfeil neben dem
+Titel öffnet ein Menü mit **DPWeb** und **Lager**; in der Lagerplanung heisst
+der Titel «Lager» ([AppSwitcher.vue](../frontend/src/components/AppSwitcher.vue)).
+Eine eigene Subdomain und ein Admin-Schalter zum Ausschalten sind für später
+vorgesehen.
 
 **Rechte.** Pro Lager gibt es die Rollen *Lagerleitung* (alles inkl.
 Lagerinfos, Abschnitte, Blockarten, Status, Team, Lager löschen),
