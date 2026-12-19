@@ -4,6 +4,7 @@
 // User-facing texts never talk about permissions: the user simply does not
 // see steps or actions they cannot use.
 import type { MyPermissions } from '../types';
+import type { FeatureFlags } from '../config';
 
 export interface TourContext {
 	permissions: MyPermissions | null;
@@ -14,6 +15,8 @@ export interface TourContext {
 	isMobile: boolean;
 	/** An activity the user can read, used to show the detail page; null if none. */
 	sampleActivityId: string | null;
+	/** Admin feature switches; a missing entry counts as enabled. */
+	features?: Partial<FeatureFlags>;
 }
 
 /** Detail page of any activity (not the create form). */
@@ -69,18 +72,19 @@ const has = (scope: string | undefined | null) => !!scope && scope !== 'none';
 
 export function tourPermissions(ctx: TourContext) {
 	const p = ctx.permissions;
+	const on = (id: keyof FeatureFlags) => ctx.features?.[id] !== false;
 	return {
 		readActivities: ctx.readableDeptCount > 0 || has(p?.activity_read_scope),
 		createActivities: ctx.writableDeptCount > 0,
 		editActivities: has(p?.activity_edit_scope),
-		mail: has(p?.mail_send_scope),
-		forms: has(p?.form_scope),
+		mail: on('mail') && has(p?.mail_send_scope),
+		forms: on('forms') && has(p?.form_scope),
 		publish: ctx.wpPublishingEnabled && has(p?.event_publish_scope),
-		share: ctx.publicBaseUrlConfigured,
-		ideas: has(p?.ideenkiste_scope),
-		ideasAdd: has(p?.ideenkiste_add_scope),
-		mailTemplates: has(p?.mail_templates_scope),
-		formTemplates: has(p?.form_templates_scope),
+		share: on('sharing') && ctx.publicBaseUrlConfigured,
+		ideas: on('idea_box') && has(p?.ideenkiste_scope),
+		ideasAdd: on('idea_box') && has(p?.ideenkiste_add_scope),
+		mailTemplates: on('mail') && has(p?.mail_templates_scope),
+		formTemplates: on('forms') && has(p?.form_templates_scope),
 		eventTemplates: ctx.wpPublishingEnabled && has(p?.event_templates_scope),
 	};
 }

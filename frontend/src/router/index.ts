@@ -16,6 +16,8 @@ import MaintenancePage from '../pages/MaintenancePage.vue';
 import LegalInfoPage from '../pages/LegalInfoPage.vue';
 import { user, authLoading } from '../composables/useAuth';
 import { ensureSetupStatus } from '../composables/useSetupAuthConfig';
+import { isFeatureEnabled } from '../composables/useFeatures';
+import type { FeatureId } from '../config';
 
 export const router = createRouter({
 	history: createWebHistory(),
@@ -27,10 +29,10 @@ export const router = createRouter({
 		{ path: '/', component: IndexPage },
 		{ path: '/activities/new', component: CreatePage },
 		{ path: '/activities/:id', component: DetailPage, meta: { loginInPlace: true } },
-		{ path: '/activities/:id/mail', component: MailComposerPage },
-		{ path: '/activities/:id/forms', component: ActivityFormsPage },
+		{ path: '/activities/:id/mail', component: MailComposerPage, meta: { feature: 'mail' } },
+		{ path: '/activities/:id/forms', component: ActivityFormsPage, meta: { feature: 'forms' } },
 		{ path: '/templates', component: TemplatesPage },
-		{ path: '/ideas', component: IdeaBoxPage },
+		{ path: '/ideas', component: IdeaBoxPage, meta: { feature: 'idea_box' } },
 		{ path: '/vorlagen', redirect: '/templates' },
 		{ path: '/ideenkiste', redirect: '/ideas' },
 		{ path: '/mail-templates', redirect: '/templates' },
@@ -69,6 +71,12 @@ router.beforeEach(async (to) => {
 
 	// If setup is complete and we're on setup page, redirect away.
 	if (to.path === '/setup') return '/';
+
+	// Pages of a feature the admins switched off lead back to the activity or home.
+	const feature = to.meta.feature as FeatureId | undefined;
+	if (feature && !isFeatureEnabled(feature)) {
+		return typeof to.params.id === 'string' ? `/activities/${to.params.id}` : '/';
+	}
 
 	// Wait for auth to initialise before any navigation decision
 	if (authLoading.value) {

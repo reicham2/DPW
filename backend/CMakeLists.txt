@@ -90,6 +90,7 @@ set(UTILS_SOURCES
     src/utils/program_images.cpp
     src/utils/activity_import.cpp
     src/utils/camp_validation.cpp
+    src/utils/features.cpp
 )
 
 set(HANDLER_SOURCES
@@ -187,6 +188,7 @@ if (BUILD_TESTS)
         src/utils/program_images.cpp
         src/utils/activity_import.cpp
         src/utils/camp_validation.cpp
+        src/utils/features.cpp
         src/infra/auth.cpp
         src/infra/audit_actions.cpp
         src/infra/notification_delivery.cpp

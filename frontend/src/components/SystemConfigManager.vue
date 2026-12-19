@@ -50,6 +50,13 @@ const hiddenSettingsKeys = new Set([
   'maintenance.scheduled_start',
   'maintenance.scheduled_end',
   'maintenance.windows_json',
+  // Feature switches have their own panel (System → Funktionen).
+  'features.mail',
+  'features.notification_mail',
+  'features.forms',
+  'features.idea_box',
+  'features.event_publication',
+  'features.sharing',
 ])
 
 const settingMeta: Record<string, SettingMeta> = {

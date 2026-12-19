@@ -39,6 +39,7 @@ export function useOnboardingContext() {
 		publicBaseUrlConfigured: !!(config.PUBLIC_BASE_URL || '').trim(),
 		isMobile: isMobile.value,
 		sampleActivityId: sampleActivityId.value,
+		features: { ...config.FEATURES },
 	}));
 
 	function onResize() {

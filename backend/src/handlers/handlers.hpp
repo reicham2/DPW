@@ -27,6 +27,8 @@ void handle_get_departments(HttpRes *res, HttpReq *req, Database &db);
 void handle_get_setup_auth_config(HttpRes *res, HttpReq *req, Database &db);
 void handle_post_setup_auth_config(HttpRes *res, HttpReq *req, Database &db);
 void handle_get_maintenance(HttpRes *res, HttpReq *req, Database &db);
+nlohmann::json features_to_json(Database &db);
+void handle_put_admin_features(HttpRes *res, HttpReq *req, Database &db, WebSocketManager &wm);
 void handle_get_admin_maintenance(HttpRes *res, HttpReq *req, Database &db);
 void handle_put_admin_maintenance(HttpRes *res, HttpReq *req, Database &db, WebSocketManager &wm);
 void handle_get_admin_midata_status(HttpRes *res, HttpReq *req, Database &db);

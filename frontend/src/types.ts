@@ -114,6 +114,7 @@ export type WsEvent =
 	| { event: 'locks_state'; activity_id: string; locks: SectionLock[] }
 	| { event: 'onboarding_assigned' }
 	| { event: 'camp_changed'; camp_id: string; by: string; deleted?: boolean }
+	| { event: 'features_updated'; features: Record<string, boolean> }
 	| {
 			event: 'maintenance_status';
 			active: boolean;

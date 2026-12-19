@@ -16,6 +16,7 @@
 #include "utils/strings.hpp"
 #include "utils/templates.hpp"
 #include "utils/activity_helpers.hpp"
+#include "utils/features.hpp"
 #include "json.hpp"
 
 #include <string>

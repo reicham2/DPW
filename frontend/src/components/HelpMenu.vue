@@ -76,6 +76,7 @@ async function loadChapters() {
       publicBaseUrlConfigured: !!(config.PUBLIC_BASE_URL || '').trim(),
       isMobile: window.innerWidth < 768,
       sampleActivityId: null,
+      features: { ...config.FEATURES },
     }).map(({ id, title, description }) => ({ id, title, description }))
   } catch {
     chapters.value = []

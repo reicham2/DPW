@@ -146,7 +146,8 @@ import { statsDisplayMode } from './composables/useUserPrefs'
 import { useMidataCounts } from './composables/useMidataCounts'
 import { useWebSocket, wsDisconnect, wsRegister } from './composables/useWebSocket'
 import { useApiConnectionStatus } from './composables/useApi'
-import { config } from './config'
+import { config, applyFeatureFlags } from './config'
+import { isFeatureEnabled } from './composables/useFeatures'
 import { ensureSetupStatus, setupLoading } from './composables/useSetupAuthConfig'
 import {
   applyMaintenanceStatus,
@@ -165,6 +166,10 @@ const isWideLayout = computed(() => route.path === '/admin' || (isCampPath(route
 const { myPermissions, fetchMyPermissions, resetMyPermissions } = usePermissions()
 const { startMidataAutoRefresh, stopMidataAutoRefresh, resetMidataCounts } = useMidataCounts()
 const { connected } = useWebSocket((event) => {
+  if (event.event === 'features_updated') {
+    applyFeatureFlags(event.features)
+    return
+  }
   if (event.event !== 'maintenance_status') return
   applyMaintenanceStatus({
     active: event.active,
@@ -224,11 +229,11 @@ async function redirectToMaintenanceIfNeeded() {
 }
 
 const showVorlagen = computed(() =>
-  (myPermissions.value?.mail_templates_scope && myPermissions.value.mail_templates_scope !== 'none') ||
-  (myPermissions.value?.form_templates_scope && myPermissions.value.form_templates_scope !== 'none')
+  (isFeatureEnabled('mail') && myPermissions.value?.mail_templates_scope && myPermissions.value.mail_templates_scope !== 'none') ||
+  (isFeatureEnabled('forms') && myPermissions.value?.form_templates_scope && myPermissions.value.form_templates_scope !== 'none')
 )
 const showIdeenkiste = computed(() =>
-  myPermissions.value?.ideenkiste_scope && myPermissions.value.ideenkiste_scope !== 'none'
+  isFeatureEnabled('idea_box') && myPermissions.value?.ideenkiste_scope && myPermissions.value.ideenkiste_scope !== 'none'
 )
 const isPublicRoute = computed(() => !!route.meta?.public)
 const isSetupRoute = computed(() => route.path === '/setup')

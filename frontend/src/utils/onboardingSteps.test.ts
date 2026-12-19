@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MyPermissions } from '../types';
-import { ACTIVITY_DETAIL_PATH, buildTourChapters, tourSteps, type TourContext } from './onboardingSteps';
+import { ACTIVITY_DETAIL_PATH, buildTourChapters, tourPermissions, tourSteps, type TourContext } from './onboardingSteps';
 
 function perms(overrides: Partial<MyPermissions> = {}): MyPermissions {
 	return {
@@ -174,5 +174,30 @@ describe('camp app switcher step', () => {
 		const step = tourSteps(buildTourChapters(ctx()), null).find((s) => s.id === 'welcome-app-switcher');
 		expect(step?.targets).toEqual(['app-switcher']);
 		expect(step?.optional).toBe(true);
+	});
+});
+
+describe('feature switches in the tour', () => {
+	it('drops actions and chapters of switched-off features', () => {
+		const ctx = {
+			permissions: {
+				mail_send_scope: 'all',
+				form_scope: 'all',
+				ideenkiste_scope: 'all',
+				ideenkiste_add_scope: 'all',
+				mail_templates_scope: 'all',
+				form_templates_scope: 'all',
+			} as never,
+			readableDeptCount: 1,
+			writableDeptCount: 1,
+			wpPublishingEnabled: false,
+			publicBaseUrlConfigured: true,
+			isMobile: false,
+			sampleActivityId: 'a1',
+		};
+		const on = tourPermissions(ctx);
+		expect(on.mail && on.forms && on.ideas && on.share).toBe(true);
+		const off = tourPermissions({ ...ctx, features: { mail: false, forms: false, idea_box: false, sharing: false } });
+		expect(off).toMatchObject({ mail: false, forms: false, ideas: false, ideasAdd: false, share: false, mailTemplates: false, formTemplates: false });
 	});
 });
