@@ -24,8 +24,8 @@
         </button>
       </div>
     </div>
-    <p v-if="canEdit && !locked" class="picasso-hint">Klicke in einen Tag, um einen Block zu erstellen. Ziehe Blöcke zum Verschieben, am oberen oder unteren Rand änderst du Beginn und Ende.</p>
-    <p v-if="!period" class="empty">Noch kein Lagerabschnitt. Lege im Admin einen an.</p>
+    <p v-if="canEdit && !locked" class="picasso-hint">Ziehe in einem Tag über die gewünschte Zeit (oder klicke für eine Stunde), gib den Titel ein und drücke Enter. Ziehe Blöcke zum Verschieben, am oberen oder unteren Rand änderst du Beginn und Ende.</p>
+    <p v-if="!period" class="empty">Noch kein Lagerabschnitt. Lege ihn in den Einstellungen an.</p>
 
     <div v-else ref="scroller" class="picasso-scroll">
       <div class="picasso-grid" :style="{ '--days': days.length }">
@@ -55,8 +55,36 @@
           class="picasso-day"
           :class="{ 'picasso-day--editable': canEdit && !locked }"
           :style="{ height: `${1440 * PX}px` }"
-          @click.self="onDayClick($event, d.offset)"
+          @pointerdown.self="onDayPointerDown($event, d.offset)"
         >
+          <!-- Drafted block (like Google Calendar): drag a time range, type the title, Enter. -->
+          <div
+            v-if="draft && draft.day === d.offset"
+            class="picasso-block picasso-draft"
+            :style="draftStyle"
+            @pointerdown.stop
+          >
+            <div class="picasso-draft-time">{{ formatClock(draft.start) }}–{{ formatClock(draft.end) }}</div>
+            <template v-if="!draft.selecting">
+              <input
+                ref="draftInput"
+                v-model="draft.title"
+                class="picasso-draft-input"
+                placeholder="Titel"
+                maxlength="200"
+                aria-label="Titel des neuen Blocks"
+                @keydown.enter.prevent="saveDraft"
+                @keydown.esc.prevent="draft = null"
+              />
+              <select v-model="draft.categoryId" class="picasso-draft-select" aria-label="Blockart">
+                <option v-for="c in sortedCategories" :key="c.id" :value="c.id">{{ c.short }} · {{ c.name }}</option>
+              </select>
+              <div class="picasso-draft-actions">
+                <button type="button" class="picasso-draft-save" :disabled="!draft.title.trim() || draft.saving" @click="saveDraft">Speichern</button>
+                <button type="button" class="picasso-draft-cancel" aria-label="Abbrechen" @click="draft = null">✕</button>
+              </div>
+            </template>
+          </div>
           <div
             v-for="b in blocksByDay.get(d.offset) ?? []"
             :key="b.id"
@@ -150,7 +178,7 @@ interface Block {
 }
 
 const router = useRouter()
-const { current: camp, updateResource, setDayResponsibles } = useCamps()
+const { current: camp, createResource, updateResource, setDayResponsibles } = useCamps()
 const { canEdit, periods, categoryById, memberById, activityById, numbers } = useCampLookups()
 
 const periodId = ref('')
@@ -238,11 +266,102 @@ const newSlot = ref<{ day: number; start: number } | null>(null)
 function openNew(day: number, start: number) {
   newSlot.value = { day, start }
 }
-function onDayClick(e: MouseEvent, day: number) {
-  if (!canEdit.value || locked.value) return
-  const minutes = snapMinutes(e.offsetY / PX, 15)
-  openNew(day, Math.min(minutes, MINUTES_PER_DAY - 60))
+// ── Quick create, like Google Calendar ─────────────────────────────────────
+// In edit mode, press in an empty spot and drag to choose the time (a plain
+// click takes one hour). The new block appears in place with a title field;
+// Enter saves it without leaving the program.
+interface Draft {
+  day: number
+  anchor: number
+  start: number
+  end: number
+  selecting: boolean
+  title: string
+  categoryId: string
+  saving: boolean
+  colTop: number
 }
+const draft = ref<Draft | null>(null)
+const draftInput = ref<HTMLInputElement[] | HTMLInputElement | null>(null)
+const sortedCategories = computed(() => [...(camp.value?.categories ?? [])].sort((a, b) => a.position - b.position))
+const lastCategoryId = ref('')
+const draftStyle = computed(() => {
+  const d = draft.value
+  const cat = d ? categoryById.value.get(d.categoryId) : undefined
+  return d
+    ? {
+        top: `${d.start * PX}px`,
+        height: `${Math.max(d.selecting ? 14 : 96, (d.end - d.start) * PX - 2)}px`,
+        left: '2px',
+        width: 'calc(100% - 4px)',
+        background: cat?.color ?? 'var(--accent)',
+        color: contrastText(cat?.color ?? '#4f8cff'),
+      }
+    : {}
+})
+function defaultCategoryId(): string {
+  const list = sortedCategories.value
+  if (list.some((c) => c.id === lastCategoryId.value)) return lastCategoryId.value
+  // Meals rarely get drawn by hand; prefer the first other category.
+  return (list.find((c) => c.numbering_style !== '-') ?? list[0])?.id ?? ''
+}
+function minutesAt(e: PointerEvent, colTop: number): number {
+  return Math.max(0, Math.min(MINUTES_PER_DAY, snapMinutes((e.clientY - colTop) / PX, 15)))
+}
+function onDayPointerDown(e: PointerEvent, day: number) {
+  if (e.button !== 0 || !canEdit.value || locked.value) return
+  e.preventDefault()
+  const colTop = (e.currentTarget as HTMLElement).getBoundingClientRect().top
+  const anchor = Math.min(minutesAt(e, colTop), MINUTES_PER_DAY - 15)
+  draft.value = {
+    day, anchor, start: anchor, end: anchor + 15, selecting: true,
+    title: '', categoryId: defaultCategoryId(), saving: false, colTop,
+  }
+  window.addEventListener('pointermove', onDraftMove)
+  window.addEventListener('pointerup', onDraftUp, { once: true })
+}
+function onDraftMove(e: PointerEvent) {
+  const d = draft.value
+  if (!d?.selecting) return
+  const m = minutesAt(e, d.colTop)
+  d.start = Math.min(d.anchor, m)
+  d.end = Math.max(d.anchor + 15, m)
+}
+async function onDraftUp() {
+  window.removeEventListener('pointermove', onDraftMove)
+  const d = draft.value
+  if (!d) return
+  // A plain click (no drag) takes one hour, like a calendar.
+  if (d.end - d.start <= 15 && d.start === d.anchor) d.end = Math.min(MINUTES_PER_DAY, d.start + 60)
+  d.selecting = false
+  await nextTick()
+  const input = Array.isArray(draftInput.value) ? draftInput.value[0] : draftInput.value
+  input?.focus()
+}
+async function saveDraft() {
+  const d = draft.value
+  if (!d || !period.value || !d.title.trim() || d.saving) return
+  d.saving = true
+  try {
+    error.value = null
+    const activity = await createResource<CampActivity>('activities', {
+      title: d.title.trim(),
+      category_id: d.categoryId,
+      period_id: period.value.id,
+      start_offset: d.day * MINUTES_PER_DAY + d.start,
+      end_offset: d.day * MINUTES_PER_DAY + d.end,
+    })
+    lastCategoryId.value = d.categoryId
+    draft.value = null
+    onCreated(activity.id)
+  } catch (e) {
+    error.value = formatApiError(e)
+    if (draft.value) draft.value.saving = false
+  }
+}
+watch(locked, (l) => {
+  if (l) draft.value = null
+})
 // After creating, stay on the program and briefly highlight the new block.
 const lastCreatedId = ref<string | null>(null)
 let highlightTimer: ReturnType<typeof setTimeout> | undefined
@@ -362,6 +481,7 @@ onMounted(async () => {
 onUnmounted(() => {
   document.removeEventListener('keydown', onKey)
   window.removeEventListener('pointermove', onPointerMove)
+  window.removeEventListener('pointermove', onDraftMove)
   clearTimeout(highlightTimer)
 })
 </script>
@@ -498,7 +618,52 @@ onUnmounted(() => {
   background-size: 100% 48px;
 }
 .picasso-day--editable {
-  cursor: copy;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+.picasso-draft {
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+  cursor: default;
+}
+.picasso-draft-time {
+  font-weight: 700;
+}
+.picasso-draft-input,
+.picasso-draft-select {
+  width: 100%;
+  min-width: 0;
+  padding: 2px 4px;
+  border: 1px solid rgba(0, 0, 0, 0.2);
+  border-radius: 4px;
+  background: #fff;
+  color: #111;
+  font-size: 0.78rem;
+}
+.picasso-draft-actions {
+  display: flex;
+  gap: 4px;
+}
+.picasso-draft-save,
+.picasso-draft-cancel {
+  padding: 2px 6px;
+  border: none;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.75);
+  color: #fff;
+  font-size: 0.74rem;
+  cursor: pointer;
+}
+.picasso-draft-save {
+  flex: 1;
+}
+.picasso-draft-save:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 .picasso-block {
   position: absolute;

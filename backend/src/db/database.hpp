@@ -466,6 +466,9 @@ public:
     void set_camp_day_responsibles(const std::string &camp_id, const std::string &period_id, int day_offset,
                                    const std::vector<std::string> &user_ids);
     bool upsert_camp_member(const std::string &camp_id, const std::string &user_id, const std::string &role);
+    // Adds every user of a department who is not in the team yet; returns how many
+    // were added, or -1 when the department does not exist.
+    int add_camp_department_members(const std::string &camp_id, const std::string &department, const std::string &role);
     bool delete_camp_member(const std::string &camp_id, const std::string &user_id);
     std::optional<std::string> get_camp_member_role(const std::string &camp_id, const std::string &user_id);
     int count_camp_managers(const std::string &camp_id);

@@ -8,7 +8,7 @@
       </label>
     </div>
     <p class="camp-panel-desc">Alles Material des Lagers nach Listen (z. B. Einkauf, Packliste). Material eines Blocks erfasst du im Block selbst.</p>
-    <p v-if="!camp?.material_lists.length" class="empty">Noch keine Materialliste. Lege im Admin eine an.</p>
+    <p v-if="!camp?.material_lists.length" class="empty">Noch keine Materialliste. Lege sie in den Einstellungen an.</p>
     <div v-for="list in camp?.material_lists ?? []" :key="list.id" class="mat-group">
       <h3 class="form-section-title">{{ list.name }} <span class="mat-count">{{ countLabel(list.id) }}</span></h3>
       <CampMaterialTable :items="itemsOf(list.id)" :list-id="list.id" :activity-id="null" show-activity />

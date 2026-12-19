@@ -70,7 +70,7 @@ const tabs = [
   { key: 'program', label: 'Programm', icon: CalendarRange },
   { key: 'activities', label: 'Blöcke', icon: ListChecks },
   { key: 'material', label: 'Material', icon: Package },
-  { key: 'admin', label: 'Admin', icon: Settings },
+  { key: 'admin', label: 'Einstellungen', icon: Settings },
 ]
 
 watch(campId, async (id) => {

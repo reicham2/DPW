@@ -1,6 +1,7 @@
 #include "db/database.hpp"
 #include "json.hpp"
 
+#include <cstdlib>
 #include <regex>
 #include <stdexcept>
 #include <string>
@@ -313,6 +314,27 @@ void Database::set_camp_day_responsibles(const std::string &camp_id, const std::
         {camp_id, period_id, std::to_string(day_offset), pg_array(user_ids)});
     check(res, PGRES_COMMAND_OK, "set_camp_day_responsibles");
     PQclear(res);
+}
+
+int Database::add_camp_department_members(const std::string &camp_id, const std::string &department,
+                                          const std::string &role)
+{
+    ensure_connected();
+    PGresult *res = exec(conn_, "SELECT 1 FROM departments WHERE name = $1", {department});
+    check(res, PGRES_TUPLES_OK, "add_camp_department_members");
+    const bool exists = PQntuples(res) > 0;
+    PQclear(res);
+    if (!exists)
+        return -1;
+    res = exec(conn_,
+        "INSERT INTO camp_members (camp_id, user_id, role)"
+        " SELECT $1::uuid, u.id, $3 FROM users u WHERE u.department = $2"
+        " ON CONFLICT (camp_id, user_id) DO NOTHING",
+        {camp_id, department, role});
+    check(res, PGRES_COMMAND_OK, "add_camp_department_members");
+    const int added = std::atoi(PQcmdTuples(res));
+    PQclear(res);
+    return added;
 }
 
 bool Database::upsert_camp_member(const std::string &camp_id, const std::string &user_id, const std::string &role)

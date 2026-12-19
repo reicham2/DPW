@@ -86,6 +86,17 @@ test('camp roles, program, team and material', async () => {
 		expectStatus(await call('stufenleiter', 'DELETE', `/camps/${campId}/categories/${ls}`), 409);
 		expectStatus(await call('stufenleiter', 'PATCH', `/camps/${campId}/members/${ids.stufenleiter}`, { role: 'member' }), 409);
 
+		// A whole department can join at once; people already in the team keep their role.
+		expectStatus(await call('leiterWoelfe', 'POST', `/camps/${campId}/members`, { department: 'Pfadi', role: 'guest' }), 403);
+		expectStatus(await call('stufenleiter', 'POST', `/camps/${campId}/members`, { department: 'Gibt es nicht' }), 404);
+		const dept = expectStatus(await call('stufenleiter', 'POST', `/camps/${campId}/members`, { department: 'Pfadi', role: 'guest' }), 201);
+		assert.ok(dept.added >= 1);
+		assert.equal(expectStatus(await call('stufenleiter', 'POST', `/camps/${campId}/members`, { department: 'Pfadi', role: 'guest' }), 200).added, 0);
+		const team = expectStatus(await call('stufenleiter', 'GET', `/camps/${campId}`), 200).members;
+		assert.equal(team.find((m) => m.user_id === ids.leiterPfadi)?.role, 'guest');
+		assert.equal(team.find((m) => m.user_id === ids.stufenleiter)?.role, 'manager');
+		expectStatus(await call('stufenleiter', 'DELETE', `/camps/${campId}/members/${ids.leiterPfadi}`), 204);
+
 		expectStatus(await call('leiterWoelfe', 'POST', `/camps/${campId}/material-items`, {
 			list_id: list, activity_id: activity.id, article: 'Seil', quantity: 2, unit: 'Stk',
 		}), 201);

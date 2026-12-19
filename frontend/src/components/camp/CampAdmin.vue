@@ -109,6 +109,17 @@
         </select>
         <button type="button" class="btn-secondary" :disabled="!newMember" @click="addMemberNow">Hinzufügen</button>
       </div>
+      <div v-if="canManage && departmentOptions.length" class="admin-row admin-row--add">
+        <select v-model="newDepartment" aria-label="Ganze Stufe hinzufügen">
+          <option value="">Ganze Stufe wählen…</option>
+          <option v-for="d in departmentOptions" :key="d.name" :value="d.name">{{ d.name }} ({{ d.count }} {{ d.count === 1 ? 'Person' : 'Personen' }})</option>
+        </select>
+        <select v-model="newDepartmentRole" aria-label="Rolle für die Stufe">
+          <option v-for="(label, key) in CAMP_ROLE_LABELS" :key="key" :value="key">{{ label }}</option>
+        </select>
+        <button type="button" class="btn-secondary" :disabled="!newDepartment" @click="addDepartmentNow">Stufe hinzufügen</button>
+      </div>
+      <p v-if="departmentNotice" class="admin-desc">{{ departmentNotice }}</p>
     </section>
 
     <section class="admin-card">
@@ -147,7 +158,7 @@ import { periodDayCount } from '../../utils/campProgram'
 type InfoField = 'title' | 'short_title' | 'motto' | 'address_name' | 'address_street' | 'address_zipcode' | 'address_city'
 
 const router = useRouter()
-const { current: camp, updateCamp, deleteCamp, createResource, updateResource, deleteResource, addMember, updateMember, removeMember } = useCamps()
+const { current: camp, updateCamp, deleteCamp, createResource, updateResource, deleteResource, addMember, addDepartmentMembers, updateMember, removeMember } = useCamps()
 const { canEdit, canManage, periods } = useCampLookups()
 const { departments, fetchDepartments } = usePermissions()
 const { users, fetchUsers } = useUsers()
@@ -233,6 +244,29 @@ function addCategory() {
 
 function changeRole(userId: string, role: string) {
   void run(() => updateMember(userId, role as CampRole))
+}
+
+// Whole departments: every user of the Stufe who is not in the team yet.
+const newDepartment = ref('')
+const newDepartmentRole = ref<CampRole>('member')
+const departmentNotice = ref('')
+const departmentOptions = computed(() => {
+  const inTeam = new Set(camp.value?.members.map((m) => m.user_id))
+  const counts = new Map<string, number>()
+  for (const u of users.value) {
+    if (!u.department || inTeam.has(u.id)) continue
+    counts.set(u.department, (counts.get(u.department) ?? 0) + 1)
+  }
+  return [...counts].map(([name, count]) => ({ name, count })).sort((a, b) => a.name.localeCompare(b.name))
+})
+function addDepartmentNow() {
+  const department = newDepartment.value
+  void run(async () => {
+    const result = await addDepartmentMembers(department, newDepartmentRole.value)
+    const n = result?.added ?? 0
+    departmentNotice.value = n === 1 ? `1 Person aus ${department} hinzugefügt.` : `${n} Personen aus ${department} hinzugefügt.`
+    newDepartment.value = ''
+  })
 }
 
 function addMemberNow() {

@@ -296,6 +296,28 @@ static void post_camp_member(HttpRes *res, Database &db, WebSocketManager &wm, c
                    {
         const std::string user_id = body.value("user_id", "");
         const nlohmann::json role = body.value("role", nlohmann::json("member"));
+        // A whole department (Stufe) can be added at once.
+        if (body.contains("department")) {
+            if (!body["department"].is_string() || body["department"].get<std::string>().empty()) {
+                send_json(res, 400, R"({"error":"Stufe ist ungültig"})");
+                return;
+            }
+            if (!valid_member_role(role)) { send_json(res, 400, R"({"error":"Rolle ist ungültig"})"); return; }
+            const std::string department = body["department"].get<std::string>();
+            try {
+                const int added = db.add_camp_department_members(ctx.camp_id, department, role.get<std::string>());
+                if (added < 0) { send_json(res, 404, R"({"error":"Stufe nicht gefunden"})"); return; }
+                nlohmann::json result = {{"department", department}, {"role", role}, {"added", added}};
+                if (added > 0) {
+                    audit_record_change(res, nullptr, result);
+                    notify_camp_changed(db, wm, ctx.camp_id, ctx.user.id);
+                }
+                send_json(res, added > 0 ? 201 : 200, result.dump());
+            } catch (std::exception &e) {
+                send_internal_error(res, "camps", e);
+            }
+            return;
+        }
         if (!is_uuid(user_id)) { send_json(res, 400, R"({"error":"Person ist ungültig"})"); return; }
         if (!valid_member_role(role)) { send_json(res, 400, R"({"error":"Rolle ist ungültig"})"); return; }
         try {

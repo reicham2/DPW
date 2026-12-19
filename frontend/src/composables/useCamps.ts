@@ -110,6 +110,9 @@ function deleteResource(kind: CampResourceKind, id: string) {
 
 const addMember = (userId: string, role: CampRole) =>
 	mutate(campPath(requireCampId(), '/members'), 'POST', { user_id: userId, role });
+/** Adds every member of a department (Stufe) who is not in the team yet. */
+const addDepartmentMembers = (department: string, role: CampRole) =>
+	mutate<{ added: number }>(campPath(requireCampId(), '/members'), 'POST', { department, role });
 const updateMember = (userId: string, role: CampRole) =>
 	mutate(campPath(requireCampId(), `/members/${encodeURIComponent(userId)}`), 'PATCH', { role });
 const removeMember = (userId: string) =>
@@ -157,6 +160,7 @@ export function useCamps() {
 		updateResource,
 		deleteResource,
 		addMember,
+		addDepartmentMembers,
 		updateMember,
 		removeMember,
 		setDayResponsibles,
