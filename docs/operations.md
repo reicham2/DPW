@@ -640,6 +640,7 @@ verhalten sich nach dem Update also unverändert. Gespeichert wird pro Funktion 
 | Ideenkiste (`idea_box`) | Ideenkiste und Übernahme in Programmpunkte gesperrt |
 | Website-Veröffentlichung (`event_publication`) | Event-Vorlagen und Veröffentlichung auf WordPress gesperrt |
 | Teilen und Gastlinks (`sharing`) | Lese- und Gastlinks gesperrt, auch bereits verschickte |
+| Lagerplanung (`camp`) | Pfeil neben dem Titel verschwindet, `/camp` leitet zur Startseite, die `/camps`-API ist gesperrt |
 
 Der Server lehnt Anfragen ausgeschalteter Funktionen zentral mit `403` ab, auch
 für Admins; die Zuordnung der Routen steht in
@@ -975,8 +976,9 @@ Die Lagerplanung ist Teil desselben Frontends und Backends
 es braucht weder DNS-Eintrag noch zusätzliche Redirect-URI. Der Pfeil neben dem
 Titel öffnet ein Menü mit **DPWeb** und **Lager**; in der Lagerplanung heisst
 der Titel «Lager» ([AppSwitcher.vue](../frontend/src/components/AppSwitcher.vue)).
-Eine eigene Subdomain und ein Admin-Schalter zum Ausschalten sind für später
-vorgesehen.
+Systemadministratoren schalten die Lagerplanung unter
+[Funktionen](#funktionen-ein--und-ausschalten) (`camp`) aus. Eine eigene
+Subdomain ist für später vorgesehen.
 
 **Rechte.** Pro Lager gibt es die Rollen *Lagerleitung* (alles inkl.
 Lagerinfos, Abschnitte, Blockarten, Status, Team, Lager löschen),

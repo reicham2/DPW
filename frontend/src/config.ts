@@ -14,6 +14,7 @@ export const FEATURE_IDS = [
 	'idea_box',
 	'event_publication',
 	'sharing',
+	'camp',
 ] as const;
 export type FeatureId = (typeof FEATURE_IDS)[number];
 export type FeatureFlags = Record<FeatureId, boolean>;

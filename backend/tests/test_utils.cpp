@@ -1010,6 +1010,10 @@ TEST(feature_for_route_maps_feature_routes)
     ASSERT_STR_EQ(*feature_for_route("/activities/:id/share"), "features.sharing");
     ASSERT_STR_EQ(*feature_for_route("/shared/:token"), "features.sharing");
     ASSERT_STR_EQ(*feature_for_route("/guest-edit/activity"), "features.sharing");
+    ASSERT_STR_EQ(*feature_for_route("/camps"), "features.camp");
+    ASSERT_STR_EQ(*feature_for_route("/camps/:id"), "features.camp");
+    ASSERT_STR_EQ(*feature_for_route("/camps/:id/:kind/:rid"), "features.camp");
+    ASSERT_FALSE(feature_for_route("/campsite").has_value());
 }
 
 TEST(feature_for_route_leaves_core_routes_alone)

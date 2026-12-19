@@ -175,6 +175,11 @@ describe('camp app switcher step', () => {
 		expect(step?.targets).toEqual(['app-switcher']);
 		expect(step?.optional).toBe(true);
 	});
+
+	it('is left out when the camp planning is switched off', () => {
+		const steps = tourSteps(buildTourChapters({ ...ctx(), features: { camp: false } }), null);
+		expect(steps.some((s) => s.id === 'welcome-app-switcher')).toBe(false);
+	});
 });
 
 describe('feature switches in the tour', () => {

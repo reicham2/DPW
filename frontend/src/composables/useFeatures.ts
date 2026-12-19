@@ -27,6 +27,10 @@ export const FEATURE_INFO: Record<FeatureId, { title: string; hint: string }> = 
 		title: 'Teilen und Gastlinks',
 		hint: 'Leselinks und Gastlinks für Aktivitäten. Bestehende Links funktionieren nicht mehr, solange die Funktion aus ist.',
 	},
+	camp: {
+		title: 'Lagerplanung',
+		hint: 'Lager mit Grobprogramm, Blöcken und Material planen. Der Bereich «Lager» verschwindet aus dem Menü neben DPWeb.',
+	},
 };
 
 export function isFeatureEnabled(id: FeatureId): boolean {

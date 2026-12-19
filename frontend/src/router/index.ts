@@ -40,10 +40,10 @@ export const router = createRouter({
 		{ path: '/stats', component: StatsPage },
 		{ path: '/profile', component: ProfilePage },
 		{ path: '/admin', component: AdminPage },
-		// Camp planning (Lager) under /camp
-		{ path: '/camp', component: () => import('../pages/camp/CampListPage.vue') },
-		{ path: '/camp/:campId/activity/:activityId', component: () => import('../pages/camp/CampPage.vue') },
-		{ path: '/camp/:campId/:tab(program|activities|material|admin)?', component: () => import('../pages/camp/CampPage.vue') },
+		// Camp planning (Lager) under /camp; admins can switch it off.
+		{ path: '/camp', component: () => import('../pages/camp/CampListPage.vue'), meta: { feature: 'camp' } },
+		{ path: '/camp/:campId/activity/:activityId', component: () => import('../pages/camp/CampPage.vue'), meta: { feature: 'camp' } },
+		{ path: '/camp/:campId/:tab(program|activities|material|admin)?', component: () => import('../pages/camp/CampPage.vue'), meta: { feature: 'camp' } },
 		// Public form page — no auth required
 		{ path: '/forms/:slug', component: FormPublicPage, meta: { public: true } },
 		// Public shared activity — no auth required

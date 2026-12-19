@@ -83,6 +83,7 @@ namespace app_config
     inline constexpr const char *kFeatureIdeaBox = "features.idea_box";
     inline constexpr const char *kFeatureEventPublication = "features.event_publication";
     inline constexpr const char *kFeatureSharing = "features.sharing";
+    inline constexpr const char *kFeatureCamp = "features.camp";
 
     // True unless the admin switched the feature setting off.
     inline bool feature_enabled(Database &db, const std::string &setting_key)

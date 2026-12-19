@@ -26,7 +26,7 @@
         <router-link :to="inCamp ? '/camp' : '/'" class="global-nav-logo">
           <img src="/logo.png" alt="DPWeb" class="global-nav-logo-img" />
         </router-link>
-        <AppSwitcher :switchable="!!user" />
+        <AppSwitcher :switchable="!!user && isFeatureEnabled('camp')" />
         <div v-if="user && inCamp" class="global-nav-links">
           <router-link to="/camp" class="global-nav-link" :class="{ 'global-nav-link--active': route.path === '/camp' }">Meine Lager</router-link>
         </div>
@@ -132,7 +132,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch, defineAsyncComponent } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import UserAvatar from './components/UserAvatar.vue'
 import HelpMenu from './components/HelpMenu.vue'
 import AppSwitcher from './components/AppSwitcher.vue'
@@ -158,6 +158,7 @@ import {
 } from './composables/useMaintenance'
 
 const route = useRoute()
+const router = useRouter()
 const OnboardingTour = defineAsyncComponent(() => import('./components/OnboardingTour.vue'))
 const { onboardingUiNeeded } = useOnboarding()
 const inCamp = computed(() => isCampPath(route.path))
@@ -168,6 +169,8 @@ const { startMidataAutoRefresh, stopMidataAutoRefresh, resetMidataCounts } = use
 const { connected } = useWebSocket((event) => {
   if (event.event === 'features_updated') {
     applyFeatureFlags(event.features)
+    // The camp planning was switched off while someone is in it.
+    if (inCamp.value && !isFeatureEnabled('camp')) void router.replace('/')
     return
   }
   if (event.event !== 'maintenance_status') return

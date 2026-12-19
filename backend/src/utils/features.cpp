@@ -17,6 +17,7 @@ const std::vector<FeatureDef> &feature_definitions()
         {"idea_box", "features.idea_box"},
         {"event_publication", "features.event_publication"},
         {"sharing", "features.sharing"},
+        {"camp", "features.camp"},
     };
     return defs;
 }
@@ -56,6 +57,10 @@ std::optional<std::string> feature_for_route(const std::string &route)
     if (route == "/activities/:id/share" || route == "/activities/:id/guest-edit-link" ||
         starts_with(route, "/shared/") || starts_with(route, "/guest-edit/"))
         return std::string("features.sharing");
+
+    // Camp planning (Lagerplanung) with all its sub-resources.
+    if (route == "/camps" || starts_with(route, "/camps/"))
+        return std::string("features.camp");
 
     return std::nullopt;
 }

@@ -86,6 +86,7 @@ export function tourPermissions(ctx: TourContext) {
 		mailTemplates: on('mail') && has(p?.mail_templates_scope),
 		formTemplates: on('forms') && has(p?.form_templates_scope),
 		eventTemplates: ctx.wpPublishingEnabled && has(p?.event_templates_scope),
+		camp: on('camp'),
 	};
 }
 
@@ -123,16 +124,20 @@ function welcomeChapter(ctx: TourContext): TourChapter {
 					: `Hier wechselst du zwischen den Bereichen: ${joinList(menu)}.`,
 				targets: ['nav-links', 'nav-burger'],
 			},
-			{
-				id: 'welcome-app-switcher',
-				route: '/',
-				title: 'Lagerplanung',
-				text:
-					'Mit dem Pfeil neben **DPWeb** wechselst du zur Lagerplanung (**Lager**) und wieder zurück. ' +
-					'Dort planst du ganze Lager mit Grobprogramm, Blöcken, Team und Material.',
-				targets: ['app-switcher'],
-				optional: true,
-			},
+			...(can.camp
+				? [
+						{
+							id: 'welcome-app-switcher',
+							route: '/',
+							title: 'Lagerplanung',
+							text:
+								'Mit dem Pfeil neben **DPWeb** wechselst du zur Lagerplanung (**Lager**) und wieder zurück. ' +
+								'Dort planst du ganze Lager mit Grobprogramm, Blöcken, Team und Material.',
+							targets: ['app-switcher'],
+							optional: true,
+						},
+					]
+				: []),
 			{
 				id: 'welcome-status',
 				route: '/',
