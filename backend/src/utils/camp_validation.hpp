@@ -41,6 +41,13 @@ struct CampValidation
 // On create, required fields must be present; on update, only given fields are checked.
 CampValidation validate_camp_fields(const std::string &kind, const nlohmann::json &body, bool create);
 
+// Lagerdraht posts: one "draht" per camp day (needs a title) and any number of
+// "instagram" posts (one caption, one carousel of at most 10 images).
+constexpr size_t kInstagramImagesMax = 10;
+constexpr size_t kInstagramCaptionMax = 2200;
+constexpr size_t kInstagramHashtagMax = 30;
+std::optional<std::string> check_camp_post(const std::string &kind, const std::string &title, const nlohmann::json &blocks);
+
 bool is_uuid(const std::string &value);
 bool is_iso_date(const std::string &value);
 // Number of days of a period (inclusive) or -1 if the dates are invalid.

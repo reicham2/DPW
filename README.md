@@ -227,8 +227,8 @@ heisst dann **Lager**.
 Sie orientiert sich an [eCamp v3](https://github.com/ecamp/ecamp3): Lager mit
 Lagerabschnitten, Grobprogramm (Picasso) mit verschiebbaren Blöcken,
 Blockarten und Status, Blöcke mit Rotem Faden, Sicherheitskonzept, Programm und
-Material, Tagesverantwortliche, Materiallisten, einem Lagerdraht (Beiträge
-pro Tag mit Text, Zwischentiteln, Listen, Zitaten und Bildergalerien) und einem Team aus DPWeb-Benutzern.
+Material, Tagesverantwortliche, Materiallisten, einem Lagerdraht pro Tag (Text und Bildergalerien) mit
+Instagram-Posts und einem Team aus DPWeb-Benutzern.
 Sie läuft unter `/camp` auf demselben Host und lässt sich unter
 **Admin > System > Funktionen** ausschalten; Details in der
 [Betriebsreferenz](docs/operations.md#lagerplanung-camp).

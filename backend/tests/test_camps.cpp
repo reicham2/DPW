@@ -139,4 +139,27 @@ TEST(camp_posts_are_validated)
     ASSERT_TRUE(bad.error.has_value());
     auto bad_ids = validate_camp_fields("posts", nlohmann::json{{"blocks", nlohmann::json::array({{{"type", "images"}, {"image_ids", {"x"}}}})}}, false);
     ASSERT_TRUE(bad_ids.error.has_value());
+    auto rich = validate_camp_fields("posts", nlohmann::json{{"kind", "instagram"},
+        {"blocks", nlohmann::json::array({{{"type", "text"}, {"html", "<p>x</p>"}}})}}, false);
+    ASSERT_FALSE(rich.error.has_value());
+    ASSERT_TRUE(validate_camp_fields("posts", nlohmann::json{{"kind", "story"}}, false).error.has_value());
+}
+
+TEST(camp_post_kinds_follow_instagram_limits)
+{
+    ASSERT_TRUE(check_camp_post("draht", " ", nlohmann::json::array()).has_value());
+    ASSERT_FALSE(check_camp_post("draht", "Tag 1", nlohmann::json::array()).has_value());
+    auto ids = nlohmann::json::array();
+    for (int i = 0; i < 11; ++i)
+        ids.push_back("00000000-0000-0000-0000-000000000001");
+    ASSERT_TRUE(check_camp_post("instagram", "", nlohmann::json::array({{{"type", "images"}, {"image_ids", ids}}})).has_value());
+    ids.erase(ids.begin());
+    ASSERT_FALSE(check_camp_post("instagram", "", nlohmann::json::array({{{"type", "images"}, {"image_ids", ids}},
+                                                                         {{"type", "paragraph"}, {"text", "Hallo #pfadi"}}})).has_value());
+    ASSERT_TRUE(check_camp_post("instagram", "", nlohmann::json::array({{{"type", "heading"}, {"text", "x"}}})).has_value());
+    ASSERT_TRUE(check_camp_post("instagram", "", nlohmann::json::array({{{"type", "paragraph"}, {"text", std::string(2201, 'x')}}})).has_value());
+    std::string tags;
+    for (int i = 0; i < 31; ++i)
+        tags += "#t ";
+    ASSERT_TRUE(check_camp_post("instagram", "", nlohmann::json::array({{{"type", "paragraph"}, {"text", tags}}})).has_value());
 }

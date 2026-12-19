@@ -999,13 +999,16 @@ und die Listen *Packliste* und *Einkauf*. Löschen eines Lagers löscht alle
 zugehörigen Daten; eine Blockart in Gebrauch lässt sich nicht löschen.
 Bestehende DPWeb-Daten werden nicht verändert.
 
-**Lagerdraht.** Pro Tag eines Lagerabschnitts erfassen Lagerleitung und
-Leiter\*innen Beiträge mit Titel und einer Folge von Bausteinen: Text (mit
-`**fett**` und `*kursiv*`), Zwischentitel, Aufzählung, Zitat und Bildergalerie
-(Spalte `camp_posts.blocks`, JSON). Ein Beitrag hat bis zu 200 Bausteine und 30
-Bilder (PNG, JPEG, GIF oder WebP bis 10 MiB, wie Programmbilder). Bilder liegen
-in der Datenbank und sind nur mit Zugriff auf das Lager abrufbar; Gäste lesen
-mit. Die Übersicht zeigt Beiträge pro Tag oder alle mit Titelbild.
+**Lagerdraht.** Pro Tag eines Lagerabschnitts gibt es genau einen Lagerdraht
+(`camp_posts.kind = 'draht'`) mit Titel, Textabschnitten und Bildergalerien
+(Spalte `blocks`, JSON). Der Text wird wie die Programmbeschreibung einer
+Aktivität formatiert (fett, kursiv, Zwischentitel, Zitat, Listen, Links) und
+beim Anzeigen bereinigt. Dazu kommen beliebig viele Instagram-Posts
+(`kind = 'instagram'`): Caption bis 2200 Zeichen und 30 Hashtags, Karussell bis
+10 Bilder, mit Vorschau, «Caption kopieren» und Bilder-Download. Ein Lagerdraht
+hat bis zu 30 Bilder (PNG, JPEG, GIF oder WebP bis 10 MiB, wie Programmbilder).
+Bilder liegen in der Datenbank und sind nur mit Zugriff auf das Lager abrufbar;
+Gäste lesen mit.
 
 
 **Live-Updates und Audit.** Änderungen senden `camp_changed` per WebSocket an

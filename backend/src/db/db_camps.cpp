@@ -449,6 +449,20 @@ int Database::count_camp_post_images(const std::string &camp_id, const std::stri
     return n;
 }
 
+bool Database::camp_draht_exists(const std::string &camp_id, const std::string &period_id, long long day_offset,
+                                 const std::string &except_id)
+{
+    ensure_connected();
+    PGresult *res = exec(conn_,
+        "SELECT 1 FROM camp_posts WHERE camp_id = $1::uuid AND period_id = $2::uuid AND day_offset = $3::int"
+        " AND kind = 'draht' AND ($4 = '' OR id <> NULLIF($4, '')::uuid) LIMIT 1",
+        {camp_id, period_id, std::to_string(day_offset), except_id});
+    check(res, PGRES_TUPLES_OK, "camp_draht_exists");
+    const bool found = PQntuples(res) > 0;
+    PQclear(res);
+    return found;
+}
+
 std::optional<ProgramImageData> Database::get_camp_post_image(const std::string &camp_id, const std::string &image_id)
 {
     ensure_connected();

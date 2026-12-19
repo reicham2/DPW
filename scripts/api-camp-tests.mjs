@@ -109,6 +109,33 @@ test('camp roles, program, team and material', async () => {
 		expectStatus(await call('leiterPfadi', 'DELETE', `/camps/${campId}/post-images/${image.id}`), 403);
 		expectStatus(await call('stufenleiter', 'DELETE', `/camps/${campId}/post-images/${image.id}`), 204);
 		expectStatus(await call('stufenleiter', 'PATCH', `/camps/${campId}/posts/${post.id}`, { day_offset: 50 }), 400);
+		// One Lagerdraht per day, any number of Instagram posts (caption + max. 10 images).
+		expectStatus(await call('stufenleiter', 'POST', `/camps/${campId}/posts`, {
+			period_id: periodId, day_offset: 1, title: 'Noch ein Draht', blocks: [{ type: 'text', html: '<p>x</p>' }],
+		}), 409);
+		expectStatus(await call('stufenleiter', 'POST', `/camps/${campId}/posts`, {
+			period_id: periodId, day_offset: 1, kind: 'draht', title: ' ',
+		}), 400);
+		const insta = expectStatus(await call('stufenleiter', 'POST', `/camps/${campId}/posts`, {
+			period_id: periodId, day_offset: 1, kind: 'instagram', blocks: [{ type: 'paragraph', text: 'Baden 🏊 #pfadi' }],
+		}), 201);
+		assert.equal(insta.kind, 'instagram');
+		expectStatus(await call('stufenleiter', 'POST', `/camps/${campId}/posts`, {
+			period_id: periodId, day_offset: 1, kind: 'instagram', blocks: [{ type: 'heading', text: 'x' }],
+		}), 400);
+		expectStatus(await call('stufenleiter', 'POST', `/camps/${campId}/posts`, {
+			period_id: periodId, day_offset: 1, kind: 'instagram', blocks: [{ type: 'paragraph', text: 'x'.repeat(2201) }],
+		}), 400);
+		expectStatus(await call('stufenleiter', 'PATCH', `/camps/${campId}/posts/${insta.id}`, { kind: 'draht' }), 400);
+		for (let i = 0; i < 10; i++) {
+			expectStatus(await call('stufenleiter', 'POST', `/camps/${campId}/posts/${insta.id}/images`, {
+				filename: `b${i}.png`, content_type: 'image/png', data: png,
+			}), 201);
+		}
+		expectStatus(await call('stufenleiter', 'POST', `/camps/${campId}/posts/${insta.id}/images`, {
+			filename: 'b11.png', content_type: 'image/png', data: png,
+		}), 409);
+		expectStatus(await call('stufenleiter', 'DELETE', `/camps/${campId}/posts/${insta.id}`), 204);
 		expectStatus(await call('stufenleiter', 'DELETE', `/camps/${campId}/posts/${post.id}`), 204);
 
 		// Members edit the program but not the camp settings.

@@ -138,6 +138,34 @@ namespace
         return std::nullopt;
     }
 
+    // Validates a whole post (day, kind rules, one Lagerdraht per day). Sends the
+    // error response and returns true if the post is invalid.
+    bool check_post(Database &db, const std::string &camp_id, const nlohmann::json &post,
+                    const std::string &post_id, HttpRes *res)
+    {
+        if (auto err = check_post_day(db, camp_id, post)) {
+            send_json(res, 400, error_json(*err).dump());
+            return true;
+        }
+        const std::string kind = post.value("kind", "draht");
+        // Validated fields hold blocks as JSON text, stored rows as an array.
+        nlohmann::json blocks = post.value("blocks", nlohmann::json::array());
+        if (blocks.is_string())
+            blocks = nlohmann::json::parse(blocks.get<std::string>(), nullptr, false);
+        if (!blocks.is_array())
+            blocks = nlohmann::json::array();
+        if (auto err = check_camp_post(kind, post.value("title", ""), blocks)) {
+            send_json(res, 400, error_json(*err).dump());
+            return true;
+        }
+        if (kind == "draht" &&
+            db.camp_draht_exists(camp_id, post.value("period_id", ""), post.value("day_offset", 0LL), post_id)) {
+            send_json(res, 409, R"({"error":"Für diesen Tag gibt es schon einen Lagerdraht"})");
+            return true;
+        }
+        return false;
+    }
+
     std::vector<std::string> string_ids(const nlohmann::json &v, bool &ok)
     {
         std::vector<std::string> ids;
@@ -487,10 +515,8 @@ void handle_post_camp_resource(HttpRes *res, HttpReq *req, Database &db, WebSock
                 }
             }
             if (resource.kind == "posts") {
-                if (auto err = check_post_day(db, ctx.camp_id, v.fields)) {
-                    send_json(res, 400, error_json(*err).dump());
-                    return;
-                }
+                if (!v.fields.contains("kind")) v.fields["kind"] = "draht";
+                if (check_post(db, ctx.camp_id, v.fields, "", res)) return;
                 v.fields["created_by"] = ctx.user.id;
             }
             auto row = db.camp_insert(resource.table, ctx.camp_id, v.fields);
@@ -570,13 +596,14 @@ void handle_patch_camp_resource(HttpRes *res, HttpReq *req, Database &db, WebSoc
                     return;
                 }
             }
-            if (resource.kind == "posts" && (v.fields.contains("period_id") || v.fields.contains("day_offset"))) {
-                nlohmann::json merged = before;
-                for (auto it = v.fields.begin(); it != v.fields.end(); ++it) merged[it.key()] = it.value();
-                if (auto err = check_post_day(db, ctx.camp_id, merged)) {
-                    send_json(res, 400, error_json(*err).dump());
+            if (resource.kind == "posts") {
+                if (v.fields.contains("kind") && v.fields["kind"] != before.value("kind", "draht")) {
+                    send_json(res, 400, R"({"error":"Die Art eines Beitrags lässt sich nicht ändern"})");
                     return;
                 }
+                nlohmann::json merged = before;
+                for (auto it = v.fields.begin(); it != v.fields.end(); ++it) merged[it.key()] = it.value();
+                if (check_post(db, ctx.camp_id, merged, rid, res)) return;
             }
             if (resource.kind == "periods") {
                 const std::string start = v.fields.value("start_date", before.value("start_date", ""));
@@ -731,12 +758,16 @@ void handle_post_camp_post_image(HttpRes *res, HttpReq *req, Database &db, WebSo
             return;
         }
         try {
-            if (db.camp_get_row("camp_posts", ctx.camp_id, post_id).is_null()) {
+            auto post = db.camp_get_row("camp_posts", ctx.camp_id, post_id);
+            if (post.is_null()) {
                 send_json(res, 404, R"({"error":"Beitrag nicht gefunden"})");
                 return;
             }
-            if (db.count_camp_post_images(ctx.camp_id, post_id) >= kMaxImagesPerPost) {
-                send_json(res, 409, R"({"error":"Ein Beitrag kann höchstens 30 Bilder haben"})");
+            const bool instagram = post.value("kind", "") == "instagram";
+            const int max_images = instagram ? static_cast<int>(kInstagramImagesMax) : kMaxImagesPerPost;
+            if (db.count_camp_post_images(ctx.camp_id, post_id) >= max_images) {
+                send_json(res, 409, error_json("Ein " + std::string(instagram ? "Instagram-Post" : "Beitrag") +
+                                               " kann höchstens " + std::to_string(max_images) + " Bilder haben").dump());
                 return;
             }
             auto image = db.add_camp_post_image(ctx.camp_id, post_id, filename, content_type, data);

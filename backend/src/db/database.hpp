@@ -473,6 +473,9 @@ public:
                                                       const std::string &filename, const std::string &content_type,
                                                       const std::string &data_base64);
     int count_camp_post_images(const std::string &camp_id, const std::string &post_id);
+    // True if another Lagerdraht (kind 'draht') exists for that day.
+    bool camp_draht_exists(const std::string &camp_id, const std::string &period_id, long long day_offset,
+                           const std::string &except_id);
     std::optional<ProgramImageData> get_camp_post_image(const std::string &camp_id, const std::string &image_id);
     std::optional<nlohmann::json> delete_camp_post_image(const std::string &camp_id, const std::string &image_id);
     int add_camp_department_members(const std::string &camp_id, const std::string &department, const std::string &role);

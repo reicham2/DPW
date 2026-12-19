@@ -606,11 +606,18 @@ export interface CampPostImage {
 	filename: string;
 }
 
-/** A content block of a Lagerdraht post. Text allows **fett** and *kursiv*. */
+/**
+ * A content block of a Lagerdraht post. `text` holds rich text (HTML, sanitized
+ * on display); the plain-text types are older posts and allow **fett**, *kursiv*.
+ */
 export type CampPostBlock =
+	| { type: 'text'; html: string }
 	| { type: 'paragraph' | 'heading' | 'quote'; text: string }
 	| { type: 'list'; items: string[] }
 	| { type: 'images'; image_ids: string[] };
+
+/** draht: the one Lagerdraht of a day; instagram: extra posts (caption and up to 10 images). */
+export type CampPostKind = 'draht' | 'instagram';
 
 /** Lagerdraht: one post (title, content blocks, images) for a day of a period. */
 export interface CampPost {
@@ -618,6 +625,7 @@ export interface CampPost {
 	camp_id: string;
 	period_id: string;
 	day_offset: number;
+	kind: CampPostKind;
 	title: string;
 	blocks: CampPostBlock[];
 	created_by: string | null;

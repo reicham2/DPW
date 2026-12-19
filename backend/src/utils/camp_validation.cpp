@@ -92,7 +92,8 @@ namespace
             {"posts", {
                 {"period_id", FieldType::Ref, true, false, 0, "camp_periods", {}, "Lagerabschnitt"},
                 {"day_offset", FieldType::Int, true, false, 0, nullptr, {}, "Tag"},
-                {"title", FieldType::Text, true, false, 200, nullptr, {}, "Titel"},
+                {"kind", FieldType::Enum, false, false, 0, nullptr, {"draht", "instagram"}, "Art"},
+                {"title", FieldType::Text, false, false, 200, nullptr, {}, "Titel"},
                 {"blocks", FieldType::PostBlocks, false, false, 0, nullptr, {}, "Inhalt"},
             }},
         };
@@ -142,7 +143,7 @@ namespace
         return std::regex_match(v, re);
     }
 
-    // Lagerdraht content: a list of blocks (text, heading, list, quote, images).
+    // Lagerdraht content: a list of blocks (rich text, older plain-text blocks, images).
     std::optional<std::string> check_post_blocks(const nlohmann::json &v)
     {
         if (!v.is_array() || v.size() > 200)
@@ -153,7 +154,14 @@ namespace
             if (!b.is_object() || !b.contains("type") || !b["type"].is_string())
                 return "Ungültiger Baustein";
             const std::string type = b["type"].get<std::string>();
-            if (type == "paragraph" || type == "heading" || type == "quote")
+            if (type == "text")
+            {
+                // Rich text from the editor; the frontend sanitizes it for display.
+                if (!b.contains("html") || !b["html"].is_string())
+                    return "Ungültiger Textbaustein";
+                total += b["html"].get<std::string>().size();
+            }
+            else if (type == "paragraph" || type == "heading" || type == "quote")
             {
                 if (!b.contains("text") || !b["text"].is_string())
                     return "Ungültiger Textbaustein";
@@ -186,6 +194,48 @@ namespace
         return std::nullopt;
     }
 } // namespace
+
+std::optional<std::string> check_camp_post(const std::string &kind, const std::string &title, const nlohmann::json &blocks)
+{
+    if (kind == "draht")
+    {
+        if (trim(title).empty())
+            return "Titel ist erforderlich";
+        return std::nullopt;
+    }
+    if (kind != "instagram")
+        return "Art ist ungültig";
+    // Instagram: one caption and one carousel, like a real post.
+    size_t images = 0, captions = 0;
+    for (const auto &b : blocks)
+    {
+        const std::string type = b.value("type", "");
+        if (type == "paragraph")
+        {
+            ++captions;
+            const std::string text = b.value("text", "");
+            if (utf8_length(text) > kInstagramCaptionMax)
+                return "Die Caption ist zu lang (max. " + std::to_string(kInstagramCaptionMax) + " Zeichen)";
+            size_t tags = 0;
+            for (char c : text)
+                if (c == '#')
+                    ++tags;
+            if (tags > kInstagramHashtagMax)
+                return "Höchstens " + std::to_string(kInstagramHashtagMax) + " Hashtags";
+        }
+        else if (type == "images")
+        {
+            ++images;
+            if (b.value("image_ids", nlohmann::json::array()).size() > kInstagramImagesMax)
+                return "Ein Instagram-Post hat höchstens " + std::to_string(kInstagramImagesMax) + " Bilder";
+        }
+        else
+            return "Ein Instagram-Post hat nur Bilder und eine Caption";
+    }
+    if (images > 1 || captions > 1)
+        return "Ein Instagram-Post hat nur Bilder und eine Caption";
+    return std::nullopt;
+}
 
 std::optional<CampResource> camp_resource(const std::string &kind)
 {

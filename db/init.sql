@@ -1270,7 +1270,9 @@ CREATE TABLE IF NOT EXISTS camp_posts (
     camp_id    UUID        NOT NULL REFERENCES camps(id) ON DELETE CASCADE,
     period_id  UUID        NOT NULL REFERENCES camp_periods(id) ON DELETE CASCADE,
     day_offset INTEGER     NOT NULL CHECK (day_offset >= 0),
-    title      TEXT        NOT NULL,
+    -- draht: the one Lagerdraht of the day; instagram: extra posts (caption + up to 10 images)
+    kind       TEXT        NOT NULL DEFAULT 'draht' CHECK (kind IN ('draht', 'instagram')),
+    title      TEXT        NOT NULL DEFAULT '',
     -- [{type: paragraph|heading|quote, text} | {type: list, items} | {type: images, image_ids}]
     blocks     JSONB       NOT NULL DEFAULT '[]'::jsonb,
     created_by UUID        REFERENCES users(id) ON DELETE SET NULL,
@@ -1279,6 +1281,21 @@ CREATE TABLE IF NOT EXISTS camp_posts (
 );
 -- Early test databases created camp_posts with a plain-text body instead of blocks.
 ALTER TABLE camp_posts ADD COLUMN IF NOT EXISTS blocks JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE camp_posts ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'draht';
+ALTER TABLE camp_posts ALTER COLUMN title SET DEFAULT '';
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'camp_posts_kind_check') THEN
+        ALTER TABLE camp_posts ADD CONSTRAINT camp_posts_kind_check CHECK (kind IN ('draht', 'instagram'));
+    END IF;
+    -- One Lagerdraht per day. Older test data with several posts per day keeps
+    -- them as Instagram posts instead of failing the index.
+    UPDATE camp_posts p SET kind = 'instagram'
+     WHERE p.kind = 'draht' AND EXISTS (
+        SELECT 1 FROM camp_posts o WHERE o.period_id = p.period_id AND o.day_offset = p.day_offset
+           AND o.kind = 'draht' AND o.created_at < p.created_at);
+END $$;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_camp_posts_draht_day ON camp_posts(period_id, day_offset) WHERE kind = 'draht';
 CREATE INDEX IF NOT EXISTS idx_camp_posts_camp ON camp_posts(camp_id);
 
 CREATE TABLE IF NOT EXISTS camp_post_images (

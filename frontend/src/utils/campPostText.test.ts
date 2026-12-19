@@ -1,5 +1,6 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { formatPostStamp, formatPostText, postCoverId } from './campPostText';
+import { blockToHtml, captionStats, formatCaption, formatPostStamp, formatPostText, isEmptyHtml, postCoverId, sanitizePostHtml } from './campPostText';
 
 describe('formatPostText', () => {
 	it('escapes HTML and keeps bold, italic and line breaks', () => {
@@ -30,5 +31,26 @@ describe('postCoverId', () => {
 describe('formatPostStamp', () => {
 	it('writes the date like the website', () => {
 		expect(formatPostStamp(new Date(2026, 6, 15, 21, 58).toISOString())).toBe('15. Juli um 21:58 Uhr');
+	});
+});
+
+describe('sanitizePostHtml', () => {
+	it('keeps editor formatting and drops scripts, styles and unsafe links', () => {
+		const out = sanitizePostHtml('<h3>Logbuch</h3><p style="color:red" onclick="x()"><b>A</b><script>alert(1)</script><a href="javascript:x">l</a><img src=x></p>');
+		expect(out).toBe('<h3>Logbuch</h3><p><b>A</b><a>l</a></p>');
+		expect(isEmptyHtml('<p><br></p>')).toBe(true);
+		expect(isEmptyHtml('<p>Hallo</p>')).toBe(false);
+	});
+
+	it('converts older plain-text blocks', () => {
+		expect(blockToHtml({ type: 'list', items: ['**Standort:** See'] })).toBe('<ul><li><strong>Standort:</strong> See</li></ul>');
+		expect(blockToHtml({ type: 'heading', text: '<x>' })).toBe('<h3>&lt;x&gt;</h3>');
+	});
+});
+
+describe('Instagram caption', () => {
+	it('counts characters and hashtags and highlights tags', () => {
+		expect(captionStats('Tag 1 🏕️ #pfadi #lager')).toEqual({ chars: 22, hashtags: 2 });
+		expect(formatCaption('Hallo <b>\n#pfadi @hü')).toBe('Hallo &lt;b&gt;<br><span class="insta-tag">#pfadi</span> <span class="insta-tag">@hü</span>');
 	});
 });
