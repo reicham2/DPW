@@ -1017,8 +1017,8 @@ Gäste lesen mit. Der Lagerdraht hat ein optionales Vorschaubild
 **Lagerdraht auf der Webseite.** Ist die WordPress-Anbindung konfiguriert und
 die Website-Veröffentlichung eingeschaltet, veröffentlicht das Lagerteam einen
 Lagerdraht mit **Auf Webseite veröffentlichen** sofort als WordPress-Beitrag in
-der Kategorie aus **Admin > System > Blog-Kategorie** (`wp.blog_category`,
-Standard «Blog», wird bei Bedarf angelegt). Titel und Vorschaubild
+der Kategorie aus **Admin > System > Lagerdraht-Kategorie** (`wp.blog_category`,
+Standard «Lagerdraht», wird bei Bedarf angelegt). Titel und Vorschaubild
 (`featured_media`) kommen aus dem Lagerdraht, Bilder werden einmal in die
 Mediathek geladen und als Galerie eingebunden; der Text wird serverseitig auf die
 Tags des Editors reduziert ([camp_website.cpp](../backend/src/utils/camp_website.cpp)).

@@ -207,8 +207,8 @@ const settingMeta: Record<string, SettingMeta> = {
     order: 42,
   },
   'wp.blog_category': {
-    title: 'Blog-Kategorie (Lagerdraht)',
-    hint: 'WordPress-Kategorie fuer veroeffentlichte Lagerdraht-Beitraege; wird angelegt, falls sie fehlt',
+    title: 'Lagerdraht-Kategorie',
+    hint: 'WordPress-Kategorie fuer veroeffentlichte Lagerdraht-Beitraege (Standard: Lagerdraht); wird angelegt, falls sie fehlt',
     category: 'Wordpress Veroeffentlichung',
     categoryOrder: 40,
     fieldType: 'text',

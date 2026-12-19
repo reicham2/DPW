@@ -60,7 +60,7 @@ namespace
 
         const std::string featured_id = media.count(cover) ? cover : first_gallery_image;
         const std::string featured = media.count(featured_id) ? media[featured_id].id : "";
-        const std::string category = app_config::get_or(db, app_config::kWpBlogCategory, "Blog");
+        const std::string category = app_config::get_or(db, app_config::kWpBlogCategory, "Lagerdraht");
         std::string error;
         auto saved = wp_save_post(post.value("wp_post_id", ""), post.value("title", ""),
                                   camp_post_wp_html(blocks, media), category, featured, db, error);
