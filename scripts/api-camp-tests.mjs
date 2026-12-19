@@ -93,6 +93,23 @@ test('camp roles, program, team and material', async () => {
 			period_id: periodId, day_offset: 1, user_ids: [ids.leiterWoelfe],
 		}), 200);
 
+		// Adding a second responsible (or day responsible) keeps the first one.
+		expectStatus(await call('stufenleiter', 'PATCH', `/camps/${campId}/activities/${activity.id}`, {
+			responsible_ids: [ids.stufenleiter, ids.leiterWoelfe],
+		}), 200);
+		expectStatus(await call('stufenleiter', 'PUT', `/camps/${campId}/day-responsibles`, {
+			period_id: periodId, day_offset: 1, user_ids: [ids.leiterWoelfe, ids.stufenleiter],
+		}), 200);
+		const both = expectStatus(await call('stufenleiter', 'GET', `/camps/${campId}`), 200);
+		assert.deepEqual([...both.activities[0].responsible_ids].sort(), [ids.stufenleiter, ids.leiterWoelfe].sort());
+		assert.equal(both.day_responsibles.length, 2);
+		expectStatus(await call('stufenleiter', 'PATCH', `/camps/${campId}/activities/${activity.id}`, {
+			responsible_ids: [ids.stufenleiter],
+		}), 200);
+		expectStatus(await call('stufenleiter', 'PUT', `/camps/${campId}/day-responsibles`, {
+			period_id: periodId, day_offset: 1, user_ids: [ids.leiterWoelfe],
+		}), 200);
+
 		const after = expectStatus(await call('stufenleiter', 'GET', `/camps/${campId}`), 200);
 		assert.equal(after.activities[0].storyboard[0].text, 'Aufwärmen');
 		assert.deepEqual(after.activities[0].responsible_ids, [ids.stufenleiter]);

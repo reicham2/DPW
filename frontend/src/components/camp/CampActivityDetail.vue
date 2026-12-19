@@ -50,22 +50,37 @@
       </div>
     </div>
 
-    <div class="form-group">
-      <span class="act-label">Verantwortlich</span>
-      <div class="act-people">
-        <button
-          v-for="m in camp?.members ?? []"
-          :key="m.user_id"
-          type="button"
-          class="act-person"
-          :class="{ 'act-person--on': activity.responsible_ids.includes(m.user_id) }"
-          :aria-pressed="activity.responsible_ids.includes(m.user_id)"
-          :disabled="!canEdit"
-          @click="toggleResponsible(m.user_id)"
-        >
-          <span class="act-dot" :style="{ background: m.avatar_color }" />{{ m.display_name }}
-        </button>
+    <div class="form-group user-search-group">
+      <label for="act-resp-search">Verantwortlich</label>
+      <div v-if="canEdit" class="user-search-wrapper">
+        <input
+          id="act-resp-search"
+          v-model="respSearch"
+          type="text"
+          placeholder="Person suchen…"
+          autocomplete="off"
+          @focus="respOpen = true"
+          @blur="onRespBlur"
+          @keydown.enter.prevent="respCandidates[0] && addResponsible(respCandidates[0].user_id)"
+        />
+        <div v-if="respOpen && respCandidates.length" class="user-dropdown">
+          <div
+            v-for="m in respCandidates"
+            :key="m.user_id"
+            class="user-dropdown-item"
+            @mousedown.prevent="addResponsible(m.user_id)"
+          >
+            {{ m.display_name }}
+          </div>
+        </div>
       </div>
+      <div v-if="activity.responsible_ids.length" class="user-chips">
+        <span v-for="id in activity.responsible_ids" :key="id" class="user-chip">
+          {{ memberById.get(id)?.display_name ?? 'Unbekannt' }}
+          <button v-if="canEdit" type="button" class="user-chip-remove" aria-label="Verantwortliche Person entfernen" @click="removeResponsible(id)"><X :size="12" aria-hidden="true" /></button>
+        </span>
+      </div>
+      <p v-else-if="!canEdit" class="act-empty">Niemand eingetragen</p>
     </div>
 
     <section class="act-section">
@@ -220,12 +235,32 @@ async function saveNow(patch: Record<string, unknown>) {
   }
 }
 
-function toggleResponsible(userId: string) {
+// ── Responsibles: search the camp team like the responsibles of activities ──
+const respSearch = ref('')
+const respOpen = ref(false)
+const memberById = computed(() => new Map((camp.value?.members ?? []).map((m) => [m.user_id, m])))
+const respCandidates = computed(() => {
+  const q = respSearch.value.trim().toLowerCase()
+  const taken = new Set(activity.value?.responsible_ids ?? [])
+  return (camp.value?.members ?? []).filter(
+    (m) => !taken.has(m.user_id) && (q === '' || m.display_name.toLowerCase().includes(q)),
+  )
+})
+function addResponsible(userId: string) {
+  if (!activity.value || activity.value.responsible_ids.includes(userId)) return
+  respSearch.value = ''
+  respOpen.value = false
+  void saveNow({ responsible_ids: [...activity.value.responsible_ids, userId] })
+}
+function removeResponsible(userId: string) {
   if (!activity.value) return
-  const ids = new Set(activity.value.responsible_ids)
-  if (ids.has(userId)) ids.delete(userId)
-  else ids.add(userId)
-  void saveNow({ responsible_ids: [...ids] })
+  void saveNow({ responsible_ids: activity.value.responsible_ids.filter((id) => id !== userId) })
+}
+function onRespBlur() {
+  setTimeout(() => {
+    respOpen.value = false
+    respSearch.value = ''
+  }, 200)
 }
 
 // ── Storyboard rows ──────────────────────────────────────────────────────────
@@ -401,36 +436,10 @@ async function remove() {
   color: var(--text-secondary);
   margin-bottom: 6px;
 }
-.act-people {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.act-person {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--border-strong);
-  background: var(--bg-surface);
-  color: var(--text-secondary);
-  font-size: 0.82rem;
-  cursor: pointer;
-}
-.act-person--on {
-  border-color: var(--accent);
-  background: var(--accent-bg);
-  color: var(--accent);
-  font-weight: 600;
-}
-.act-person:disabled {
-  cursor: default;
-}
-.act-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
+.act-empty {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.85rem;
 }
 .act-section {
   margin-top: 18px;

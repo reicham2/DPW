@@ -284,7 +284,9 @@ void Database::set_camp_activity_responsibles(const std::string &camp_id, const 
 {
     ensure_connected();
     PGresult *res = exec(conn_,
-        "WITH d AS (DELETE FROM camp_activity_responsibles WHERE activity_id = $2::uuid"
+        // Keep rows that stay (a CTE delete and the insert share one snapshot, so
+        // deleting and re-inserting the same row would lose it).
+        "WITH d AS (DELETE FROM camp_activity_responsibles WHERE activity_id = $2::uuid AND user_id <> ALL($3::uuid[])"
         "  AND EXISTS (SELECT 1 FROM camp_activities a WHERE a.id = $2::uuid AND a.camp_id = $1::uuid))"
         "INSERT INTO camp_activity_responsibles (activity_id, user_id)"
         " SELECT $2::uuid, m.user_id FROM camp_members m"
@@ -301,7 +303,7 @@ void Database::set_camp_day_responsibles(const std::string &camp_id, const std::
 {
     ensure_connected();
     PGresult *res = exec(conn_,
-        "WITH d AS (DELETE FROM camp_day_responsibles WHERE period_id = $2::uuid AND day_offset = $3::int"
+        "WITH d AS (DELETE FROM camp_day_responsibles WHERE period_id = $2::uuid AND day_offset = $3::int AND user_id <> ALL($4::uuid[])"
         "  AND EXISTS (SELECT 1 FROM camp_periods p WHERE p.id = $2::uuid AND p.camp_id = $1::uuid))"
         "INSERT INTO camp_day_responsibles (period_id, day_offset, user_id)"
         " SELECT $2::uuid, $3::int, m.user_id FROM camp_members m"
