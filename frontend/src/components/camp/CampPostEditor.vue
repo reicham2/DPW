@@ -2,7 +2,7 @@
   <form class="draht-editor" @submit.prevent="save">
     <div class="draht-head-fields">
       <div class="form-group">
-        <label for="draht-title">Titel <small class="draht-hint">(auch auf der Webseite unter Lagerdraht)</small></label>
+        <label for="draht-title">Titel <small class="draht-hint">(auch auf der Website unter Lagerdraht)</small></label>
         <input id="draht-title" v-model="title" type="text" placeholder="z. B. Expeditionsprotokoll 05" maxlength="200" required />
       </div>
       <div class="form-group draht-cover">

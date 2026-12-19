@@ -91,33 +91,45 @@
         <div v-if="canEdit" class="draht-post-actions">
           <button type="button" class="btn-secondary" @click="editing = 'draht'"><Pencil :size="14" aria-hidden="true" /> Bearbeiten</button>
         </div>
-        <!-- Website (WordPress blog) -->
+        <!-- Website (WordPress), worded like the event publication of activities -->
         <div v-if="websiteEnabled && canEdit" class="draht-website" :class="`draht-website--${websiteState(draht)}`">
-          <Globe :size="16" aria-hidden="true" />
+          <CheckCircle2 v-if="websiteState(draht) === 'live'" :size="16" aria-hidden="true" />
+          <Globe v-else :size="16" aria-hidden="true" />
           <span class="draht-website-text">
-            <template v-if="draht.wp_status === 'pending'"><Loader2 :size="13" class="spin" aria-hidden="true" /> Wird auf der Webseite veröffentlicht…</template>
+            <template v-if="draht.wp_status === 'pending'"><Loader2 :size="13" class="spin" aria-hidden="true" /> Wird veröffentlicht…</template>
             <template v-else-if="draht.wp_status === 'failed'">Veröffentlichen fehlgeschlagen: {{ draht.wp_error || 'unbekannter Fehler' }}</template>
-            <template v-else-if="websiteState(draht) === 'outdated'">Auf der Webseite, aber Änderungen seit {{ formatPostStamp(draht.wp_published_at!) }} fehlen noch.</template>
-            <template v-else-if="websiteState(draht) === 'live'">Auf der Webseite seit {{ formatPostStamp(draht.wp_published_at!) }}.</template>
-            <template v-else>Noch nicht auf der Webseite.</template>
+            <template v-else-if="websiteState(draht) === 'outdated'">Veröffentlicht (WP), Änderungen seit {{ formatPostStamp(draht.wp_published_at!) }} noch nicht aktualisiert.</template>
+            <template v-else-if="websiteState(draht) === 'live'">Veröffentlicht (WP) + WordPress synchronisiert, seit {{ formatPostStamp(draht.wp_published_at!) }}.</template>
+            <template v-else>Noch nicht auf der Website veröffentlicht.</template>
           </span>
           <span class="draht-spacer" />
+          <a
+            v-if="draht.wp_post_id && config.WP_URL"
+            :href="`${config.WP_URL}/wp-admin/post.php?post=${draht.wp_post_id}&action=edit`"
+            target="_blank"
+            rel="noopener"
+            class="wp-id-link"
+            title="In WordPress bearbeiten"
+          >WP #{{ draht.wp_post_id }}</a>
           <a v-if="draht.wp_link" :href="draht.wp_link" target="_blank" rel="noopener" class="btn-secondary btn-sm"><ExternalLink :size="13" aria-hidden="true" /> Ansehen</a>
           <button
             v-if="draht.wp_post_id"
             type="button"
-            class="btn-secondary btn-sm"
+            class="btn-danger btn-sm"
             :disabled="websiteBusy || draht.wp_status === 'pending'"
-            @click="unpublishWebsite(draht)"
-          >Entfernen</button>
+            @click="unpublishTarget = draht"
+          >
+            <Trash2 :size="13" aria-hidden="true" />
+            Löschen
+          </button>
           <button
             type="button"
             class="btn-primary btn-sm"
             :disabled="websiteBusy || draht.wp_status === 'pending'"
             @click="publishWebsite(draht)"
           >
-            <Upload :size="13" aria-hidden="true" />
-            {{ draht.wp_post_id ? 'Webseite aktualisieren' : 'Auf Webseite veröffentlichen' }}
+            <Globe v-if="!draht.wp_post_id" :size="13" aria-hidden="true" />
+            {{ draht.wp_status === 'pending' ? 'Wird veröffentlicht…' : (draht.wp_post_id ? 'Aktualisieren' : 'Veröffentlichen') }}
           </button>
         </div>
       </article>
@@ -198,11 +210,26 @@
       <span class="draht-lb-count">{{ lightbox.index + 1 }} / {{ lightbox.ids.length }}</span>
     </div>
   </div>
+  <div v-if="unpublishTarget" class="modal-backdrop" @click.self="unpublishTarget = null">
+    <div class="modal" style="max-width: 420px;">
+      <h2 class="modal-title modal-title--danger">Lagerdraht von der Website löschen?</h2>
+      <p class="modal-warning">
+        Der Beitrag «{{ unpublishTarget.title }}» wird aus WordPress gelöscht (Papierkorb).
+        Der Lagerdraht im DPW bleibt erhalten und kann wieder veröffentlicht werden.
+      </p>
+      <div class="modal-actions">
+        <button class="btn-cancel" @click="unpublishTarget = null">Abbrechen</button>
+        <button class="btn-danger" :disabled="websiteBusy" @click="confirmUnpublishWebsite">
+          {{ websiteBusy ? 'Wird gelöscht…' : 'Löschen' }}
+        </button>
+      </div>
+    </div>
+  </div>
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { BookImage, Camera, Check, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Globe, Loader2, Pencil, Send, Upload, X } from 'lucide-vue-next'
+import { BookImage, Camera, Check, CheckCircle2, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Globe, Loader2, Pencil, Send, Trash2, X } from 'lucide-vue-next'
 import { config } from '../../config'
 import ErrorAlert from '../ErrorAlert.vue'
 import CampPostEditor from './CampPostEditor.vue'
@@ -295,12 +322,15 @@ async function publishWebsite(post: CampPost) {
     websiteBusy.value = false
   }
 }
-async function unpublishWebsite(post: CampPost) {
-  if (!window.confirm(`«${post.title}» von der Webseite entfernen?`)) return
+const unpublishTarget = ref<CampPost | null>(null)
+async function confirmUnpublishWebsite() {
+  const post = unpublishTarget.value
+  if (!post) return
   websiteBusy.value = true
   error.value = null
   try {
     await unpublishPostWebsite(post.id)
+    unpublishTarget.value = null
   } catch (e) {
     error.value = formatApiError(e)
   } finally {
