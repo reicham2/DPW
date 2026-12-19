@@ -13,7 +13,7 @@
           class="btn-secondary"
           data-tour="camp-picasso-lock"
           :aria-pressed="!locked"
-          :title="locked ? 'Bearbeiten: Blöcke verschieben und neue Blöcke durch Klick erstellen' : 'Bearbeiten beenden'"
+          :title="locked ? 'Bearbeiten: Beginn und Ende ziehen, neue Blöcke durch Klick erstellen' : 'Bearbeiten beenden'"
           @click="locked = !locked"
         >
           <component :is="locked ? Lock : LockOpen" :size="15" aria-hidden="true" />
@@ -24,7 +24,7 @@
         </button>
       </div>
     </div>
-    <p v-if="canEdit && !locked" class="picasso-hint">Klicke in einen Tag, um einen Block zu erstellen. Ziehe Blöcke zum Verschieben, unten zum Verlängern.</p>
+    <p v-if="canEdit && !locked" class="picasso-hint">Klicke in einen Tag, um einen Block zu erstellen. Ziehe Blöcke zum Verschieben, am oberen oder unteren Rand änderst du Beginn und Ende.</p>
     <p v-if="!period" class="empty">Noch kein Lagerabschnitt. Lege im Admin einen an.</p>
 
     <div v-else ref="scroller" class="picasso-scroll">
@@ -61,7 +61,7 @@
             v-for="b in blocksByDay.get(d.offset) ?? []"
             :key="b.id"
             class="picasso-block"
-            :class="{ 'picasso-block--drag': drag?.id === b.id, 'picasso-block--movable': canEdit && !locked }"
+            :class="{ 'picasso-block--drag': drag?.id === b.id, 'picasso-block--movable': canEdit, 'picasso-block--editing': canEdit && !locked, 'picasso-block--new': b.activity.id === lastCreatedId }"
             :style="blockStyle(b)"
             role="button"
             tabindex="0"
@@ -76,7 +76,10 @@
               <span v-if="b.activity.location">{{ b.activity.location }}</span>
               <span v-if="b.responsibles">{{ b.responsibles }}</span>
             </div>
-            <div v-if="canEdit && !locked" class="picasso-block-resize" @pointerdown.stop="onPointerDown($event, b, 'resize')" />
+            <template v-if="canEdit && !locked">
+              <div class="picasso-block-resize picasso-block-resize--start" title="Beginn ziehen" @pointerdown.stop="onPointerDown($event, b, 'resize-start')" />
+              <div class="picasso-block-resize picasso-block-resize--end" title="Ende ziehen" @pointerdown.stop="onPointerDown($event, b, 'resize')" />
+            </template>
           </div>
         </div>
       </div>
@@ -179,7 +182,8 @@ const days = computed(() => {
 })
 
 // Drag state: preview offsets while a block is moved or resized.
-const drag = ref<{ id: string; mode: 'move' | 'resize'; x: number; y: number; start: number; end: number; newStart: number; newEnd: number; moved: boolean; colWidth: number } | null>(null)
+type DragMode = 'move' | 'resize' | 'resize-start'
+const drag = ref<{ id: string; mode: DragMode; canMove: boolean; x: number; y: number; start: number; end: number; newStart: number; newEnd: number; moved: boolean; colWidth: number } | null>(null)
 
 const blocksByDay = computed(() => {
   const map = new Map<number, (Block & { column: number; columns: number })[]>()
@@ -239,13 +243,21 @@ function onDayClick(e: MouseEvent, day: number) {
   const minutes = snapMinutes(e.offsetY / PX, 15)
   openNew(day, Math.min(minutes, MINUTES_PER_DAY - 60))
 }
+// After creating, stay on the program and briefly highlight the new block.
+const lastCreatedId = ref<string | null>(null)
+let highlightTimer: ReturnType<typeof setTimeout> | undefined
 function onCreated(activityId: string) {
   newSlot.value = null
-  openActivity(activityId)
+  lastCreatedId.value = activityId
+  clearTimeout(highlightTimer)
+  highlightTimer = setTimeout(() => (lastCreatedId.value = null), 2500)
 }
 
 // ── Drag & resize ────────────────────────────────────────────────────────────
-function onPointerDown(e: PointerEvent, b: Block, mode: 'move' | 'resize') {
+// Blocks can always be moved with the mouse; start and end are changed in edit
+// mode («Bearbeiten»). On touch screens moving also needs edit mode, so
+// scrolling the program keeps working.
+function onPointerDown(e: PointerEvent, b: Block, mode: DragMode) {
   if (e.button !== 0) return
   const entry = camp.value?.schedule_entries.find((x) => x.id === b.id)
   if (!entry) return
@@ -253,6 +265,7 @@ function onPointerDown(e: PointerEvent, b: Block, mode: 'move' | 'resize') {
   drag.value = {
     id: b.id,
     mode,
+    canMove: canEdit.value && (!locked.value || e.pointerType === 'mouse'),
     x: e.clientX,
     y: e.clientY,
     start: entry.start_offset,
@@ -272,13 +285,16 @@ function onPointerMove(e: PointerEvent) {
   const dx = e.clientX - d.x
   const dy = e.clientY - d.y
   if (!d.moved && Math.hypot(dx, dy) < 5) return
-  if (!canEdit.value || locked.value) return
+  if (!d.canMove) return
   d.moved = true
   const total = periodDayCount(period.value) * MINUTES_PER_DAY
   const minutes = snapMinutes(dy / PX, 15)
   if (d.mode === 'resize') {
     d.newStart = d.start
     d.newEnd = Math.min(total, Math.max(d.start + 15, d.end + minutes))
+  } else if (d.mode === 'resize-start') {
+    d.newEnd = d.end
+    d.newStart = Math.max(0, Math.min(d.end - 15, d.start + minutes))
   } else {
     const dayShift = Math.round(dx / d.colWidth) * MINUTES_PER_DAY
     const length = d.end - d.start
@@ -347,6 +363,7 @@ onMounted(async () => {
 onUnmounted(() => {
   document.removeEventListener('keydown', onKey)
   window.removeEventListener('pointermove', onPointerMove)
+  clearTimeout(highlightTimer)
 })
 </script>
 
@@ -498,7 +515,14 @@ onUnmounted(() => {
 }
 .picasso-block--movable {
   cursor: grab;
+}
+.picasso-block--editing {
   touch-action: none;
+}
+.picasso-block--new {
+  z-index: 4;
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 .picasso-block--drag {
   opacity: 0.85;
@@ -520,8 +544,30 @@ onUnmounted(() => {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: 0;
-  height: 7px;
+  height: 8px;
   cursor: ns-resize;
+}
+.picasso-block-resize::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  width: 22px;
+  height: 3px;
+  margin-left: -11px;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: 0.45;
+}
+.picasso-block-resize--start {
+  top: 0;
+}
+.picasso-block-resize--start::after {
+  top: 2px;
+}
+.picasso-block-resize--end {
+  bottom: 0;
+}
+.picasso-block-resize--end::after {
+  bottom: 2px;
 }
 </style>
