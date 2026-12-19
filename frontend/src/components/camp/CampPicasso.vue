@@ -13,7 +13,7 @@
           class="btn-secondary"
           data-tour="camp-picasso-lock"
           :aria-pressed="!locked"
-          :title="locked ? 'Bearbeiten: Beginn und Ende ziehen, neue Blöcke durch Klick erstellen' : 'Bearbeiten beenden'"
+          :title="locked ? 'Bearbeiten: Blöcke verschieben, Beginn und Ende ziehen, neue Blöcke durch Klick erstellen' : 'Bearbeiten beenden'"
           @click="locked = !locked"
         >
           <component :is="locked ? Lock : LockOpen" :size="15" aria-hidden="true" />
@@ -61,7 +61,7 @@
             v-for="b in blocksByDay.get(d.offset) ?? []"
             :key="b.id"
             class="picasso-block"
-            :class="{ 'picasso-block--drag': drag?.id === b.id, 'picasso-block--movable': canEdit, 'picasso-block--editing': canEdit && !locked, 'picasso-block--new': b.activity.id === lastCreatedId }"
+            :class="{ 'picasso-block--drag': drag?.id === b.id, 'picasso-block--movable': canEdit && !locked, 'picasso-block--new': b.activity.id === lastCreatedId }"
             :style="blockStyle(b)"
             role="button"
             tabindex="0"
@@ -254,9 +254,8 @@ function onCreated(activityId: string) {
 }
 
 // ── Drag & resize ────────────────────────────────────────────────────────────
-// Blocks can always be moved with the mouse; start and end are changed in edit
-// mode («Bearbeiten»). On touch screens moving also needs edit mode, so
-// scrolling the program keeps working.
+// Blocks are moved and resized only in edit mode («Bearbeiten»); otherwise a
+// click opens the block.
 function onPointerDown(e: PointerEvent, b: Block, mode: DragMode) {
   if (e.button !== 0) return
   const entry = camp.value?.schedule_entries.find((x) => x.id === b.id)
@@ -265,7 +264,7 @@ function onPointerDown(e: PointerEvent, b: Block, mode: DragMode) {
   drag.value = {
     id: b.id,
     mode,
-    canMove: canEdit.value && (!locked.value || e.pointerType === 'mouse'),
+    canMove: canEdit.value && !locked.value,
     x: e.clientX,
     y: e.clientY,
     start: entry.start_offset,
@@ -515,8 +514,6 @@ onUnmounted(() => {
 }
 .picasso-block--movable {
   cursor: grab;
-}
-.picasso-block--editing {
   touch-action: none;
 }
 .picasso-block--new {
