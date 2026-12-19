@@ -88,6 +88,7 @@ set(UTILS_SOURCES
     src/utils/activity_helpers.cpp
     src/utils/program_images.cpp
     src/utils/activity_import.cpp
+    src/utils/features.cpp
 )
 
 set(HANDLER_SOURCES
@@ -182,6 +183,7 @@ if (BUILD_TESTS)
         src/utils/activity_helpers.cpp
         src/utils/program_images.cpp
         src/utils/activity_import.cpp
+        src/utils/features.cpp
         src/infra/auth.cpp
         src/infra/audit_actions.cpp
         src/infra/notification_delivery.cpp

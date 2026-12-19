@@ -2,6 +2,7 @@
 #include "utils/strings.hpp"
 #include "utils/templates.hpp"
 #include "utils/activity_helpers.hpp"
+#include "utils/features.hpp"
 #include "test_harness.hpp"
 #include "test_fixtures.hpp"
 
@@ -988,4 +989,55 @@ TEST(can_manage_activity_form_scopes)
     ASSERT_FALSE(can_manage_activity_form(p, u, a, "x@example.com"));
     a.responsible = {u.id};
     ASSERT_TRUE(can_manage_activity_form(p, u, a, "x@example.com"));
+}
+
+// ── Feature switches ─────────────────────────────────────────────────────────
+
+TEST(feature_for_route_maps_feature_routes)
+{
+    ASSERT_STR_EQ(*feature_for_route("/send-mail"), "features.mail");
+    ASSERT_STR_EQ(*feature_for_route("/mail-templates/:department"), "features.mail");
+    ASSERT_STR_EQ(*feature_for_route("/activities/:id/mail-draft"), "features.mail");
+    ASSERT_STR_EQ(*feature_for_route("/activities/:id/sent-mails"), "features.mail");
+    ASSERT_STR_EQ(*feature_for_route("/forms/:slug/submit"), "features.forms");
+    ASSERT_STR_EQ(*feature_for_route("/activities/:id/form"), "features.forms");
+    ASSERT_STR_EQ(*feature_for_route("/activities/:id/form/responses/:rid"), "features.forms");
+    ASSERT_STR_EQ(*feature_for_route("/activities/:id/form-draft"), "features.forms");
+    ASSERT_STR_EQ(*feature_for_route("/form-templates/:id"), "features.forms");
+    ASSERT_STR_EQ(*feature_for_route("/ideaBox/:id"), "features.idea_box");
+    ASSERT_STR_EQ(*feature_for_route("/event-templates"), "features.event_publication");
+    ASSERT_STR_EQ(*feature_for_route("/activities/:id/event-publication"), "features.event_publication");
+    ASSERT_STR_EQ(*feature_for_route("/activities/:id/share"), "features.sharing");
+    ASSERT_STR_EQ(*feature_for_route("/shared/:token"), "features.sharing");
+    ASSERT_STR_EQ(*feature_for_route("/guest-edit/activity"), "features.sharing");
+}
+
+TEST(feature_for_route_leaves_core_routes_alone)
+{
+    ASSERT_FALSE(feature_for_route("/activities").has_value());
+    ASSERT_FALSE(feature_for_route("/activities/:id").has_value());
+    ASSERT_FALSE(feature_for_route("/activities/:id/evaluation").has_value());
+    ASSERT_FALSE(feature_for_route("/admin/features").has_value());
+    ASSERT_FALSE(feature_for_route("/admin/departments").has_value());
+    ASSERT_FALSE(feature_for_route("/setup/auth-config").has_value());
+    ASSERT_FALSE(feature_for_route("/me").has_value());
+}
+
+TEST(feature_definitions_are_unique_and_findable)
+{
+    for (const auto &def : feature_definitions())
+    {
+        const FeatureDef *found = find_feature(def.id);
+        ASSERT_TRUE(found != nullptr);
+        ASSERT_STR_EQ(std::string(found->setting_key), "features." + std::string(def.id));
+    }
+    ASSERT_TRUE(find_feature("unknown") == nullptr);
+}
+
+TEST(feature_value_enabled_defaults_to_on)
+{
+    ASSERT_TRUE(feature_value_enabled(std::nullopt));
+    ASSERT_TRUE(feature_value_enabled(std::string("true")));
+    ASSERT_TRUE(feature_value_enabled(std::string("")));
+    ASSERT_FALSE(feature_value_enabled(std::string("false")));
 }

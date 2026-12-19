@@ -3,6 +3,7 @@
 #include "infra/notification_delivery.hpp"
 #include "infra/web_push.hpp"
 #include "infra/ws_manager.hpp"
+#include "test_fixtures.hpp"
 
 #include <string>
 #include <vector>
@@ -169,5 +170,20 @@ TEST(notification_delivery_sends_nothing_when_storing_fails)
     ASSERT_FALSE(deliver_notification(db, wm, recipient(), content(), sender).has_value());
     ASSERT_TRUE(calls.ws_messages.empty());
     ASSERT_EQ(calls.pushes, 0);
+    ASSERT_EQ(calls.mails, 0);
+}
+
+TEST(notification_delivery_skips_mail_when_feature_disabled)
+{
+    calls.reset();
+    test_app_settings()["features.notification_mail"] = "false";
+    Database db("", false);
+    WebSocketManager wm(db);
+    auto note = deliver_notification(db, wm, recipient(), content(), sender);
+    test_app_settings().erase("features.notification_mail");
+
+    ASSERT_TRUE(note.has_value());
+    ASSERT_EQ(calls.ws_messages.size(), static_cast<size_t>(1));
+    ASSERT_EQ(calls.pushes, 1);
     ASSERT_EQ(calls.mails, 0);
 }

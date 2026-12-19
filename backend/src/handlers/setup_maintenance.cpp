@@ -1,4 +1,5 @@
 #include "handlers/handler_deps.hpp"
+#include "handlers/handlers.hpp"
 
 static bool azure_auth_config_ready(Database &db)
 {
@@ -107,6 +108,7 @@ void handle_get_setup_auth_config(HttpRes *res, HttpReq *req, Database &db)
             {"maintenance_message", maint.message},
             {"maintenance_scheduled_start", maint.scheduled_start},
             {"maintenance_scheduled_end", maint.scheduled_end},
+            {"features", features_to_json(db)},
         };
         send_json(res, 200, j.dump());
     }

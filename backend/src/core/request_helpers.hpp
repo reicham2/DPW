@@ -27,6 +27,10 @@ struct ActivityAccess
     std::vector<RoleDeptAccess> dept_access;
 };
 
+// Answers 403 and returns false when the admin switched off the feature that
+// owns `route` (see utils/features.hpp). Routes without a feature always pass.
+bool require_route_feature(HttpRes *res, Database &db, const std::string &route);
+
 std::optional<ActivityAccess> require_activity_access(HttpRes *res, Database &db, const TokenClaims &claims);
 
 struct MaintenanceState

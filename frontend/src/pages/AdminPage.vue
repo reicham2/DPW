@@ -12,6 +12,7 @@ import SystemConfigManager from '../components/SystemConfigManager.vue'
 import OnboardingAssignPanel from '../components/OnboardingAssignPanel.vue'
 import AuditLogPanel from '../components/AuditLogPanel.vue'
 import CronJobsPanel from '../components/CronJobsPanel.vue'
+import FeatureTogglesPanel from '../components/FeatureTogglesPanel.vue'
 import ActivityImportManager from '../components/ActivityImportManager.vue'
 import RoleBadge from '../components/RoleBadge.vue'
 import DepartmentBadge from '../components/DepartmentBadge.vue'
@@ -54,6 +55,7 @@ const systemTabLabel = computed(() => {
   if (systemTab.value === 'logs') return 'System: Container Logs'
   if (systemTab.value === 'audit') return 'System: Audit Log'
   if (systemTab.value === 'maintenance') return 'System: Wartungsfenster'
+  if (systemTab.value === 'features') return 'System: Funktionen'
   if (systemTab.value === 'jobs') return 'System: Cron-Jobs'
   return 'System: Einstellungen'
 })
@@ -62,7 +64,7 @@ const systemTabLabel = computed(() => {
 const activeTab = ref<'users' | 'permissions' | 'resources' | 'import' | 'trash' | 'system'>('users')
 const resourcesTab = ref<'locations' | 'materials'>('locations')
 const resourcesMenuOpen = ref(false)
-const systemTab = ref<'settings' | 'maintenance' | 'logs' | 'audit' | 'jobs'>('settings')
+const systemTab = ref<'settings' | 'features' | 'maintenance' | 'logs' | 'audit' | 'jobs'>('settings')
 const systemMenuOpen = ref(false)
 const menuPos = ref({ top: 0, left: 0 })
 const MENU_WIDTH = 190
@@ -263,7 +265,7 @@ function toggleSystemMenu(event: MouseEvent) {
   }
 }
 
-function selectSystemTab(tab: 'settings' | 'maintenance' | 'logs' | 'audit' | 'jobs') {
+function selectSystemTab(tab: 'settings' | 'features' | 'maintenance' | 'logs' | 'audit' | 'jobs') {
   systemTab.value = tab
   activeTab.value = 'system'
   systemMenuOpen.value = false
@@ -566,6 +568,14 @@ onMounted(() => {
           Einstellungen
         </button>
         <button
+          type="button"
+          class="system-tab-dropdown-item"
+          :class="{ 'system-tab-dropdown-item--active': activeTab === 'system' && systemTab === 'features' }"
+          @click="selectSystemTab('features')"
+        >
+          Funktionen
+        </button>
+        <button
           v-if="canSeeLogsTab"
           type="button"
           class="system-tab-dropdown-item"
@@ -762,6 +772,7 @@ onMounted(() => {
       <OnboardingAssignPanel />
     </template>
 
+    <FeatureTogglesPanel v-else-if="systemTab === 'features'" />
     <SystemConfigManager v-else-if="systemTab === 'maintenance'" mode="maintenance" />
     <CronJobsPanel v-else-if="systemTab === 'jobs'" />
 
