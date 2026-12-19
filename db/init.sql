@@ -1263,3 +1263,28 @@ CREATE TABLE IF NOT EXISTS camp_material_items (
     created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_camp_material_items_camp ON camp_material_items(camp_id);
+
+-- Lagerbericht: posts per camp day (title, text, images), e.g. for parents.
+CREATE TABLE IF NOT EXISTS camp_posts (
+    id         UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    camp_id    UUID        NOT NULL REFERENCES camps(id) ON DELETE CASCADE,
+    period_id  UUID        NOT NULL REFERENCES camp_periods(id) ON DELETE CASCADE,
+    day_offset INTEGER     NOT NULL CHECK (day_offset >= 0),
+    title      TEXT        NOT NULL,
+    body       TEXT        NOT NULL DEFAULT '',
+    created_by UUID        REFERENCES users(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_camp_posts_camp ON camp_posts(camp_id);
+
+CREATE TABLE IF NOT EXISTS camp_post_images (
+    id           UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    camp_id      UUID        NOT NULL REFERENCES camps(id) ON DELETE CASCADE,
+    post_id      UUID        NOT NULL REFERENCES camp_posts(id) ON DELETE CASCADE,
+    filename     TEXT        NOT NULL,
+    content_type TEXT        NOT NULL CHECK (content_type IN ('image/png', 'image/jpeg', 'image/gif', 'image/webp')),
+    data         BYTEA       NOT NULL CHECK (octet_length(data) BETWEEN 1 AND 10485760),
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_camp_post_images_post ON camp_post_images(post_id);

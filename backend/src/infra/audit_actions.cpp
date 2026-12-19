@@ -76,6 +76,7 @@ std::optional<AuditAction> audit_action(const std::string &method, const std::st
         {"/camps", {"Lager", "camp"}},
         {"/camps/:id", {"Lager", "camp"}},
         {"/camps/:id/day-responsibles", {"Lager: Tagesverantwortliche", "camp"}},
+        {"/camps/:id/posts/:pid/images", {"Lagerbericht: Bild", "camp"}},
         {"/camps/:id/:kind", {"Lager: Element", "camp"}},
         {"/camps/:id/:kind/:rid", {"Lager: Element", "camp"}},
     };

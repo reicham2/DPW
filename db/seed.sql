@@ -1023,6 +1023,11 @@ INSERT INTO camp_day_responsibles (period_id, day_offset, user_id) VALUES
     ('80dcdf30-eaad-56b6-82a7-4e624b207eba', 6, 'a0000000-0000-0000-0000-000000000002')
 ON CONFLICT DO NOTHING;
 
+INSERT INTO camp_posts (id, camp_id, period_id, day_offset, title, body, created_by) VALUES
+    ('f985ff06-8432-50f9-bbba-bd7ee6e0f3e1', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '80dcdf30-eaad-56b6-82a7-4e624b207eba', 0, 'Leinen los!', 'Alle sind gut im Lagerhaus angekommen. Nach der Flaschenpost von Kapitän Rotbart haben sich die Crews gebildet und ihre Kojen bezogen. Zum Znacht gab es Spaghetti, danach sangen wir am Lagerfeuer die ersten Seemannslieder.', 'a0000000-0000-0000-0000-000000000002'),
+    ('5d8487bc-a332-5cdd-bf48-20905070200f', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '80dcdf30-eaad-56b6-82a7-4e624b207eba', 1, 'Das Schiff nimmt Form an', 'Am Morgen haben die Crews mit dem Pionierbau begonnen: Der Rumpf des Piratenschiffs steht schon. Am Nachmittag gewann die Crew «Sturmvogel» die Seeräuber-Olympiade knapp vor den «Haien».', 'a0000000-0000-0000-0000-000000000003')
+ON CONFLICT (id) DO NOTHING;
+
 INSERT INTO camp_material_items (id, camp_id, list_id, activity_id, period_id, article, quantity, unit, done) VALUES
     ('dfed06f9-36f5-5a44-946f-8ab8b9a5bf90', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', 'dce9196c-70a1-50b1-b7ab-66c43f78c369', NULL, '80dcdf30-eaad-56b6-82a7-4e624b207eba', 'Apotheke', 1, 'Koffer', true),
     ('4d91cebf-4b36-558f-8ccb-1320fe28f1e5', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', 'dce9196c-70a1-50b1-b7ab-66c43f78c369', NULL, '80dcdf30-eaad-56b6-82a7-4e624b207eba', 'Blachen', 8, 'Stk', false),

@@ -597,4 +597,26 @@ export interface CampFull {
 	day_responsibles: CampDayResponsible[];
 	material_lists: CampMaterialList[];
 	material_items: CampMaterialItem[];
+	/** Lagerbericht; missing on servers before the feature. */
+	posts?: CampPost[];
+}
+
+export interface CampPostImage {
+	id: string;
+	filename: string;
+}
+
+/** Lagerbericht: one post (title, text, images) for a day of a period. */
+export interface CampPost {
+	id: string;
+	camp_id: string;
+	period_id: string;
+	day_offset: number;
+	title: string;
+	body: string;
+	created_by: string | null;
+	author_name: string | null;
+	created_at: string;
+	updated_at: string;
+	images: CampPostImage[];
 }

@@ -286,13 +286,17 @@ int main()
          .post("/activities", [&](auto *res, auto *req)
                { handle_post_activity(res, req, db, wm); })
 
-         // Camp planning (camp.<domain>); /camps/:id/day-responsibles before the generic routes
+         // Camp planning (/camp); specific routes before the generic ones
          .get("/camps", [&](auto *res, auto *req)
               { handle_get_camps(res, req, db); })
          .post("/camps", [&](auto *res, auto *req)
                { handle_post_camp(res, req, db); })
          .put("/camps/:id/day-responsibles", [&](auto *res, auto *req)
               { handle_put_camp_day_responsibles(res, req, db, wm); })
+         .post("/camps/:id/posts/:pid/images", [&](auto *res, auto *req)
+               { handle_post_camp_post_image(res, req, db, wm); })
+         .get("/camps/:id/post-images/:iid", [&](auto *res, auto *req)
+              { handle_get_camp_post_image(res, req, db); })
          .post("/camps/:id/:kind", [&](auto *res, auto *req)
                { handle_post_camp_resource(res, req, db, wm); })
          .patch("/camps/:id/:kind/:rid", [&](auto *res, auto *req)

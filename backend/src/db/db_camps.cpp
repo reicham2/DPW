@@ -1,6 +1,8 @@
 #include "db/database.hpp"
 #include "json.hpp"
+#include "utils/program_images.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 #include <regex>
 #include <stdexcept>
@@ -67,7 +69,7 @@ namespace
     {
         static const std::unordered_set<std::string> tables = {
             "camps", "camp_periods", "camp_categories", "camp_progress_labels", "camp_activities",
-            "camp_schedule_entries", "camp_material_lists", "camp_material_items"};
+            "camp_schedule_entries", "camp_material_lists", "camp_material_items", "camp_posts"};
         return tables;
     }
 
@@ -83,7 +85,7 @@ namespace
 
     bool touches_updated_at(const std::string &table)
     {
-        return table == "camps" || table == "camp_activities";
+        return table == "camps" || table == "camp_activities" || table == "camp_posts";
     }
 
     std::string pg_array(const std::vector<std::string> &ids)
@@ -164,7 +166,12 @@ nlohmann::json Database::get_camp_full(const std::string &camp_id)
         " 'material_lists', COALESCE((SELECT json_agg(to_jsonb(ml) ORDER BY ml.name)"
         "   FROM camp_material_lists ml WHERE ml.camp_id = $1::uuid), '[]'::json),"
         " 'material_items', COALESCE((SELECT json_agg(to_jsonb(mi) ORDER BY mi.created_at)"
-        "   FROM camp_material_items mi WHERE mi.camp_id = $1::uuid), '[]'::json)"
+        "   FROM camp_material_items mi WHERE mi.camp_id = $1::uuid), '[]'::json),"
+        " 'posts', COALESCE((SELECT json_agg(to_jsonb(po) || jsonb_build_object("
+        "     'author_name', (SELECT u.display_name FROM users u WHERE u.id = po.created_by),"
+        "     'images', COALESCE((SELECT jsonb_agg(jsonb_build_object('id', i.id, 'filename', i.filename)"
+        "       ORDER BY i.created_at) FROM camp_post_images i WHERE i.post_id = po.id), '[]'::jsonb))"
+        "     ORDER BY po.created_at) FROM camp_posts po WHERE po.camp_id = $1::uuid), '[]'::json)"
         ")::text",
         {camp_id});
     check(res, PGRES_TUPLES_OK, "get_camp_full");
@@ -406,4 +413,77 @@ std::vector<std::string> Database::camp_audience_user_ids(const std::string &cam
         ids.emplace_back(PQgetvalue(res, i, 0));
     PQclear(res);
     return ids;
+}
+
+// ---- Lagerbericht images -----------------------------------------------------
+
+std::optional<nlohmann::json> Database::add_camp_post_image(const std::string &camp_id, const std::string &post_id,
+                                                           const std::string &filename,
+                                                           const std::string &content_type,
+                                                           const std::string &data_base64)
+{
+    ensure_connected();
+    PGresult *res = exec(conn_,
+        "INSERT INTO camp_post_images (camp_id, post_id, filename, content_type, data)"
+        " SELECT $1::uuid, p.id, $3, $4, decode($5, 'base64') FROM camp_posts p"
+        " WHERE p.id = $2::uuid AND p.camp_id = $1::uuid"
+        " RETURNING json_build_object('id', id, 'filename', filename, 'post_id', post_id)::text",
+        {camp_id, post_id, filename, content_type, data_base64});
+    check(res, PGRES_TUPLES_OK, "add_camp_post_image");
+    std::optional<nlohmann::json> out;
+    if (PQntuples(res) > 0)
+        out = nlohmann::json::parse(PQgetvalue(res, 0, 0));
+    PQclear(res);
+    return out;
+}
+
+int Database::count_camp_post_images(const std::string &camp_id, const std::string &post_id)
+{
+    ensure_connected();
+    PGresult *res = exec(conn_,
+        "SELECT COUNT(*) FROM camp_post_images WHERE camp_id = $1::uuid AND post_id = $2::uuid",
+        {camp_id, post_id});
+    check(res, PGRES_TUPLES_OK, "count_camp_post_images");
+    const int n = std::atoi(PQgetvalue(res, 0, 0));
+    PQclear(res);
+    return n;
+}
+
+std::optional<ProgramImageData> Database::get_camp_post_image(const std::string &camp_id, const std::string &image_id)
+{
+    ensure_connected();
+    PGresult *res = exec(conn_,
+        "SELECT filename, content_type, encode(data, 'base64') FROM camp_post_images"
+        " WHERE id = $1::uuid AND camp_id = $2::uuid",
+        {image_id, camp_id});
+    check(res, PGRES_TUPLES_OK, "get_camp_post_image");
+    std::optional<ProgramImageData> out;
+    if (PQntuples(res) > 0)
+    {
+        ProgramImageData img;
+        img.filename = PQgetvalue(res, 0, 0);
+        img.content_type = PQgetvalue(res, 0, 1);
+        std::string b64 = PQgetvalue(res, 0, 2);
+        b64.erase(std::remove_if(b64.begin(), b64.end(), [](char c) { return c == '\n' || c == '\r'; }), b64.end());
+        if (!decode_program_image(b64, img.content_type, img.data))
+            throw std::runtime_error("camp post image: invalid stored image");
+        out = std::move(img);
+    }
+    PQclear(res);
+    return out;
+}
+
+std::optional<nlohmann::json> Database::delete_camp_post_image(const std::string &camp_id, const std::string &image_id)
+{
+    ensure_connected();
+    PGresult *res = exec(conn_,
+        "DELETE FROM camp_post_images WHERE id = $1::uuid AND camp_id = $2::uuid"
+        " RETURNING json_build_object('id', id, 'filename', filename, 'post_id', post_id)::text",
+        {image_id, camp_id});
+    check(res, PGRES_TUPLES_OK, "delete_camp_post_image");
+    std::optional<nlohmann::json> out;
+    if (PQntuples(res) > 0)
+        out = nlohmann::json::parse(PQgetvalue(res, 0, 0));
+    PQclear(res);
+    return out;
 }

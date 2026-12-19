@@ -2,8 +2,9 @@
 #include "handlers/handler_deps.hpp"
 #include "infra/audit.hpp"
 #include "utils/camp_validation.hpp"
+#include "utils/program_images.hpp"
 
-// Camp planning API (served to camp.<domain>). Access is per camp: members have
+// Camp planning API (served under /camp). Access is per camp: members have
 // the roles manager/member/guest, users of the camp's department read as guests
 // and admins manage every camp (see camp_effective_role).
 
@@ -17,17 +18,22 @@ namespace
     };
 
     template <typename Fn>
-    void read_json_body(HttpRes *res, Fn &&fn)
+    void read_json_body(HttpRes *res, Fn &&fn, size_t max_bytes = 2 * 1024 * 1024)
     {
         auto buf = std::make_shared<std::string>();
+        auto too_big = std::make_shared<bool>(false);
         res->onAborted([] {});
-        res->onData([res, buf, fn = std::forward<Fn>(fn)](std::string_view chunk, bool last) mutable
+        res->onData([res, buf, too_big, max_bytes, fn = std::forward<Fn>(fn)](std::string_view chunk, bool last) mutable
                     {
-            buf->append(chunk.data(), chunk.size());
-            if (buf->size() > 2 * 1024 * 1024) {
+            if (!*too_big && chunk.size() > max_bytes - buf->size()) {
+                *too_big = true;
+                buf->clear();
+            }
+            if (*too_big) {
                 if (last) send_json(res, 413, R"({"error":"Anfrage ist zu gross"})");
                 return;
             }
+            buf->append(chunk.data(), chunk.size());
             if (!last) return;
             auto j = nlohmann::json::parse(*buf, nullptr, false);
             if (!j.is_object()) { send_json(res, 400, R"({"error":"Ungültiges JSON-Format"})"); return; }
@@ -116,6 +122,19 @@ namespace
             return "Das Ende muss nach dem Beginn liegen";
         if (days < 1 || end > static_cast<long long>(days) * 1440)
             return "Der Programmblock liegt ausserhalb des Lagerabschnitts";
+        return std::nullopt;
+    }
+
+    // Lagerbericht posts belong to one day of a period.
+    std::optional<std::string> check_post_day(Database &db, const std::string &camp_id, const nlohmann::json &post)
+    {
+        auto period = db.camp_get_row("camp_periods", camp_id, post.value("period_id", ""));
+        if (period.is_null())
+            return "Lagerabschnitt ist ungültig";
+        const int days = camp_period_days(period.value("start_date", ""), period.value("end_date", ""));
+        const long long day = post.value("day_offset", -1LL);
+        if (day < 0 || day >= days)
+            return "Der Tag liegt ausserhalb des Lagerabschnitts";
         return std::nullopt;
     }
 
@@ -467,7 +486,18 @@ void handle_post_camp_resource(HttpRes *res, HttpReq *req, Database &db, WebSock
                     return;
                 }
             }
+            if (resource.kind == "posts") {
+                if (auto err = check_post_day(db, ctx.camp_id, v.fields)) {
+                    send_json(res, 400, error_json(*err).dump());
+                    return;
+                }
+                v.fields["created_by"] = ctx.user.id;
+            }
             auto row = db.camp_insert(resource.table, ctx.camp_id, v.fields);
+            if (resource.kind == "posts") {
+                row["author_name"] = ctx.user.display_name;
+                row["images"] = nlohmann::json::array();
+            }
             if (resource.kind == "activities") {
                 entry["activity_id"] = row["id"];
                 row["schedule_entry"] = db.camp_insert("camp_schedule_entries", ctx.camp_id, entry);
@@ -540,6 +570,14 @@ void handle_patch_camp_resource(HttpRes *res, HttpReq *req, Database &db, WebSoc
                     return;
                 }
             }
+            if (resource.kind == "posts" && (v.fields.contains("period_id") || v.fields.contains("day_offset"))) {
+                nlohmann::json merged = before;
+                for (auto it = v.fields.begin(); it != v.fields.end(); ++it) merged[it.key()] = it.value();
+                if (auto err = check_post_day(db, ctx.camp_id, merged)) {
+                    send_json(res, 400, error_json(*err).dump());
+                    return;
+                }
+            }
             if (resource.kind == "periods") {
                 const std::string start = v.fields.value("start_date", before.value("start_date", ""));
                 const std::string end = v.fields.value("end_date", before.value("end_date", ""));
@@ -572,13 +610,29 @@ void handle_delete_camp_resource(HttpRes *res, HttpReq *req, Database &db, WebSo
     std::string kind{req->getParameter(1)};
     std::string rid{req->getParameter(2)};
     auto resource = camp_resource(kind);
-    if ((!resource && kind != "members") || !is_uuid(rid))
+    if ((!resource && kind != "members" && kind != "post-images") || !is_uuid(rid))
     {
         send_json(res, 404, R"({"error":"Nicht gefunden"})");
         return;
     }
     try
     {
+        if (kind == "post-images")
+        {
+            auto ctx = require_camp(res, req, db, camp_id, "edit");
+            if (!ctx)
+                return;
+            auto removed = db.delete_camp_post_image(camp_id, rid);
+            if (!removed)
+            {
+                send_json(res, 404, R"({"error":"Bild nicht gefunden"})");
+                return;
+            }
+            audit_record_change(res, *removed, nullptr);
+            notify_camp_changed(db, wm, camp_id, ctx->user.id);
+            send_json(res, 204, "");
+            return;
+        }
         if (kind == "members")
         {
             // Managers remove anyone; every member may leave the camp.
@@ -623,6 +677,105 @@ void handle_delete_camp_resource(HttpRes *res, HttpReq *req, Database &db, WebSo
     catch (const CampConstraintError &)
     {
         send_json(res, 409, R"({"error":"Wird noch verwendet und kann nicht gelöscht werden"})");
+    }
+    catch (std::exception &e)
+    {
+        send_internal_error(res, "camps", e);
+    }
+}
+
+// ---- Lagerbericht images ------------------------------------------------------
+// POST /camps/:id/posts/:pid/images   {filename, content_type, data (base64)}
+// GET  /camps/:id/post-images/:iid    image bytes (camp readers)
+// DELETE goes through /camps/:id/post-images/:iid (handle_delete_camp_resource).
+
+namespace
+{
+    constexpr int kMaxImagesPerPost = 30;
+}
+
+void handle_post_camp_post_image(HttpRes *res, HttpReq *req, Database &db, WebSocketManager &wm)
+{
+    std::string camp_id{req->getParameter(0)};
+    std::string post_id{req->getParameter(1)};
+    if (!is_uuid(post_id))
+    {
+        send_json(res, 404, R"({"error":"Beitrag nicht gefunden"})");
+        return;
+    }
+    std::optional<CampContext> ctx;
+    try
+    {
+        ctx = require_camp(res, req, db, camp_id, "edit");
+    }
+    catch (std::exception &e)
+    {
+        send_internal_error(res, "camps", e);
+        return;
+    }
+    if (!ctx)
+        return;
+    read_json_body(res, [res, &db, &wm, ctx = *ctx, post_id](const nlohmann::json &body)
+                   {
+        if (!body.contains("filename") || !body["filename"].is_string() || !body.contains("data") ||
+            !body["data"].is_string() || !body.contains("content_type") || !body["content_type"].is_string()) {
+            send_json(res, 400, R"({"error":"Bild fehlt"})");
+            return;
+        }
+        const std::string filename = body["filename"].get<std::string>();
+        const std::string content_type = body["content_type"].get<std::string>();
+        const std::string data = body["data"].get<std::string>();
+        std::vector<uint8_t> bytes;
+        if (filename.empty() || filename.size() > 255 || !decode_program_image(data, content_type, bytes)) {
+            send_json(res, 400, R"({"error":"Ungültiges Bild. Erlaubt: PNG, JPEG, GIF oder WebP bis 10 MiB."})");
+            return;
+        }
+        try {
+            if (db.camp_get_row("camp_posts", ctx.camp_id, post_id).is_null()) {
+                send_json(res, 404, R"({"error":"Beitrag nicht gefunden"})");
+                return;
+            }
+            if (db.count_camp_post_images(ctx.camp_id, post_id) >= kMaxImagesPerPost) {
+                send_json(res, 409, R"({"error":"Ein Beitrag kann höchstens 30 Bilder haben"})");
+                return;
+            }
+            auto image = db.add_camp_post_image(ctx.camp_id, post_id, filename, content_type, data);
+            if (!image) { send_json(res, 404, R"({"error":"Beitrag nicht gefunden"})"); return; }
+            audit_record_change(res, nullptr, *image);
+            notify_camp_changed(db, wm, ctx.camp_id, ctx.user.id);
+            send_json(res, 201, image->dump());
+        } catch (std::exception &e) {
+            send_internal_error(res, "camps", e);
+        } }, kMaxProgramImageBodyBytes);
+}
+
+void handle_get_camp_post_image(HttpRes *res, HttpReq *req, Database &db)
+{
+    std::string camp_id{req->getParameter(0)};
+    std::string image_id{req->getParameter(1)};
+    try
+    {
+        if (!is_uuid(image_id))
+        {
+            send_json(res, 404, R"({"error":"Bild nicht gefunden"})");
+            return;
+        }
+        auto ctx = require_camp(res, req, db, camp_id, "read");
+        if (!ctx)
+            return;
+        auto image = db.get_camp_post_image(camp_id, image_id);
+        if (!image)
+        {
+            send_json(res, 404, R"({"error":"Bild nicht gefunden"})");
+            return;
+        }
+        set_cors(res);
+        res->writeStatus("200 OK");
+        res->writeHeader("Content-Type", image->content_type);
+        res->writeHeader("Content-Disposition", "inline");
+        res->writeHeader("X-Content-Type-Options", "nosniff");
+        res->writeHeader("Cache-Control", "private, no-store");
+        res->end(std::string_view(reinterpret_cast<const char *>(image->data.data()), image->data.size()));
     }
     catch (std::exception &e)
     {

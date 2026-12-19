@@ -74,6 +74,37 @@ test('camp roles, program, team and material', async () => {
 			end_offset: 10,
 		}), 400);
 
+		// Lagerbericht: posts per day with images; guests read them.
+		const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+		const post = expectStatus(await call('stufenleiter', 'POST', `/camps/${campId}/posts`, {
+			period_id: periodId, day_offset: 1, title: 'Tag 2', body: 'Heute haben wir gebaut.',
+		}), 201);
+		assert.equal(post.created_by, ids.stufenleiter);
+		expectStatus(await call('stufenleiter', 'POST', `/camps/${campId}/posts`, {
+			period_id: periodId, day_offset: 99, title: 'Zu spät',
+		}), 400);
+		expectStatus(await call('leiterPfadi', 'POST', `/camps/${campId}/posts`, {
+			period_id: periodId, day_offset: 0, title: 'Gast',
+		}), 403);
+		expectStatus(await call('stufenleiter', 'POST', `/camps/${campId}/posts/${post.id}/images`, {
+			filename: 'kein-bild.png', content_type: 'image/png', data: 'aGFsbG8=',
+		}), 400);
+		const image = expectStatus(await call('stufenleiter', 'POST', `/camps/${campId}/posts/${post.id}/images`, {
+			filename: 'bau.png', content_type: 'image/png', data: png,
+		}), 201);
+		const bytes = await fetch(`${baseUrl}/camps/${campId}/post-images/${image.id}`, {
+			headers: { Authorization: `Bearer debug:${ids.leiterPfadi}` },
+		});
+		assert.equal(bytes.status, 200);
+		assert.equal(bytes.headers.get('content-type'), 'image/png');
+		const withPost = expectStatus(await call('leiterPfadi', 'GET', `/camps/${campId}`), 200);
+		assert.equal(withPost.posts[0].images[0].id, image.id);
+		assert.equal(withPost.posts[0].author_name.length > 0, true);
+		expectStatus(await call('leiterPfadi', 'DELETE', `/camps/${campId}/post-images/${image.id}`), 403);
+		expectStatus(await call('stufenleiter', 'DELETE', `/camps/${campId}/post-images/${image.id}`), 204);
+		expectStatus(await call('stufenleiter', 'PATCH', `/camps/${campId}/posts/${post.id}`, { day_offset: 50 }), 400);
+		expectStatus(await call('stufenleiter', 'DELETE', `/camps/${campId}/posts/${post.id}`), 204);
+
 		// Members edit the program but not the camp settings.
 		expectStatus(await call('stufenleiter', 'POST', `/camps/${campId}/members`, { user_id: ids.leiterWoelfe, role: 'member' }), 201);
 		expectStatus(await call('leiterWoelfe', 'PATCH', `/camps/${campId}/activities/${activity.id}`, {

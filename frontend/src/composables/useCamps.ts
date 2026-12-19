@@ -13,7 +13,8 @@ export type CampResourceKind =
 	| 'activities'
 	| 'schedule-entries'
 	| 'material-lists'
-	| 'material-items';
+	| 'material-items'
+	| 'posts';
 
 const camps = ref<CampSummary[]>([]);
 const campsLoading = ref(false);
@@ -110,6 +111,20 @@ function deleteResource(kind: CampResourceKind, id: string) {
 
 const addMember = (userId: string, role: CampRole) =>
 	mutate(campPath(requireCampId(), '/members'), 'POST', { user_id: userId, role });
+/** Uploads one image to a Lagerbericht post (same formats and size as program images). */
+async function uploadPostImage(postId: string, file: File) {
+	const bytes = new Uint8Array(await file.arrayBuffer());
+	let binary = '';
+	for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+	return mutate<{ id: string; filename: string }>(
+		campPath(requireCampId(), `/posts/${encodeURIComponent(postId)}/images`),
+		'POST',
+		{ filename: file.name || 'bild', content_type: file.type, data: btoa(binary) },
+	);
+}
+const deletePostImage = (imageId: string) =>
+	mutate<void>(campPath(requireCampId(), `/post-images/${encodeURIComponent(imageId)}`), 'DELETE');
+
 /** Adds every member of a department (Stufe) who is not in the team yet. */
 const addDepartmentMembers = (department: string, role: CampRole) =>
 	mutate<{ added: number }>(campPath(requireCampId(), '/members'), 'POST', { department, role });
@@ -161,6 +176,8 @@ export function useCamps() {
 		deleteResource,
 		addMember,
 		addDepartmentMembers,
+		uploadPostImage,
+		deletePostImage,
 		updateMember,
 		removeMember,
 		setDayResponsibles,

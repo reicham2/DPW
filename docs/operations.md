@@ -991,12 +991,18 @@ gelten in der Lagerplanung nicht. Alle Prüfungen erfolgen im Backend.
 **Daten.** Tabellen `camps`, `camp_members`, `camp_periods`, `camp_categories`,
 `camp_progress_labels`, `camp_activities`, `camp_activity_responsibles`,
 `camp_schedule_entries`, `camp_day_responsibles`, `camp_material_lists`,
-`camp_material_items` in [init.sql](../db/init.sql). Zeitpunkte von Blöcken sind
+`camp_material_items`, `camp_posts`, `camp_post_images` in
+[init.sql](../db/init.sql). Zeitpunkte von Blöcken sind
 Minuten ab Beginn des Lagerabschnitts; verschiebt man einen Abschnitt, wandern
 die Blöcke mit. Ein neues Lager erhält die Blockarten ES/LA/LP/LS, drei Status
 und die Listen *Packliste* und *Einkauf*. Löschen eines Lagers löscht alle
 zugehörigen Daten; eine Blockart in Gebrauch lässt sich nicht löschen.
 Bestehende DPWeb-Daten werden nicht verändert.
+
+**Lagerbericht.** Pro Tag eines Lagerabschnitts erfassen Lagerleitung und
+Leiter\*innen Beiträge mit Titel, Text und bis zu 30 Bildern (PNG, JPEG, GIF
+oder WebP bis 10 MiB, wie Programmbilder). Bilder liegen in der Datenbank und
+sind nur mit Zugriff auf das Lager abrufbar; Gäste lesen mit.
 
 **Live-Updates und Audit.** Änderungen senden `camp_changed` per WebSocket an
 Team, Stufe und Administratoren; offene Lager laden neu. Alle Änderungen

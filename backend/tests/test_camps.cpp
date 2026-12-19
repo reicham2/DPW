@@ -112,8 +112,24 @@ TEST(camp_uuid_check)
 
 TEST(camp_routes_have_audit_labels)
 {
+    ASSERT_STR_EQ(audit_action("POST", "/camps/:id/posts/:pid/images")->label, "Lagerbericht: Bild — Ausführen/Erstellen");
     auto action = audit_action("PATCH", "/camps/:id/:kind/:rid");
     ASSERT_TRUE(action.has_value());
     ASSERT_STR_EQ(action->resource_type, "camp");
     ASSERT_STR_EQ(audit_action("DELETE", "/camps/:id")->label, "Lager — Löschen");
+}
+
+TEST(camp_posts_are_validated)
+{
+    auto r = camp_resource("posts");
+    ASSERT_TRUE(r.has_value());
+    ASSERT_STR_EQ(r->table, "camp_posts");
+    ASSERT_TRUE(r->level == CampLevel::Edit);
+    auto missing = validate_camp_fields("posts", nlohmann::json{{"title", "Tag 1"}}, true);
+    ASSERT_TRUE(missing.error.has_value());
+    auto ok = validate_camp_fields("posts", nlohmann::json{{"title", "Tag 1"}, {"body", "Es war toll"},
+        {"period_id", "00000000-0000-0000-0000-000000000001"}, {"day_offset", 0}}, true);
+    ASSERT_FALSE(ok.error.has_value());
+    ASSERT_EQ(ok.refs.size(), static_cast<size_t>(1));
+    ASSERT_FALSE(camp_resource("post-images").has_value());
 }

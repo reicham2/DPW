@@ -88,6 +88,12 @@ namespace
                 {"unit", FieldType::Text, false, false, 30, nullptr, {}, "Einheit"},
                 {"done", FieldType::Bool, false, false, 0, nullptr, {}, "Erledigt"},
             }},
+            {"posts", {
+                {"period_id", FieldType::Ref, true, false, 0, "camp_periods", {}, "Lagerabschnitt"},
+                {"day_offset", FieldType::Int, true, false, 0, nullptr, {}, "Tag"},
+                {"title", FieldType::Text, true, false, 200, nullptr, {}, "Titel"},
+                {"body", FieldType::Text, false, false, 50000, nullptr, {}, "Text"},
+            }},
         };
         return s;
     }
@@ -140,6 +146,7 @@ std::optional<CampResource> camp_resource(const std::string &kind)
         {"schedule-entries", {"schedule-entries", "camp_schedule_entries", CampLevel::Edit}},
         {"material-lists", {"material-lists", "camp_material_lists", CampLevel::Edit}},
         {"material-items", {"material-items", "camp_material_items", CampLevel::Edit}},
+        {"posts", {"posts", "camp_posts", CampLevel::Edit}},
     };
     auto it = resources.find(kind);
     if (it == resources.end())

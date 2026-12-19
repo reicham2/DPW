@@ -187,3 +187,5 @@ void handle_put_camp_day_responsibles(HttpRes *res, HttpReq *req, Database &db, 
 void handle_post_camp_resource(HttpRes *res, HttpReq *req, Database &db, WebSocketManager &wm);
 void handle_patch_camp_resource(HttpRes *res, HttpReq *req, Database &db, WebSocketManager &wm);
 void handle_delete_camp_resource(HttpRes *res, HttpReq *req, Database &db, WebSocketManager &wm);
+void handle_post_camp_post_image(HttpRes *res, HttpReq *req, Database &db, WebSocketManager &wm);
+void handle_get_camp_post_image(HttpRes *res, HttpReq *req, Database &db);
