@@ -1010,6 +1010,10 @@ TEST(feature_for_route_maps_feature_routes)
     ASSERT_STR_EQ(*feature_for_route("/activities/:id/share"), "features.sharing");
     ASSERT_STR_EQ(*feature_for_route("/shared/:token"), "features.sharing");
     ASSERT_STR_EQ(*feature_for_route("/guest-edit/activity"), "features.sharing");
+    ASSERT_STR_EQ(*feature_for_route("/camps"), "features.camp");
+    ASSERT_STR_EQ(*feature_for_route("/camps/:id"), "features.camp");
+    ASSERT_STR_EQ(*feature_for_route("/camps/:id/:kind/:rid"), "features.camp");
+    ASSERT_FALSE(feature_for_route("/campsite").has_value());
 }
 
 TEST(feature_for_route_leaves_core_routes_alone)
@@ -1021,6 +1025,20 @@ TEST(feature_for_route_leaves_core_routes_alone)
     ASSERT_FALSE(feature_for_route("/admin/departments").has_value());
     ASSERT_FALSE(feature_for_route("/setup/auth-config").has_value());
     ASSERT_FALSE(feature_for_route("/me").has_value());
+}
+
+TEST(feature_modes_parse_stored_values)
+{
+    ASSERT_TRUE(feature_mode_from_value(std::nullopt) == FeatureMode::All);
+    ASSERT_TRUE(feature_mode_from_value(std::string("true")) == FeatureMode::All);
+    ASSERT_TRUE(feature_mode_from_value(std::string("admin")) == FeatureMode::Admin);
+    ASSERT_TRUE(feature_mode_from_value(std::string("false")) == FeatureMode::Off);
+    ASSERT_TRUE(feature_mode_from_value(std::string("kaputt")) == FeatureMode::All);
+    ASSERT_STR_EQ(std::string(feature_mode_setting(FeatureMode::Admin)), "admin");
+    // Admin-only still counts as enabled for background checks.
+    ASSERT_TRUE(feature_value_enabled(std::string("admin")));
+    ASSERT_FALSE(find_feature("notification_mail")->admin_only_allowed);
+    ASSERT_TRUE(find_feature("camp")->admin_only_allowed);
 }
 
 TEST(feature_definitions_are_unique_and_findable)

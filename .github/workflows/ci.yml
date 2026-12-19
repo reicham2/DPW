@@ -341,6 +341,11 @@ jobs:
           docker run --rm --network host -v "$PWD:/tests:ro" -w /tests node:22-alpine \
             node --test scripts/api-permission-tests.mjs
 
+      - name: API - Run camp planning tests
+        run: |
+          docker run --rm --network host -v "$PWD:/tests:ro" -w /tests node:22-alpine \
+            node --test scripts/api-camp-tests.mjs
+
       - name: API - Run scheduled activity reminder tests
         run: |
           docker run --rm --network host -v "$PWD:/tests:ro" -w /tests node:22-alpine \

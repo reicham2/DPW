@@ -11,6 +11,7 @@ const allOn = {
 	idea_box: true,
 	event_publication: true,
 	sharing: true,
+	camp: true,
 };
 
 async function request(method, path, token, body) {
@@ -54,6 +55,16 @@ test('admins switch features on and off; disabled features are rejected centrall
 		expectStatus(await request('PUT', '/admin/features', adminToken, { nope: false }), 400);
 		expectStatus(await request('PUT', '/admin/features', adminToken, { mail: 'false' }), 400);
 		expectStatus(await request('PUT', '/admin/features', adminToken, {}), 400);
+		expectStatus(await request('PUT', '/admin/features', adminToken, { notification_mail: 'admin' }), 400);
+
+		// Admin-only: system administrators keep the feature, everyone else gets 403.
+		assert.equal(expectStatus(await request('PUT', '/admin/features', adminToken, { camp: 'admin' }), 200).camp, 'admin');
+		assert.equal(expectStatus(await request('GET', '/setup/auth-config'), 200).features.camp, 'admin');
+		expectStatus(await request('GET', '/camps', adminToken), 200);
+		assert.equal(expectStatus(await request('GET', '/camps', memberToken), 403).error, 'Diese Funktion ist nur für Admins freigegeben.');
+		expectStatus(await request('GET', '/camps'), 401);
+		expectStatus(await request('PUT', '/admin/features', adminToken, { camp: true }), 200);
+		expectStatus(await request('GET', '/camps', memberToken), 200);
 
 		expectStatus(await request('GET', '/ideaBox', memberToken), 200);
 		expectStatus(await request('GET', '/mail-templates', adminToken), 200);
@@ -66,9 +77,9 @@ test('admins switch features on and off; disabled features are rejected centrall
 		});
 
 		const saved = expectStatus(await request('PUT', '/admin/features', adminToken, {
-			idea_box: false, mail: false, forms: false, sharing: false, event_publication: false,
+			idea_box: false, mail: false, forms: false, sharing: false, event_publication: false, camp: false,
 		}), 200);
-		assert.deepEqual(saved, { ...allOn, idea_box: false, mail: false, forms: false, sharing: false, event_publication: false });
+		assert.deepEqual(saved, { ...allOn, idea_box: false, mail: false, forms: false, sharing: false, event_publication: false, camp: false });
 		assert.equal(expectStatus(await request('GET', '/setup/auth-config'), 200).features.idea_box, false);
 
 		const deadline = Date.now() + 5000;
@@ -89,6 +100,8 @@ test('admins switch features on and off; disabled features are rejected centrall
 		expectDisabled(await request('GET', '/forms/does-not-exist'));
 		expectDisabled(await request('GET', '/shared/does-not-exist'));
 		expectDisabled(await request('GET', '/event-templates', adminToken));
+		expectDisabled(await request('GET', '/camps', memberToken));
+		expectDisabled(await request('POST', '/camps', adminToken, { title: 'x' }));
 
 		// Core features keep working.
 		expectStatus(await request('GET', '/activities', memberToken), 200);

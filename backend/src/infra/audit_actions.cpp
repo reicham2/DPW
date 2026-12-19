@@ -73,6 +73,13 @@ std::optional<AuditAction> audit_action(const std::string &method, const std::st
         {"/form-templates/:id", {"Formularvorlage", "template"}},
         {"/ideaBox", {"Ideenkiste", "idea"}},
         {"/ideaBox/:id", {"Ideenkiste", "idea"}},
+        {"/camps", {"Lager", "camp"}},
+        {"/camps/:id", {"Lager", "camp"}},
+        {"/camps/:id/day-responsibles", {"Lager: Tagesverantwortliche", "camp"}},
+        {"/camps/:id/posts/:pid/images", {"Lagerdraht: Bild", "camp"}},
+        {"/camps/:id/posts/:pid/website", {"Lagerdraht: Webseite", "camp"}},
+        {"/camps/:id/:kind", {"Lager: Element", "camp"}},
+        {"/camps/:id/:kind/:rid", {"Lager: Element", "camp"}},
     };
     auto found = actions.find(route);
     if (found == actions.end())

@@ -29,7 +29,7 @@ class AuditApp
         auto action = audit_action(method, route);
         return [this, route, action, handler = std::move(handler)](HttpRes *res, HttpReq *req) mutable
         {
-            if (!require_route_feature(res, db_, route))
+            if (!require_route_feature(res, req, db_, route))
                 return;
             if (action && !audit_begin(res, req, db_, route, *action))
                 return;
@@ -49,7 +49,7 @@ class AuditApp
     {
         return [this, route, handler = std::move(handler)](HttpRes *res, HttpReq *req) mutable
         {
-            if (!require_route_feature(res, db_, route))
+            if (!require_route_feature(res, req, db_, route))
                 return;
             handler(res, req);
         };

@@ -13,7 +13,10 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('vue-router', () => ({
 	useRoute: () => mocks.route,
+	useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
 }));
+
+vi.mock('./components/AppSwitcher.vue', () => ({ default: { template: '<span class="app-switcher" />' } }));
 
 vi.mock('./components/UserAvatar.vue', () => ({ default: { template: '<span />' } }));
 vi.mock('./components/BugReportButton.vue', () => ({ default: { template: '<span />' } }));

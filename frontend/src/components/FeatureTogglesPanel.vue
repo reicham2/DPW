@@ -3,26 +3,31 @@
     <header>
       <h2 id="feature-toggles-title">Funktionen</h2>
       <p class="feature-toggles__desc">
-        Schalte Funktionen für alle Benutzer ein oder aus. Ausgeschaltete Funktionen verschwinden aus der Oberfläche
-        und der Server lehnt ihre Anfragen ab. Gespeicherte Daten bleiben erhalten.
+        Gib Funktionen für alle frei, nur für Admins (zum Ausprobieren) oder schalte sie aus. Wer eine Funktion nicht
+        nutzen darf, sieht sie nicht, und der Server lehnt ihre Anfragen ab. Gespeicherte Daten bleiben erhalten.
       </p>
     </header>
 
     <ul class="feature-toggles__list">
       <li v-for="id in FEATURE_IDS" :key="id" class="feature-toggles__item">
-        <label class="feature-toggles__label">
-          <input
-            v-model="draft[id]"
-            type="checkbox"
-            :disabled="saving"
-            :data-testid="`feature-${id}`"
-          />
+        <div class="feature-toggles__label">
           <span>
-            <strong>{{ FEATURE_INFO[id].title }}</strong>
-            <span class="feature-toggles__state">{{ draft[id] ? 'Eingeschaltet' : 'Ausgeschaltet' }}</span>
+            <strong :id="`feature-title-${id}`">{{ FEATURE_INFO[id].title }}</strong>
             <span class="feature-toggles__hint">{{ FEATURE_INFO[id].hint }}</span>
           </span>
-        </label>
+          <select
+            v-model="draft[id]"
+            class="feature-toggles__mode"
+            :class="`feature-toggles__mode--${draft[id]}`"
+            :disabled="saving"
+            :aria-labelledby="`feature-title-${id}`"
+            :data-testid="`feature-${id}`"
+          >
+            <option value="all">Für alle</option>
+            <option v-if="!ADMIN_ONLY_UNSUPPORTED.includes(id)" value="admin">Nur Admins</option>
+            <option value="off">Aus</option>
+          </select>
+        </div>
       </li>
     </ul>
 
@@ -44,10 +49,16 @@
 import { computed, reactive, ref, watch } from 'vue'
 import ErrorAlert from './ErrorAlert.vue'
 import { formatApiError } from '../composables/useApi'
-import { FEATURE_INFO, saveFeatureFlags } from '../composables/useFeatures'
-import { config, FEATURE_IDS, type FeatureFlags } from '../config'
+import { ADMIN_ONLY_UNSUPPORTED, FEATURE_INFO, saveFeatureFlags } from '../composables/useFeatures'
+import { config, FEATURE_IDS, type FeatureFlags, type FeatureId, type FeatureMode } from '../config'
 
-const draft = reactive<FeatureFlags>({ ...config.FEATURES })
+type Choice = 'all' | 'admin' | 'off'
+type Draft = Record<FeatureId, Choice>
+const toChoice = (m: FeatureMode): Choice => (m === 'admin' ? 'admin' : m === false ? 'off' : 'all')
+const toMode = (c: Choice): FeatureMode => (c === 'admin' ? 'admin' : c === 'all')
+const current = (): Draft => Object.fromEntries(FEATURE_IDS.map((id) => [id, toChoice(config.FEATURES[id])])) as Draft
+
+const draft = reactive<Draft>(current())
 const saving = ref(false)
 const error = ref<string | null>(null)
 const success = ref('')
@@ -55,21 +66,21 @@ const success = ref('')
 const changes = computed<Partial<FeatureFlags>>(() => {
   const out: Partial<FeatureFlags> = {}
   for (const id of FEATURE_IDS) {
-    if (draft[id] !== config.FEATURES[id]) out[id] = draft[id]
+    if (draft[id] !== toChoice(config.FEATURES[id])) out[id] = toMode(draft[id])
   }
   return out
 })
 const dirty = computed(() => Object.keys(changes.value).length > 0)
 
 function reset() {
-  Object.assign(draft, config.FEATURES)
+  Object.assign(draft, current())
   error.value = null
 }
 
 // Another admin's change arrives live; take it over unless the switch was edited here.
-let lastSeen: FeatureFlags = { ...config.FEATURES }
+let lastSeen: Draft = current()
 watch(
-  () => ({ ...config.FEATURES }),
+  () => current(),
   (next) => {
     for (const id of FEATURE_IDS) {
       if (draft[id] === lastSeen[id]) draft[id] = next[id]
@@ -126,21 +137,28 @@ async function save() {
 }
 .feature-toggles__label {
   display: flex;
-  align-items: flex-start;
-  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   min-height: 40px;
-  cursor: pointer;
   color: var(--text-primary);
 }
-.feature-toggles__label input {
-  margin-top: 3px;
-  width: 18px;
-  height: 18px;
+.feature-toggles__mode {
   flex-shrink: 0;
+  min-width: 132px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 0.85rem;
+  font-weight: 600;
 }
-.feature-toggles__state {
-  margin-left: 8px;
-  font-size: 0.78rem;
+.feature-toggles__mode--admin {
+  border-color: var(--warning-color, #b45309);
+  color: var(--warning-color, #b45309);
+}
+.feature-toggles__mode--off {
   color: var(--text-muted);
 }
 .feature-toggles__hint {

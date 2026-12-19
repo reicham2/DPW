@@ -220,6 +220,19 @@ vollständig rückgängig machen (inklusive Website-Events). Aktivitätstypen, L
 und Stufen-Codes sind im selben Tab einstellbar; Details stehen in der
 [Betriebsreferenz](docs/operations.md#aktivitäten-import-aus-der-excel-datenliste).
 
+## Lagerplanung (Camp)
+
+Mit dem Pfeil neben dem Titel **DPWeb** wechselt man zur Lagerplanung; der Titel
+heisst dann **Lager**.
+Sie orientiert sich an [eCamp v3](https://github.com/ecamp/ecamp3): Lager mit
+Lagerabschnitten, Grobprogramm (Picasso) mit verschiebbaren Blöcken,
+Blockarten und Status, Blöcke mit Rotem Faden, Sicherheitskonzept, Programm und
+Material, Tagesverantwortliche, Materiallisten, einem Lagerdraht pro Tag (Text und Bildergalerien) mit
+Instagram-Posts und einem Team aus DPWeb-Benutzern.
+Sie läuft unter `/camp` auf demselben Host und lässt sich unter
+**Admin > System > Funktionen** ausschalten; Details in der
+[Betriebsreferenz](docs/operations.md#lagerplanung-camp).
+
 ## Aktivitäten bearbeiten
 
 Programmpunkte sind im Bearbeitungsmodus zunächst eingeklappt und lassen sich
