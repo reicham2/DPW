@@ -55,6 +55,16 @@ test('admins switch features on and off; disabled features are rejected centrall
 		expectStatus(await request('PUT', '/admin/features', adminToken, { nope: false }), 400);
 		expectStatus(await request('PUT', '/admin/features', adminToken, { mail: 'false' }), 400);
 		expectStatus(await request('PUT', '/admin/features', adminToken, {}), 400);
+		expectStatus(await request('PUT', '/admin/features', adminToken, { notification_mail: 'admin' }), 400);
+
+		// Admin-only: system administrators keep the feature, everyone else gets 403.
+		assert.equal(expectStatus(await request('PUT', '/admin/features', adminToken, { camp: 'admin' }), 200).camp, 'admin');
+		assert.equal(expectStatus(await request('GET', '/setup/auth-config'), 200).features.camp, 'admin');
+		expectStatus(await request('GET', '/camps', adminToken), 200);
+		assert.equal(expectStatus(await request('GET', '/camps', memberToken), 403).error, 'Diese Funktion ist nur für Admins freigegeben.');
+		expectStatus(await request('GET', '/camps'), 401);
+		expectStatus(await request('PUT', '/admin/features', adminToken, { camp: true }), 200);
+		expectStatus(await request('GET', '/camps', memberToken), 200);
 
 		expectStatus(await request('GET', '/ideaBox', memberToken), 200);
 		expectStatus(await request('GET', '/mail-templates', adminToken), 200);

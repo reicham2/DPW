@@ -33,12 +33,17 @@ export const FEATURE_INFO: Record<FeatureId, { title: string; hint: string }> = 
 	},
 };
 
+/** Features that make sense without a signed-in user cannot be limited to admins. */
+export const ADMIN_ONLY_UNSUPPORTED: readonly FeatureId[] = ['notification_mail'];
+
 export function isFeatureEnabled(id: FeatureId): boolean {
 	// Optional chaining keeps tests that mock a partial config working.
-	return config.FEATURES?.[id] !== false;
+	const mode = config.FEATURES?.[id];
+	if (mode === 'admin') return !!config.FEATURE_ADMIN;
+	return mode !== false;
 }
 
-/** Switches features on or off for everyone (admins only; the backend enforces it). */
+/** Switches features on, off or to admins only (admins only; the backend enforces it). */
 export async function saveFeatureFlags(changes: Partial<FeatureFlags>): Promise<void> {
 	const res = await apiFetch('/api/admin/features', {
 		method: 'PUT',

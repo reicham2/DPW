@@ -12,7 +12,7 @@ const std::vector<FeatureDef> &feature_definitions()
 {
     static const std::vector<FeatureDef> defs = {
         {"mail", "features.mail"},
-        {"notification_mail", "features.notification_mail"},
+        {"notification_mail", "features.notification_mail", false},
         {"forms", "features.forms"},
         {"idea_box", "features.idea_box"},
         {"event_publication", "features.event_publication"},
@@ -68,4 +68,26 @@ std::optional<std::string> feature_for_route(const std::string &route)
 bool feature_value_enabled(const std::optional<std::string> &value)
 {
     return !value || *value != "false";
+}
+
+FeatureMode feature_mode_from_value(const std::optional<std::string> &value)
+{
+    if (value && *value == "false")
+        return FeatureMode::Off;
+    if (value && *value == "admin")
+        return FeatureMode::Admin;
+    return FeatureMode::All;
+}
+
+const char *feature_mode_setting(FeatureMode mode)
+{
+    switch (mode)
+    {
+    case FeatureMode::Off:
+        return "false";
+    case FeatureMode::Admin:
+        return "admin";
+    default:
+        return "true";
+    }
 }

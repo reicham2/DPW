@@ -17,7 +17,8 @@ import LegalInfoPage from '../pages/LegalInfoPage.vue';
 import { user, authLoading } from '../composables/useAuth';
 import { ensureSetupStatus } from '../composables/useSetupAuthConfig';
 import { isFeatureEnabled } from '../composables/useFeatures';
-import type { FeatureId } from '../config';
+import { config, type FeatureId } from '../config';
+import { usePermissions } from '../composables/usePermissions';
 
 export const router = createRouter({
 	history: createWebHistory(),
@@ -74,8 +75,10 @@ router.beforeEach(async (to) => {
 
 	// Pages of a feature the admins switched off lead back to the activity or home.
 	const feature = to.meta.feature as FeatureId | undefined;
-	if (feature && !isFeatureEnabled(feature)) {
-		return typeof to.params.id === 'string' ? `/activities/${to.params.id}` : '/';
+	const featureFallback = typeof to.params.id === 'string' ? `/activities/${to.params.id}` : '/';
+	// Admin-only features are decided below, once the user's permissions are known.
+	if (feature && config.FEATURES[feature] !== 'admin' && !isFeatureEnabled(feature)) {
+		return featureFallback;
 	}
 
 	// Wait for auth to initialise before any navigation decision
@@ -88,6 +91,11 @@ router.beforeEach(async (to) => {
 				}
 			}, 50);
 		});
+	}
+
+	if (feature && config.FEATURES[feature] === 'admin') {
+		if (user.value) await usePermissions().fetchMyPermissions().catch(() => null);
+		if (!isFeatureEnabled(feature)) return featureFallback;
 	}
 
 	// App.vue keeps protected content unmounted until login; retain activity deep links.

@@ -15,7 +15,8 @@ namespace app_config
         Url,
         Integer,
         Boolean,
-        Slug
+        Slug,
+        FeatureMode, // "true" (all), "admin" (admins only) or "false"
     };
 
     struct SettingDef
@@ -85,9 +86,14 @@ namespace app_config
     inline constexpr const char *kFeatureSharing = "features.sharing";
     inline constexpr const char *kFeatureCamp = "features.camp";
 
-    // True unless the admin switched the feature setting off.
+    // True unless the admin switched the feature setting off (admin-only counts as on).
     inline bool feature_enabled(Database &db, const std::string &setting_key)
     {
         return feature_value_enabled(get(db, setting_key));
+    }
+
+    inline FeatureMode feature_mode(Database &db, const std::string &setting_key)
+    {
+        return feature_mode_from_value(get(db, setting_key));
     }
 }

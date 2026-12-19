@@ -2,6 +2,7 @@ import { ref } from 'vue';
 import { apiFetch } from './useApi';
 import { wsAddGlobalHandler } from './useWebSocket';
 import { isFeatureEnabled } from './useFeatures';
+import { config } from '../config';
 import type {
 	DepartmentRecord,
 	LocationRecord,
@@ -171,6 +172,7 @@ function resetMyPermissions() {
 	myPermissionsVersion++;
 	myPermissions.value = null;
 	myPermissionsRequest = null;
+	config.FEATURE_ADMIN = false;
 }
 
 async function fetchMyPermissions(force = false) {
@@ -184,6 +186,8 @@ async function fetchMyPermissions(force = false) {
 		const data = await res.json();
 		if (version !== myPermissionsVersion) return null;
 		myPermissions.value = data.role ? data : null;
+		// Same rule as the backend's is_system_admin for admin-only features.
+		config.FEATURE_ADMIN = !!myPermissions.value && (myPermissions.value.role === 'admin' || myPermissions.value.user_role_scope === 'all');
 		return myPermissions.value;
 	})();
 	myPermissionsRequest = request;

@@ -625,12 +625,15 @@ DPW_API_BASE_URL=http://127.0.0.1:<frontend-port>/api node --test scripts/api-ma
 
 ## Funktionen ein- und ausschalten
 
-Unter **Admin > System > Funktionen** schalten Systemadministratoren (Rolle
-`admin` oder Benutzerverwaltung für alle) einzelne Funktionen für alle Benutzer
-ein oder aus. Standardmässig ist alles eingeschaltet, bestehende Installationen
-verhalten sich nach dem Update also unverändert. Gespeichert wird pro Funktion als
-`app_settings`-Eintrag `features.<id>`; andere offene Browser übernehmen
-Änderungen sofort per WebSocket.
+Unter **Admin > System > Funktionen** stellen Systemadministratoren (Rolle
+`admin` oder Benutzerverwaltung für alle) jede Funktion auf **Für alle**, **Nur
+Admins** oder **Aus**. «Nur Admins» eignet sich zum Ausprobieren: nur
+Systemadministratoren sehen und nutzen die Funktion, alle anderen erhalten `403`.
+Benachrichtigungen per Mail kennen nur «Für alle» und «Aus». Standardmässig ist
+alles für alle freigegeben, bestehende Installationen verhalten sich nach dem
+Update also unverändert. Gespeichert wird pro Funktion als `app_settings`-Eintrag
+`features.<id>` (`true`, `admin` oder `false`; die API liefert `true`, `"admin"`
+oder `false`); andere offene Browser übernehmen Änderungen sofort per WebSocket.
 
 | Funktion | Wirkung wenn ausgeschaltet |
 | --- | --- |
@@ -643,7 +646,7 @@ verhalten sich nach dem Update also unverändert. Gespeichert wird pro Funktion 
 | Lagerplanung (`camp`) | Pfeil neben dem Titel verschwindet, `/camp` leitet zur Startseite, die `/camps`-API ist gesperrt |
 
 Der Server lehnt Anfragen ausgeschalteter Funktionen zentral mit `403` ab, auch
-für Admins; die Zuordnung der Routen steht in
+für Admins (bei «Nur Admins» alle ausser Systemadministratoren); die Zuordnung der Routen steht in
 [features.cpp](../backend/src/utils/features.cpp). Daten werden dabei nicht
 gelöscht und sind nach dem Einschalten wieder da. Hintergrundabgleiche (z. B.
 das Löschen eines Website-Events beim Löschen einer Aktivität oder der

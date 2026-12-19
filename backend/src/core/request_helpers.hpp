@@ -28,8 +28,12 @@ struct ActivityAccess
 };
 
 // Answers 403 and returns false when the admin switched off the feature that
-// owns `route` (see utils/features.hpp). Routes without a feature always pass.
-bool require_route_feature(HttpRes *res, Database &db, const std::string &route);
+// owns `route` (see utils/features.hpp), or released it only for system
+// administrators and the caller is none. Routes without a feature always pass.
+bool require_route_feature(HttpRes *res, HttpReq *req, Database &db, const std::string &route);
+
+// System administrator: role `admin` or user management for all roles.
+bool is_system_admin(Database &db, const UserRecord &user);
 
 std::optional<ActivityAccess> require_activity_access(HttpRes *res, Database &db, const TokenClaims &claims);
 

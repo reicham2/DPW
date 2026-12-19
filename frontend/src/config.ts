@@ -17,7 +17,9 @@ export const FEATURE_IDS = [
 	'camp',
 ] as const;
 export type FeatureId = (typeof FEATURE_IDS)[number];
-export type FeatureFlags = Record<FeatureId, boolean>;
+/** true = for everyone, 'admin' = only system administrators, false = off. */
+export type FeatureMode = boolean | 'admin';
+export type FeatureFlags = Record<FeatureId, FeatureMode>;
 
 interface AppConfig {
 	AZURE_CLIENT_ID: string;
@@ -32,6 +34,8 @@ interface AppConfig {
 	PUBLIC_BASE_URL: string;
 	/** Feature switches; every feature is on until the server says otherwise. */
 	FEATURES: FeatureFlags;
+	/** The signed-in user is a system administrator (sees admin-only features). */
+	FEATURE_ADMIN: boolean;
 }
 
 interface RuntimeConfigUpdate {
@@ -79,19 +83,21 @@ export const config = reactive<AppConfig>({
 	WP_URL: w.__APP_CONFIG__?.WP_URL ?? '',
 	PUBLIC_BASE_URL: w.__APP_CONFIG__?.DPW_PUBLIC_URL ?? '',
 	FEATURES: Object.fromEntries(FEATURE_IDS.map((id) => [id, true])) as FeatureFlags,
+	FEATURE_ADMIN: false,
 });
 
 // WordPress publishing needs both the WordPress credentials and the feature switch.
 let wpConfigured = false;
 function syncWpPublishing(): void {
-	config.WP_PUBLISHING_ENABLED = wpConfigured && config.FEATURES.event_publication;
+	config.WP_PUBLISHING_ENABLED = wpConfigured && config.FEATURES.event_publication !== false;
 }
 
-/** Applies a `{ mail: true, forms: false, … }` map from the server; unknown keys are ignored. */
+/** Applies a `{ mail: true, forms: false, camp: 'admin', … }` map from the server; unknown keys are ignored. */
 export function applyFeatureFlags(features: Partial<Record<string, unknown>> | null | undefined): void {
 	if (!features || typeof features !== 'object') return;
 	for (const id of FEATURE_IDS) {
-		if (typeof features[id] === 'boolean') config.FEATURES[id] = features[id] as boolean;
+		const v = features[id];
+		if (typeof v === 'boolean' || v === 'admin') config.FEATURES[id] = v;
 	}
 	syncWpPublishing();
 }
