@@ -60,6 +60,7 @@ namespace app_config
     inline constexpr const char *kWpUrl = "wp.url";
     inline constexpr const char *kWpUser = "wp.user";
     inline constexpr const char *kWpAppPassword = "wp.app_password";
+    inline constexpr const char *kWpBlogCategory = "wp.blog_category";
     inline constexpr const char *kVapidPublicKey = "push.vapid_public_key";
     inline constexpr const char *kVapidPrivateKey = "push.vapid_private_key";
     inline constexpr const char *kVapidSubject = "push.vapid_subject";

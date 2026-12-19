@@ -477,6 +477,19 @@ public:
     bool camp_draht_exists(const std::string &camp_id, const std::string &period_id, long long day_offset,
                            const std::string &except_id);
     std::optional<ProgramImageData> get_camp_post_image(const std::string &camp_id, const std::string &image_id);
+    // Post an image belongs to, or nullopt.
+    std::optional<std::string> camp_post_image_post_id(const std::string &camp_id, const std::string &image_id);
+    // Website publication: image list with their WordPress copies, and status updates.
+    struct CampWpImage
+    {
+        std::string id, filename, content_type, wp_media_id, wp_media_url;
+    };
+    std::vector<CampWpImage> camp_post_images_for_wp(const std::string &post_id);
+    void set_camp_post_image_wp(const std::string &image_id, const std::string &media_id, const std::string &url);
+    // status '' / 'pending' / 'published' / 'failed'; wp_post_id and link are kept when empty.
+    void set_camp_post_wp(const std::string &post_id, const std::string &status, const std::string &error,
+                          const std::string &wp_post_id = "", const std::string &link = "");
+    void clear_camp_post_wp(const std::string &post_id);
     std::optional<nlohmann::json> delete_camp_post_image(const std::string &camp_id, const std::string &image_id);
     int add_camp_department_members(const std::string &camp_id, const std::string &department, const std::string &role);
     bool delete_camp_member(const std::string &camp_id, const std::string &user_id);

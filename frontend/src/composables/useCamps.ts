@@ -125,6 +125,12 @@ async function uploadPostImage(postId: string, file: File) {
 const deletePostImage = (imageId: string) =>
 	mutate<void>(campPath(requireCampId(), `/post-images/${encodeURIComponent(imageId)}`), 'DELETE');
 
+/** Publishes or updates the Lagerdraht on the website; WordPress runs in the background. */
+const publishPostWebsite = (postId: string) =>
+	mutate<{ wp_status: string }>(campPath(requireCampId(), `/posts/${encodeURIComponent(postId)}/website`), 'PUT', {});
+const unpublishPostWebsite = (postId: string) =>
+	mutate<void>(campPath(requireCampId(), `/posts/${encodeURIComponent(postId)}/website`), 'DELETE');
+
 /** Adds every member of a department (Stufe) who is not in the team yet. */
 const addDepartmentMembers = (department: string, role: CampRole) =>
 	mutate<{ added: number }>(campPath(requireCampId(), '/members'), 'POST', { department, role });
@@ -178,6 +184,8 @@ export function useCamps() {
 		addDepartmentMembers,
 		uploadPostImage,
 		deletePostImage,
+		publishPostWebsite,
+		unpublishPostWebsite,
 		updateMember,
 		removeMember,
 		setDayResponsibles,

@@ -626,6 +626,14 @@ export interface CampPost {
 	period_id: string;
 	day_offset: number;
 	kind: CampPostKind;
+	/** Preview image for the blog (one of the post's images); null = first gallery image. */
+	cover_image_id?: string | null;
+	/** Website (WordPress blog): '' never, 'pending', 'published' or 'failed'. */
+	wp_status?: '' | 'pending' | 'published' | 'failed';
+	wp_link?: string;
+	wp_error?: string;
+	wp_post_id?: string;
+	wp_published_at?: string | null;
 	title: string;
 	blocks: CampPostBlock[];
 	created_by: string | null;

@@ -1,8 +1,14 @@
 <template>
   <form class="draht-editor" @submit.prevent="save">
-    <div class="form-group">
-      <label for="draht-title">Titel</label>
-      <input id="draht-title" v-model="title" type="text" placeholder="z. B. Expeditionsprotokoll 05" maxlength="200" required />
+    <div class="draht-head-fields">
+      <div class="form-group">
+        <label for="draht-title">Titel <small class="draht-hint">(auch im Blog auf der Webseite)</small></label>
+        <input id="draht-title" v-model="title" type="text" placeholder="z. B. Expeditionsprotokoll 05" maxlength="200" required />
+      </div>
+      <div class="form-group draht-cover">
+        <label>Vorschaubild <small class="draht-hint">(leer = erstes Galeriebild)</small></label>
+        <CampImagePicker v-model="cover" :camp-id="campId" label="Vorschaubild wählen" :max="1" @error="error = $event" />
+      </div>
     </div>
 
     <div v-for="(s, i) in sections" :key="s.key" class="form-group draht-section">
@@ -57,6 +63,8 @@ const emit = defineEmits<{ close: []; saved: [postId: string]; delete: [] }>()
 const { save: savePost, progress } = useCampPostSave()
 const title = ref(props.post?.title ?? '')
 const sections = ref<Section[]>(props.post ? toSections(props.post) : [newSection('text'), newSection('images')])
+const coverId = props.post?.cover_image_id
+const cover = ref<CampEditImage[]>(props.post && coverId ? campEditImages(props.post, [coverId]) : [])
 const busy = ref(false)
 const error = ref<string | null>(null)
 
@@ -102,6 +110,7 @@ async function save() {
       dayOffset: props.dayOffset,
       title: title.value.trim(),
       images: sections.value.flatMap((s) => s.images),
+      cover: cover.value[0] ?? null,
       blocks: (idOf) =>
         sections.value.flatMap((s): CampPostBlock[] => {
           if (s.type === 'text') return isEmptyHtml(s.html) ? [] : [{ type: 'text', html: s.html }]
@@ -117,7 +126,7 @@ async function save() {
   }
 }
 
-onUnmounted(() => releaseEditImages(sections.value.flatMap((s) => s.images)))
+onUnmounted(() => releaseEditImages([...sections.value.flatMap((s) => s.images), ...cover.value]))
 </script>
 
 <style scoped>
@@ -130,6 +139,24 @@ onUnmounted(() => releaseEditImages(sections.value.flatMap((s) => s.images)))
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--bg-elevated);
+}
+.draht-head-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 200px;
+  gap: 16px;
+  align-items: start;
+}
+@media (max-width: 640px) {
+  .draht-head-fields {
+    grid-template-columns: 1fr;
+  }
+}
+.draht-cover :deep(.img-picker) {
+  grid-template-columns: 1fr;
+}
+.draht-hint {
+  color: var(--text-muted);
+  font-weight: 400;
 }
 .draht-section-head {
   display: flex;

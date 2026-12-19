@@ -501,3 +501,68 @@ std::optional<nlohmann::json> Database::delete_camp_post_image(const std::string
     PQclear(res);
     return out;
 }
+
+std::optional<std::string> Database::camp_post_image_post_id(const std::string &camp_id, const std::string &image_id)
+{
+    ensure_connected();
+    PGresult *res = exec(conn_, "SELECT post_id::text FROM camp_post_images WHERE id = $1::uuid AND camp_id = $2::uuid",
+                         {image_id, camp_id});
+    check(res, PGRES_TUPLES_OK, "camp_post_image_post_id");
+    std::optional<std::string> out;
+    if (PQntuples(res) > 0)
+        out = PQgetvalue(res, 0, 0);
+    PQclear(res);
+    return out;
+}
+
+std::vector<Database::CampWpImage> Database::camp_post_images_for_wp(const std::string &post_id)
+{
+    ensure_connected();
+    PGresult *res = exec(conn_,
+        "SELECT id::text, filename, content_type, wp_media_id, wp_media_url FROM camp_post_images"
+        " WHERE post_id = $1::uuid ORDER BY created_at",
+        {post_id});
+    check(res, PGRES_TUPLES_OK, "camp_post_images_for_wp");
+    std::vector<CampWpImage> out;
+    for (int i = 0; i < PQntuples(res); ++i)
+        out.push_back({PQgetvalue(res, i, 0), PQgetvalue(res, i, 1), PQgetvalue(res, i, 2),
+                       PQgetvalue(res, i, 3), PQgetvalue(res, i, 4)});
+    PQclear(res);
+    return out;
+}
+
+void Database::set_camp_post_image_wp(const std::string &image_id, const std::string &media_id, const std::string &url)
+{
+    ensure_connected();
+    PGresult *res = exec(conn_, "UPDATE camp_post_images SET wp_media_id = $2, wp_media_url = $3 WHERE id = $1::uuid",
+                         {image_id, media_id, url});
+    check(res, PGRES_COMMAND_OK, "set_camp_post_image_wp");
+    PQclear(res);
+}
+
+void Database::set_camp_post_wp(const std::string &post_id, const std::string &status, const std::string &error,
+                                const std::string &wp_post_id, const std::string &link)
+{
+    ensure_connected();
+    // Leaves updated_at alone: it tells whether the post changed since publishing.
+    PGresult *res = exec(conn_,
+        "UPDATE camp_posts SET wp_status = $2, wp_error = $3,"
+        " wp_post_id = CASE WHEN $4 = '' THEN wp_post_id ELSE $4 END,"
+        " wp_link = CASE WHEN $5 = '' THEN wp_link ELSE $5 END,"
+        " wp_published_at = CASE WHEN $2 = 'published' THEN NOW() ELSE wp_published_at END"
+        " WHERE id = $1::uuid",
+        {post_id, status, error, wp_post_id, link});
+    check(res, PGRES_COMMAND_OK, "set_camp_post_wp");
+    PQclear(res);
+}
+
+void Database::clear_camp_post_wp(const std::string &post_id)
+{
+    ensure_connected();
+    PGresult *res = exec(conn_,
+        "UPDATE camp_posts SET wp_status = '', wp_error = '', wp_post_id = '', wp_link = '', wp_published_at = NULL"
+        " WHERE id = $1::uuid",
+        {post_id});
+    check(res, PGRES_COMMAND_OK, "clear_camp_post_wp");
+    PQclear(res);
+}

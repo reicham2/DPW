@@ -3,6 +3,9 @@
 #include "infra/audit.hpp"
 #include "utils/camp_validation.hpp"
 #include "utils/program_images.hpp"
+#include "infra/app_config.hpp"
+#include "infra/camp_website_sync.hpp"
+#include "infra/wp_client.hpp"
 
 // Camp planning API (served under /camp). Access is per camp: members have
 // the roles manager/member/guest, users of the camp's department read as guests
@@ -156,6 +159,11 @@ namespace
             blocks = nlohmann::json::array();
         if (auto err = check_camp_post(kind, post.value("title", ""), blocks)) {
             send_json(res, 400, error_json(*err).dump());
+            return true;
+        }
+        if (post.contains("cover_image_id") && post["cover_image_id"].is_string() &&
+            db.camp_post_image_post_id(camp_id, post["cover_image_id"].get<std::string>()) != post_id) {
+            send_json(res, 400, R"({"error":"Das Vorschaubild gehört nicht zu diesem Beitrag"})");
             return true;
         }
         if (kind == "draht" &&
@@ -696,6 +704,10 @@ void handle_delete_camp_resource(HttpRes *res, HttpReq *req, Database &db, WebSo
             send_json(res, 404, R"({"error":"Nicht gefunden"})");
             return;
         }
+        // A published Lagerdraht also leaves the website (moved to the WordPress trash).
+        if (kind == "posts" && !before.value("wp_post_id", "").empty() &&
+            !wp_delete_post(before.value("wp_post_id", ""), db))
+            audit_mark_uncertain(res);
         db.camp_delete(resource->table, camp_id, rid);
         audit_record_change(res, before, nullptr);
         notify_camp_changed(db, wm, camp_id, ctx->user.id);
@@ -807,6 +819,97 @@ void handle_get_camp_post_image(HttpRes *res, HttpReq *req, Database &db)
         res->writeHeader("X-Content-Type-Options", "nosniff");
         res->writeHeader("Cache-Control", "private, no-store");
         res->end(std::string_view(reinterpret_cast<const char *>(image->data.data()), image->data.size()));
+    }
+    catch (std::exception &e)
+    {
+        send_internal_error(res, "camps", e);
+    }
+}
+
+// ---- Lagerdraht on the website ----------------------------------------------
+// PUT    /camps/:id/posts/:pid/website   publish or update (runs in the background)
+// DELETE /camps/:id/posts/:pid/website   remove from the website
+
+namespace
+{
+    // Website publishing follows the "Website-Veröffentlichung" switch and needs WordPress.
+    bool require_website(HttpRes *res, Database &db, const UserRecord &user)
+    {
+        const auto mode = app_config::feature_mode(db, app_config::kFeatureEventPublication);
+        if (mode == FeatureMode::Off || (mode == FeatureMode::Admin && !is_system_admin(db, user))) {
+            send_json(res, 403, R"({"error":"Die Website-Veröffentlichung ist ausgeschaltet"})");
+            return false;
+        }
+        if (!wp_configured(db)) {
+            send_json(res, 409, R"({"error":"Die WordPress-Anbindung ist nicht konfiguriert"})");
+            return false;
+        }
+        return true;
+    }
+
+    std::optional<std::pair<CampContext, nlohmann::json>> website_post(HttpRes *res, HttpReq *req, Database &db)
+    {
+        const std::string camp_id{req->getParameter(0)};
+        const std::string post_id{req->getParameter(1)};
+        if (!is_uuid(post_id)) {
+            send_json(res, 404, R"({"error":"Beitrag nicht gefunden"})");
+            return std::nullopt;
+        }
+        auto ctx = require_camp(res, req, db, camp_id, "edit");
+        if (!ctx || !require_website(res, db, ctx->user))
+            return std::nullopt;
+        auto post = db.camp_get_row("camp_posts", camp_id, post_id);
+        if (post.is_null()) {
+            send_json(res, 404, R"({"error":"Beitrag nicht gefunden"})");
+            return std::nullopt;
+        }
+        if (post.value("kind", "draht") != "draht") {
+            send_json(res, 400, R"({"error":"Nur der Lagerdraht kommt auf die Webseite"})");
+            return std::nullopt;
+        }
+        return std::make_pair(*ctx, post);
+    }
+}
+
+void handle_put_camp_post_website(HttpRes *res, HttpReq *req, Database &db, WebSocketManager &wm, CampWebsiteSync &sync)
+{
+    try
+    {
+        auto found = website_post(res, req, db);
+        if (!found)
+            return;
+        auto &[ctx, post] = *found;
+        const std::string post_id = post.value("id", "");
+        db.set_camp_post_wp(post_id, "pending", "");
+        sync.start(ctx.camp_id, post_id);
+        auto after = db.camp_get_row("camp_posts", ctx.camp_id, post_id);
+        audit_record_change(res, nlohmann::json{{"wp_status", post.value("wp_status", "")}}, nlohmann::json{{"wp_status", "pending"}});
+        notify_camp_changed(db, wm, ctx.camp_id, ctx.user.id);
+        send_json(res, 200, nlohmann::json{{"wp_status", "pending"}, {"wp_link", after.value("wp_link", "")}}.dump());
+    }
+    catch (std::exception &e)
+    {
+        send_internal_error(res, "camps", e);
+    }
+}
+
+void handle_delete_camp_post_website(HttpRes *res, HttpReq *req, Database &db, WebSocketManager &wm)
+{
+    try
+    {
+        auto found = website_post(res, req, db);
+        if (!found)
+            return;
+        auto &[ctx, post] = *found;
+        const std::string wp_id = post.value("wp_post_id", "");
+        if (!wp_id.empty() && !wp_delete_post(wp_id, db)) {
+            send_json(res, 409, R"({"error":"WordPress hat den Beitrag nicht entfernt. Bitte später erneut versuchen."})");
+            return;
+        }
+        db.clear_camp_post_wp(post.value("id", ""));
+        audit_record_change(res, nlohmann::json{{"wp_post_id", wp_id}}, nullptr);
+        notify_camp_changed(db, wm, ctx.camp_id, ctx.user.id);
+        send_json(res, 204, "");
     }
     catch (std::exception &e)
     {

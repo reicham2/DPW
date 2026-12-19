@@ -18,6 +18,7 @@ namespace
         Enum,
         Storyboard,
         PostBlocks,
+        Uuid, // an id checked by the handler (no camp table reference)
     };
 
     struct Field
@@ -95,6 +96,7 @@ namespace
                 {"kind", FieldType::Enum, false, false, 0, nullptr, {"draht", "instagram"}, "Art"},
                 {"title", FieldType::Text, false, false, 200, nullptr, {}, "Titel"},
                 {"blocks", FieldType::PostBlocks, false, false, 0, nullptr, {}, "Inhalt"},
+                {"cover_image_id", FieldType::Uuid, false, true, 0, nullptr, {}, "Vorschaubild"},
             }},
         };
         return s;
@@ -408,6 +410,14 @@ CampValidation validate_camp_fields(const std::string &kind, const nlohmann::jso
             }
             out.fields[f.name] = v;
             out.refs.push_back({f.name, f.ref_table, v.get<std::string>()});
+            break;
+        case FieldType::Uuid:
+            if (!v.is_string() || !is_uuid(v.get<std::string>()))
+            {
+                out.error = invalid;
+                return out;
+            }
+            out.fields[f.name] = v;
             break;
         case FieldType::Enum:
         {

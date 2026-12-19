@@ -1296,6 +1296,13 @@ BEGIN
            AND o.kind = 'draht' AND o.created_at < p.created_at);
 END $$;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_camp_posts_draht_day ON camp_posts(period_id, day_offset) WHERE kind = 'draht';
+-- Website (WordPress blog) publication of a Lagerdraht. wp_status: '' (never),
+-- 'pending' (running in the background), 'published' or 'failed'.
+ALTER TABLE camp_posts ADD COLUMN IF NOT EXISTS wp_post_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE camp_posts ADD COLUMN IF NOT EXISTS wp_link TEXT NOT NULL DEFAULT '';
+ALTER TABLE camp_posts ADD COLUMN IF NOT EXISTS wp_status TEXT NOT NULL DEFAULT '';
+ALTER TABLE camp_posts ADD COLUMN IF NOT EXISTS wp_error TEXT NOT NULL DEFAULT '';
+ALTER TABLE camp_posts ADD COLUMN IF NOT EXISTS wp_published_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS idx_camp_posts_camp ON camp_posts(camp_id);
 
 CREATE TABLE IF NOT EXISTS camp_post_images (
@@ -1308,3 +1315,8 @@ CREATE TABLE IF NOT EXISTS camp_post_images (
     created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_camp_post_images_post ON camp_post_images(post_id);
+-- Copy in the WordPress media library, uploaded once and reused on updates.
+ALTER TABLE camp_post_images ADD COLUMN IF NOT EXISTS wp_media_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE camp_post_images ADD COLUMN IF NOT EXISTS wp_media_url TEXT NOT NULL DEFAULT '';
+-- Preview image for the blog overview (one of the post's images); else the first gallery image.
+ALTER TABLE camp_posts ADD COLUMN IF NOT EXISTS cover_image_id UUID REFERENCES camp_post_images(id) ON DELETE SET NULL;

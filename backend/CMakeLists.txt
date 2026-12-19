@@ -66,6 +66,7 @@ set(INFRA_SOURCES
     src/infra/midata_client.cpp
     src/infra/weather_client.cpp
     src/infra/activity_import_sync.cpp
+    src/infra/camp_website_sync.cpp
 )
 
 set(DB_SOURCES
@@ -90,6 +91,7 @@ set(UTILS_SOURCES
     src/utils/program_images.cpp
     src/utils/activity_import.cpp
     src/utils/camp_validation.cpp
+    src/utils/camp_website.cpp
     src/utils/features.cpp
 )
 
@@ -188,6 +190,7 @@ if (BUILD_TESTS)
         src/utils/program_images.cpp
         src/utils/activity_import.cpp
         src/utils/camp_validation.cpp
+        src/utils/camp_website.cpp
         src/utils/features.cpp
         src/infra/auth.cpp
         src/infra/audit_actions.cpp

@@ -40,6 +40,8 @@ export function useCampPostSave() {
 		dayOffset: number;
 		title: string;
 		images: CampEditImage[];
+		/** Lagerdraht preview image (also uploaded, kept outside the galleries). */
+		cover?: CampEditImage | null;
 		blocks: (imageId: (img: CampEditImage) => string | undefined) => CampPostBlock[];
 	}): Promise<string> {
 		const uploaded = new Map<number, string>();
@@ -57,7 +59,8 @@ export function useCampPostSave() {
 			postId = created.id;
 		}
 		// 2. Upload new images.
-		const pending = opts.images.filter((img) => img.file && !img.id);
+		const all = opts.cover ? [...opts.images, opts.cover] : opts.images;
+		const pending = all.filter((img) => img.file && !img.id);
 		try {
 			for (const [n, img] of pending.entries()) {
 				progress.value = `Bild ${n + 1} von ${pending.length}…`;
@@ -69,9 +72,13 @@ export function useCampPostSave() {
 		}
 		// 3. Store title and content with the final image ids.
 		const blocks = opts.blocks(idOf);
-		await updateResource('posts', postId, { title: opts.title, blocks });
+		const patch: Record<string, unknown> = { title: opts.title, blocks };
+		const coverId = opts.cover ? idOf(opts.cover) ?? null : null;
+		if (opts.kind === 'draht') patch.cover_image_id = coverId;
+		await updateResource('posts', postId, patch);
 		// 4. Remove images that are no longer part of the post.
 		const keep = new Set(postImageIds(blocks));
+		if (coverId) keep.add(coverId);
 		for (const img of opts.post?.images ?? []) if (!keep.has(img.id)) await deletePostImage(img.id);
 		return postId;
 	}

@@ -1,4 +1,5 @@
 #include "utils/camp_validation.hpp"
+#include "utils/camp_website.hpp"
 #include "utils/permissions.hpp"
 #include "infra/audit_actions.hpp"
 #include "test_harness.hpp"
@@ -113,6 +114,7 @@ TEST(camp_uuid_check)
 TEST(camp_routes_have_audit_labels)
 {
     ASSERT_STR_EQ(audit_action("POST", "/camps/:id/posts/:pid/images")->label, "Lagerdraht: Bild — Ausführen/Erstellen");
+    ASSERT_TRUE(audit_action("PUT", "/camps/:id/posts/:pid/website").has_value());
     auto action = audit_action("PATCH", "/camps/:id/:kind/:rid");
     ASSERT_TRUE(action.has_value());
     ASSERT_STR_EQ(action->resource_type, "camp");
@@ -162,4 +164,29 @@ TEST(camp_post_kinds_follow_instagram_limits)
     for (int i = 0; i < 31; ++i)
         tags += "#t ";
     ASSERT_TRUE(check_camp_post("instagram", "", nlohmann::json::array({{{"type", "paragraph"}, {"text", tags}}})).has_value());
+}
+
+TEST(camp_post_html_is_sanitized_for_the_website)
+{
+    ASSERT_STR_EQ(sanitize_camp_post_html("<h3 class=\"x\">Log</h3><p onclick=\"a()\">Hi <b>du</b><script>alert(1)</script></p>"),
+                  "<h3>Log</h3><p>Hi <b>du</b></p>");
+    ASSERT_STR_EQ(sanitize_camp_post_html("<a href=\"javascript:x\">a</a><a href='https://pfadi.ch/?a=1&b=2'>b</a>"),
+                  "<a>a</a><a href=\"https://pfadi.ch/?a=1&amp;b=2\">b</a>");
+    ASSERT_STR_EQ(sanitize_camp_post_html("1 < 2 <!-- x --><img src=x onerror=y><STYLE>p{}</style>ok"), "1 &lt; 2 ok");
+}
+
+TEST(camp_post_wp_html_builds_galleries)
+{
+    auto blocks = nlohmann::json::array({
+        {{"type", "text"}, {"html", "<p>Hallo</p>"}},
+        {{"type", "list"}, {"items", {"**Standort:** See"}}},
+        {{"type", "images"}, {"image_ids", {"a", "missing"}}},
+    });
+    std::map<std::string, CampWpMediaRef> media{{"a", {"12", "https://site/b.jpg"}}};
+    const std::string html = camp_post_wp_html(blocks, media);
+    ASSERT_TRUE(html.find("<p>Hallo</p>") != std::string::npos);
+    ASSERT_TRUE(html.find("<li><strong>Standort:</strong> See</li>") != std::string::npos);
+    ASSERT_TRUE(html.find("<!-- wp:gallery") != std::string::npos);
+    ASSERT_TRUE(html.find("wp-image-12") != std::string::npos);
+    ASSERT_TRUE(camp_post_wp_html(nlohmann::json::array({{{"type", "images"}, {"image_ids", {"missing"}}}}), media).empty());
 }

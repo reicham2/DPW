@@ -27,8 +27,9 @@ export function postImageIds(blocks: readonly CampPostBlock[]): string[] {
 }
 
 /** First image of a post, shown as its cover in the overview. */
-export function postCoverId(post: Pick<CampPost, 'blocks' | 'images'>): string | null {
+export function postCoverId(post: Pick<CampPost, 'blocks' | 'images' | 'cover_image_id'>): string | null {
 	const known = new Set(post.images.map((i) => i.id));
+	if (post.cover_image_id && known.has(post.cover_image_id)) return post.cover_image_id;
 	return postImageIds(post.blocks).find((id) => known.has(id)) ?? null;
 }
 

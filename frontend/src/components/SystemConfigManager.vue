@@ -206,6 +206,14 @@ const settingMeta: Record<string, SettingMeta> = {
     fieldType: 'password',
     order: 42,
   },
+  'wp.blog_category': {
+    title: 'Blog-Kategorie (Lagerdraht)',
+    hint: 'WordPress-Kategorie fuer veroeffentlichte Lagerdraht-Beitraege; wird angelegt, falls sie fehlt',
+    category: 'Wordpress Veroeffentlichung',
+    categoryOrder: 40,
+    fieldType: 'text',
+    order: 43,
+  },
   'push.vapid_subject': {
     title: 'Web Push Kontakt',
     hint: 'E-Mail wird als mailto:-Kontakt fuer VAPID verwendet',

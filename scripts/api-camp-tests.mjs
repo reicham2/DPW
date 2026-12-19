@@ -135,6 +135,22 @@ test('camp roles, program, team and material', async () => {
 		expectStatus(await call('stufenleiter', 'POST', `/camps/${campId}/posts/${insta.id}/images`, {
 			filename: 'b11.png', content_type: 'image/png', data: png,
 		}), 409);
+		// Website (WordPress blog): only with DPW_CAMP_WP_TESTS=1 and a WordPress (or mock) behind the backend.
+		if (process.env.DPW_CAMP_WP_TESTS === '1') {
+			expectStatus(await call('stufenleiter', 'PUT', `/camps/${campId}/posts/${insta.id}/website`, {}), 400);
+			expectStatus(await call('leiterPfadi', 'PUT', `/camps/${campId}/posts/${post.id}/website`, {}), 403);
+			expectStatus(await call('stufenleiter', 'PUT', `/camps/${campId}/posts/${post.id}/website`, {}), 200);
+			let published;
+			for (let i = 0; i < 40 && published?.wp_status !== 'published'; i++) {
+				await new Promise((r) => setTimeout(r, 250));
+				published = expectStatus(await call('stufenleiter', 'GET', `/camps/${campId}`), 200).posts.find((p) => p.id === post.id);
+				assert.notEqual(published.wp_status, 'failed', published.wp_error);
+			}
+			assert.equal(published.wp_status, 'published');
+			assert.ok(published.wp_link);
+			expectStatus(await call('stufenleiter', 'DELETE', `/camps/${campId}/posts/${post.id}/website`), 204);
+			assert.equal(expectStatus(await call('stufenleiter', 'GET', `/camps/${campId}`), 200).posts.find((p) => p.id === post.id).wp_post_id, '');
+		}
 		expectStatus(await call('stufenleiter', 'DELETE', `/camps/${campId}/posts/${insta.id}`), 204);
 		expectStatus(await call('stufenleiter', 'DELETE', `/camps/${campId}/posts/${post.id}`), 204);
 

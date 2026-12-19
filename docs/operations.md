@@ -1011,7 +1011,25 @@ beim Anzeigen bereinigt. Dazu kommen beliebig viele Instagram-Posts
 10 Bilder, mit Vorschau, «Caption kopieren» und Bilder-Download. Ein Lagerdraht
 hat bis zu 30 Bilder (PNG, JPEG, GIF oder WebP bis 10 MiB, wie Programmbilder).
 Bilder liegen in der Datenbank und sind nur mit Zugriff auf das Lager abrufbar;
-Gäste lesen mit.
+Gäste lesen mit. Der Lagerdraht hat ein optionales Vorschaubild
+(`cover_image_id`, sonst das erste Galeriebild).
+
+**Lagerdraht auf der Webseite.** Ist die WordPress-Anbindung konfiguriert und
+die Website-Veröffentlichung eingeschaltet, veröffentlicht das Lagerteam einen
+Lagerdraht mit **Auf Webseite veröffentlichen** sofort als WordPress-Beitrag in
+der Kategorie aus **Admin > System > Blog-Kategorie** (`wp.blog_category`,
+Standard «Blog», wird bei Bedarf angelegt). Titel und Vorschaubild
+(`featured_media`) kommen aus dem Lagerdraht, Bilder werden einmal in die
+Mediathek geladen und als Galerie eingebunden; der Text wird serverseitig auf die
+Tags des Editors reduziert ([camp_website.cpp](../backend/src/utils/camp_website.cpp)).
+Die Übertragung läuft im Hintergrund mit eigener Datenbankverbindung
+(`camp_posts.wp_status`: `pending`, `published` oder `failed` mit `wp_error`).
+Nach Änderungen zeigt DPWeb «Änderungen fehlen noch»; **Webseite aktualisieren**
+überschreibt denselben Beitrag (wurde er in WordPress gelöscht, entsteht ein
+neuer). **Entfernen** und das Löschen des Lagerdrahts verschieben den Beitrag in
+den WordPress-Papierkorb. Endpunkte: `PUT`/`DELETE /camps/:id/posts/:pid/website`.
+Direktes Posten auf Instagram/Facebook ist vorbereitet, aber noch nicht
+angebunden; die Oberfläche zeigt «Noch nicht verfügbar».
 
 
 **Live-Updates und Audit.** Änderungen senden `camp_changed` per WebSocket an

@@ -189,3 +189,6 @@ void handle_patch_camp_resource(HttpRes *res, HttpReq *req, Database &db, WebSoc
 void handle_delete_camp_resource(HttpRes *res, HttpReq *req, Database &db, WebSocketManager &wm);
 void handle_post_camp_post_image(HttpRes *res, HttpReq *req, Database &db, WebSocketManager &wm);
 void handle_get_camp_post_image(HttpRes *res, HttpReq *req, Database &db);
+class CampWebsiteSync;
+void handle_put_camp_post_website(HttpRes *res, HttpReq *req, Database &db, WebSocketManager &wm, CampWebsiteSync &sync);
+void handle_delete_camp_post_website(HttpRes *res, HttpReq *req, Database &db, WebSocketManager &wm);

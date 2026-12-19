@@ -40,3 +40,30 @@ std::optional<WpEventResult> wp_update_event(const std::string &wp_id,
 
 // Delete an EventON event by WordPress post ID. Returns true on success.
 bool wp_delete_event(const std::string &wp_id, Database &db);
+
+// ── Blog posts (Lagerdraht) ─────────────────────────────────────────────────
+
+struct WpMedia
+{
+    std::string id;  // WordPress attachment ID
+    std::string url; // public URL of the full-size image
+};
+
+// Uploads an image to the media library.
+std::optional<WpMedia> wp_upload_media(const std::vector<uint8_t> &data, const std::string &filename,
+                                       const std::string &content_type, Database &db, std::string &error);
+
+struct WpPost
+{
+    std::string id;
+    std::string link; // public URL of the post
+};
+
+// Creates (empty wp_id) or updates a published blog post in the category with
+// that name (created if missing). featured_media may be empty.
+std::optional<WpPost> wp_save_post(const std::string &wp_id, const std::string &title,
+                                   const std::string &content_html, const std::string &category,
+                                   const std::string &featured_media, Database &db, std::string &error);
+
+// Moves a blog post to the WordPress trash. Returns true on success or if it is already gone.
+bool wp_delete_post(const std::string &wp_id, Database &db);
