@@ -1264,18 +1264,21 @@ CREATE TABLE IF NOT EXISTS camp_material_items (
 );
 CREATE INDEX IF NOT EXISTS idx_camp_material_items_camp ON camp_material_items(camp_id);
 
--- Lagerbericht: posts per camp day (title, text, images), e.g. for parents.
+-- Lagerdraht: posts per camp day (title, content blocks, images), e.g. for parents.
 CREATE TABLE IF NOT EXISTS camp_posts (
     id         UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     camp_id    UUID        NOT NULL REFERENCES camps(id) ON DELETE CASCADE,
     period_id  UUID        NOT NULL REFERENCES camp_periods(id) ON DELETE CASCADE,
     day_offset INTEGER     NOT NULL CHECK (day_offset >= 0),
     title      TEXT        NOT NULL,
-    body       TEXT        NOT NULL DEFAULT '',
+    -- [{type: paragraph|heading|quote, text} | {type: list, items} | {type: images, image_ids}]
+    blocks     JSONB       NOT NULL DEFAULT '[]'::jsonb,
     created_by UUID        REFERENCES users(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+-- Early test databases created camp_posts with a plain-text body instead of blocks.
+ALTER TABLE camp_posts ADD COLUMN IF NOT EXISTS blocks JSONB NOT NULL DEFAULT '[]'::jsonb;
 CREATE INDEX IF NOT EXISTS idx_camp_posts_camp ON camp_posts(camp_id);
 
 CREATE TABLE IF NOT EXISTS camp_post_images (

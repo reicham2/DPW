@@ -999,10 +999,14 @@ und die Listen *Packliste* und *Einkauf*. Löschen eines Lagers löscht alle
 zugehörigen Daten; eine Blockart in Gebrauch lässt sich nicht löschen.
 Bestehende DPWeb-Daten werden nicht verändert.
 
-**Lagerbericht.** Pro Tag eines Lagerabschnitts erfassen Lagerleitung und
-Leiter\*innen Beiträge mit Titel, Text und bis zu 30 Bildern (PNG, JPEG, GIF
-oder WebP bis 10 MiB, wie Programmbilder). Bilder liegen in der Datenbank und
-sind nur mit Zugriff auf das Lager abrufbar; Gäste lesen mit.
+**Lagerdraht.** Pro Tag eines Lagerabschnitts erfassen Lagerleitung und
+Leiter\*innen Beiträge mit Titel und einer Folge von Bausteinen: Text (mit
+`**fett**` und `*kursiv*`), Zwischentitel, Aufzählung, Zitat und Bildergalerie
+(Spalte `camp_posts.blocks`, JSON). Ein Beitrag hat bis zu 200 Bausteine und 30
+Bilder (PNG, JPEG, GIF oder WebP bis 10 MiB, wie Programmbilder). Bilder liegen
+in der Datenbank und sind nur mit Zugriff auf das Lager abrufbar; Gäste lesen
+mit. Die Übersicht zeigt Beiträge pro Tag oder alle mit Titelbild.
+
 
 **Live-Updates und Audit.** Änderungen senden `camp_changed` per WebSocket an
 Team, Stufe und Administratoren; offene Lager laden neu. Alle Änderungen

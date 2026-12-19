@@ -597,7 +597,7 @@ export interface CampFull {
 	day_responsibles: CampDayResponsible[];
 	material_lists: CampMaterialList[];
 	material_items: CampMaterialItem[];
-	/** Lagerbericht; missing on servers before the feature. */
+	/** Lagerdraht; missing on servers before the feature. */
 	posts?: CampPost[];
 }
 
@@ -606,14 +606,20 @@ export interface CampPostImage {
 	filename: string;
 }
 
-/** Lagerbericht: one post (title, text, images) for a day of a period. */
+/** A content block of a Lagerdraht post. Text allows **fett** and *kursiv*. */
+export type CampPostBlock =
+	| { type: 'paragraph' | 'heading' | 'quote'; text: string }
+	| { type: 'list'; items: string[] }
+	| { type: 'images'; image_ids: string[] };
+
+/** Lagerdraht: one post (title, content blocks, images) for a day of a period. */
 export interface CampPost {
 	id: string;
 	camp_id: string;
 	period_id: string;
 	day_offset: number;
 	title: string;
-	body: string;
+	blocks: CampPostBlock[];
 	created_by: string | null;
 	author_name: string | null;
 	created_at: string;

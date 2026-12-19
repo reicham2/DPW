@@ -111,7 +111,7 @@ function deleteResource(kind: CampResourceKind, id: string) {
 
 const addMember = (userId: string, role: CampRole) =>
 	mutate(campPath(requireCampId(), '/members'), 'POST', { user_id: userId, role });
-/** Uploads one image to a Lagerbericht post (same formats and size as program images). */
+/** Uploads one image to a Lagerdraht post (same formats and size as program images). */
 async function uploadPostImage(postId: string, file: File) {
 	const bytes = new Uint8Array(await file.arrayBuffer());
 	let binary = '';

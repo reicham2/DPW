@@ -32,7 +32,7 @@
       <CampPicasso v-else-if="activeTab === 'program'" />
       <CampActivityList v-else-if="activeTab === 'activities'" />
       <CampMaterial v-else-if="activeTab === 'material'" />
-      <CampReport v-else-if="activeTab === 'report'" />
+      <CampLagerdraht v-else-if="activeTab === 'lagerdraht'" />
       <CampAdmin v-else-if="activeTab === 'admin'" />
     </div>
   </template>
@@ -47,7 +47,7 @@ import ErrorAlert from '../../components/ErrorAlert.vue'
 import DepartmentBadge from '../../components/DepartmentBadge.vue'
 import CampPicasso from '../../components/camp/CampPicasso.vue'
 import CampActivityList from '../../components/camp/CampActivityList.vue'
-import CampReport from '../../components/camp/CampReport.vue'
+import CampLagerdraht from '../../components/camp/CampLagerdraht.vue'
 import CampActivityDetail from '../../components/camp/CampActivityDetail.vue'
 import CampMaterial from '../../components/camp/CampMaterial.vue'
 import CampAdmin from '../../components/camp/CampAdmin.vue'
@@ -72,7 +72,7 @@ const tabs = [
   { key: 'program', label: 'Programm', icon: CalendarRange },
   { key: 'activities', label: 'Blöcke', icon: ListChecks },
   { key: 'material', label: 'Material', icon: Package },
-  { key: 'report', label: 'Lagerbericht', icon: BookImage },
+  { key: 'lagerdraht', label: 'Lagerdraht', icon: BookImage },
   { key: 'admin', label: 'Einstellungen', icon: Settings },
 ]
 

@@ -112,7 +112,7 @@ TEST(camp_uuid_check)
 
 TEST(camp_routes_have_audit_labels)
 {
-    ASSERT_STR_EQ(audit_action("POST", "/camps/:id/posts/:pid/images")->label, "Lagerbericht: Bild — Ausführen/Erstellen");
+    ASSERT_STR_EQ(audit_action("POST", "/camps/:id/posts/:pid/images")->label, "Lagerdraht: Bild — Ausführen/Erstellen");
     auto action = audit_action("PATCH", "/camps/:id/:kind/:rid");
     ASSERT_TRUE(action.has_value());
     ASSERT_STR_EQ(action->resource_type, "camp");
@@ -127,9 +127,16 @@ TEST(camp_posts_are_validated)
     ASSERT_TRUE(r->level == CampLevel::Edit);
     auto missing = validate_camp_fields("posts", nlohmann::json{{"title", "Tag 1"}}, true);
     ASSERT_TRUE(missing.error.has_value());
-    auto ok = validate_camp_fields("posts", nlohmann::json{{"title", "Tag 1"}, {"body", "Es war toll"},
+    auto ok = validate_camp_fields("posts", nlohmann::json{{"title", "Tag 1"},
+        {"blocks", nlohmann::json::array({{{"type", "paragraph"}, {"text", "Es war **toll**"}},
+                                          {{"type", "list"}, {"items", {"a", "b"}}},
+                                          {{"type", "images"}, {"image_ids", {"00000000-0000-0000-0000-000000000002"}}}})},
         {"period_id", "00000000-0000-0000-0000-000000000001"}, {"day_offset", 0}}, true);
     ASSERT_FALSE(ok.error.has_value());
     ASSERT_EQ(ok.refs.size(), static_cast<size_t>(1));
     ASSERT_FALSE(camp_resource("post-images").has_value());
+    auto bad = validate_camp_fields("posts", nlohmann::json{{"blocks", nlohmann::json::array({{{"type", "video"}}})}}, false);
+    ASSERT_TRUE(bad.error.has_value());
+    auto bad_ids = validate_camp_fields("posts", nlohmann::json{{"blocks", nlohmann::json::array({{{"type", "images"}, {"image_ids", {"x"}}}})}}, false);
+    ASSERT_TRUE(bad_ids.error.has_value());
 }

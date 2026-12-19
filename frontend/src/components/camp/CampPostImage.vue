@@ -8,7 +8,7 @@
 import { onUnmounted, ref, watch } from 'vue'
 import { apiFetch } from '../../composables/useApi'
 
-/** Loads a Lagerbericht image with the user's login (img src cannot send it). */
+/** Loads a Lagerdraht image with the user's login (img src cannot send it). */
 const props = defineProps<{ campId: string; imageId: string; alt: string }>()
 
 const url = ref('')

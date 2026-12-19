@@ -415,7 +415,7 @@ std::vector<std::string> Database::camp_audience_user_ids(const std::string &cam
     return ids;
 }
 
-// ---- Lagerbericht images -----------------------------------------------------
+// ---- Lagerdraht images -----------------------------------------------------
 
 std::optional<nlohmann::json> Database::add_camp_post_image(const std::string &camp_id, const std::string &post_id,
                                                            const std::string &filename,

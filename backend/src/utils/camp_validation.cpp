@@ -17,6 +17,7 @@ namespace
         Ref,
         Enum,
         Storyboard,
+        PostBlocks,
     };
 
     struct Field
@@ -92,7 +93,7 @@ namespace
                 {"period_id", FieldType::Ref, true, false, 0, "camp_periods", {}, "Lagerabschnitt"},
                 {"day_offset", FieldType::Int, true, false, 0, nullptr, {}, "Tag"},
                 {"title", FieldType::Text, true, false, 200, nullptr, {}, "Titel"},
-                {"body", FieldType::Text, false, false, 50000, nullptr, {}, "Text"},
+                {"blocks", FieldType::PostBlocks, false, false, 0, nullptr, {}, "Inhalt"},
             }},
         };
         return s;
@@ -131,6 +132,56 @@ namespace
                 if (row.contains(key) && row[key].get<std::string>().size() > 20000)
                     return "Programmzeile ist zu lang";
             }
+        }
+        return std::nullopt;
+    }
+
+    bool is_uuid_like(const std::string &v)
+    {
+        static const std::regex re("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
+        return std::regex_match(v, re);
+    }
+
+    // Lagerdraht content: a list of blocks (text, heading, list, quote, images).
+    std::optional<std::string> check_post_blocks(const nlohmann::json &v)
+    {
+        if (!v.is_array() || v.size() > 200)
+            return "Inhalt muss eine Liste mit höchstens 200 Bausteinen sein";
+        size_t total = 0;
+        for (const auto &b : v)
+        {
+            if (!b.is_object() || !b.contains("type") || !b["type"].is_string())
+                return "Ungültiger Baustein";
+            const std::string type = b["type"].get<std::string>();
+            if (type == "paragraph" || type == "heading" || type == "quote")
+            {
+                if (!b.contains("text") || !b["text"].is_string())
+                    return "Ungültiger Textbaustein";
+                total += b["text"].get<std::string>().size();
+            }
+            else if (type == "list")
+            {
+                if (!b.contains("items") || !b["items"].is_array() || b["items"].size() > 100)
+                    return "Ungültige Liste";
+                for (const auto &item : b["items"])
+                {
+                    if (!item.is_string())
+                        return "Ungültige Liste";
+                    total += item.get<std::string>().size();
+                }
+            }
+            else if (type == "images")
+            {
+                if (!b.contains("image_ids") || !b["image_ids"].is_array() || b["image_ids"].size() > 30)
+                    return "Ungültige Bildergalerie";
+                for (const auto &id : b["image_ids"])
+                    if (!id.is_string() || !is_uuid_like(id.get<std::string>()))
+                        return "Ungültige Bildergalerie";
+            }
+            else
+                return "Unbekannter Baustein";
+            if (total > 100000)
+                return "Der Beitrag ist zu lang";
         }
         return std::nullopt;
     }
@@ -327,6 +378,14 @@ CampValidation validate_camp_fields(const std::string &kind, const nlohmann::jso
         }
         case FieldType::Storyboard:
             if (auto err = check_storyboard(v))
+            {
+                out.error = *err;
+                return out;
+            }
+            out.fields[f.name] = v.dump();
+            break;
+        case FieldType::PostBlocks:
+            if (auto err = check_post_blocks(v))
             {
                 out.error = *err;
                 return out;

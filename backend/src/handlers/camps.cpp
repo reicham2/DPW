@@ -125,7 +125,7 @@ namespace
         return std::nullopt;
     }
 
-    // Lagerbericht posts belong to one day of a period.
+    // Lagerdraht posts belong to one day of a period.
     std::optional<std::string> check_post_day(Database &db, const std::string &camp_id, const nlohmann::json &post)
     {
         auto period = db.camp_get_row("camp_periods", camp_id, post.value("period_id", ""));
@@ -684,7 +684,7 @@ void handle_delete_camp_resource(HttpRes *res, HttpReq *req, Database &db, WebSo
     }
 }
 
-// ---- Lagerbericht images ------------------------------------------------------
+// ---- Lagerdraht images ------------------------------------------------------
 // POST /camps/:id/posts/:pid/images   {filename, content_type, data (base64)}
 // GET  /camps/:id/post-images/:iid    image bytes (camp readers)
 // DELETE goes through /camps/:id/post-images/:iid (handle_delete_camp_resource).

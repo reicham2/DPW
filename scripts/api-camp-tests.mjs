@@ -74,10 +74,11 @@ test('camp roles, program, team and material', async () => {
 			end_offset: 10,
 		}), 400);
 
-		// Lagerbericht: posts per day with images; guests read them.
+		// Lagerdraht: posts per day with content blocks and images; guests read them.
 		const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 		const post = expectStatus(await call('stufenleiter', 'POST', `/camps/${campId}/posts`, {
-			period_id: periodId, day_offset: 1, title: 'Tag 2', body: 'Heute haben wir gebaut.',
+			period_id: periodId, day_offset: 1, title: 'Tag 2',
+			blocks: [{ type: 'heading', text: 'Logbuch' }, { type: 'paragraph', text: 'Heute haben wir **gebaut**.' }],
 		}), 201);
 		assert.equal(post.created_by, ids.stufenleiter);
 		expectStatus(await call('stufenleiter', 'POST', `/camps/${campId}/posts`, {
@@ -100,6 +101,11 @@ test('camp roles, program, team and material', async () => {
 		const withPost = expectStatus(await call('leiterPfadi', 'GET', `/camps/${campId}`), 200);
 		assert.equal(withPost.posts[0].images[0].id, image.id);
 		assert.equal(withPost.posts[0].author_name.length > 0, true);
+		expectStatus(await call('stufenleiter', 'PATCH', `/camps/${campId}/posts/${post.id}`, {
+			blocks: [...post.blocks, { type: 'images', image_ids: [image.id] }],
+		}), 200);
+		expectStatus(await call('stufenleiter', 'PATCH', `/camps/${campId}/posts/${post.id}`, { blocks: [{ type: 'video' }] }), 400);
+		assert.equal(expectStatus(await call('leiterPfadi', 'GET', `/camps/${campId}`), 200).posts[0].blocks[2].image_ids[0], image.id);
 		expectStatus(await call('leiterPfadi', 'DELETE', `/camps/${campId}/post-images/${image.id}`), 403);
 		expectStatus(await call('stufenleiter', 'DELETE', `/camps/${campId}/post-images/${image.id}`), 204);
 		expectStatus(await call('stufenleiter', 'PATCH', `/camps/${campId}/posts/${post.id}`, { day_offset: 50 }), 400);

@@ -43,7 +43,7 @@ export const router = createRouter({
 		// Camp planning (Lager) under /camp; admins can switch it off.
 		{ path: '/camp', component: () => import('../pages/camp/CampListPage.vue'), meta: { feature: 'camp' } },
 		{ path: '/camp/:campId/activity/:activityId', component: () => import('../pages/camp/CampPage.vue'), meta: { feature: 'camp' } },
-		{ path: '/camp/:campId/:tab(program|activities|material|report|admin)?', component: () => import('../pages/camp/CampPage.vue'), meta: { feature: 'camp' } },
+		{ path: '/camp/:campId/:tab(program|activities|material|lagerdraht|admin)?', component: () => import('../pages/camp/CampPage.vue'), meta: { feature: 'camp' } },
 		// Public form page — no auth required
 		{ path: '/forms/:slug', component: FormPublicPage, meta: { public: true } },
 		// Public shared activity — no auth required

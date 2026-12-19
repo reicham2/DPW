@@ -468,7 +468,7 @@ public:
     bool upsert_camp_member(const std::string &camp_id, const std::string &user_id, const std::string &role);
     // Adds every user of a department who is not in the team yet; returns how many
     // were added, or -1 when the department does not exist.
-    // Lagerbericht images (bytes stay out of get_camp_full).
+    // Lagerdraht images (bytes stay out of get_camp_full).
     std::optional<nlohmann::json> add_camp_post_image(const std::string &camp_id, const std::string &post_id,
                                                       const std::string &filename, const std::string &content_type,
                                                       const std::string &data_base64);
