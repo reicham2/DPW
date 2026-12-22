@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { after, before, test } from 'node:test';
 
 // Camp planning API: per-camp roles, validation and team rules.
 // Uses the users from db/seed.sql: Stufenleiter (Pfadi), Leiter Eins (Pfadi), Leiter Zwei (Wölfe).
@@ -34,6 +34,16 @@ function expectStatus(result, status) {
 	assert.equal(result.status, status, result.text);
 	return result.json;
 }
+
+// The camp feature defaults to «Nur Admins»; these tests need it for everyone.
+let previousCampMode;
+before(async () => {
+	previousCampMode = expectStatus(await call('admin', 'GET', '/setup/auth-config'), 200).features.camp;
+	expectStatus(await call('admin', 'PUT', '/admin/features', { camp: true }), 200);
+});
+after(async () => {
+	if (previousCampMode !== undefined) await call('admin', 'PUT', '/admin/features', { camp: previousCampMode });
+});
 
 test('camp roles, program, team and material', async () => {
 	const full = expectStatus(await call('stufenleiter', 'POST', '/camps', {

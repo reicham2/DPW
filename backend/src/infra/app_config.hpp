@@ -87,14 +87,25 @@ namespace app_config
     inline constexpr const char *kFeatureSharing = "features.sharing";
     inline constexpr const char *kFeatureCamp = "features.camp";
 
+    // Stored feature value, or the definition's default when an admin never saved one.
+    inline std::optional<std::string> feature_value(Database &db, const std::string &setting_key)
+    {
+        if (auto v = get(db, setting_key))
+            return v;
+        for (const auto &def : definitions())
+            if (setting_key == def.key && def.default_value)
+                return std::string(def.default_value);
+        return std::nullopt;
+    }
+
     // True unless the admin switched the feature setting off (admin-only counts as on).
     inline bool feature_enabled(Database &db, const std::string &setting_key)
     {
-        return feature_value_enabled(get(db, setting_key));
+        return feature_value_enabled(feature_value(db, setting_key));
     }
 
     inline FeatureMode feature_mode(Database &db, const std::string &setting_key)
     {
-        return feature_mode_from_value(get(db, setting_key));
+        return feature_mode_from_value(feature_value(db, setting_key));
     }
 }

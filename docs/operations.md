@@ -631,7 +631,8 @@ Admins** oder **Aus**. «Nur Admins» eignet sich zum Ausprobieren: nur
 Systemadministratoren sehen und nutzen die Funktion, alle anderen erhalten `403`.
 Benachrichtigungen per Mail kennen nur «Für alle» und «Aus». Standardmässig ist
 alles für alle freigegeben, bestehende Installationen verhalten sich nach dem
-Update also unverändert. Gespeichert wird pro Funktion als `app_settings`-Eintrag
+Update also unverändert; einzig die neue Lagerplanung (`camp`) steht auf «Nur
+Admins», bis ein Systemadministrator sie freigibt. Gespeichert wird pro Funktion als `app_settings`-Eintrag
 `features.<id>` (`true`, `admin` oder `false`; die API liefert `true`, `"admin"`
 oder `false`); andere offene Browser übernehmen Änderungen sofort per WebSocket.
 
@@ -979,8 +980,9 @@ Die Lagerplanung ist Teil desselben Frontends und Backends
 es braucht weder DNS-Eintrag noch zusätzliche Redirect-URI. Der Pfeil neben dem
 Titel öffnet ein Menü mit **DPWeb** und **Lager**; in der Lagerplanung heisst
 der Titel «Lager» ([AppSwitcher.vue](../frontend/src/components/AppSwitcher.vue)).
-Systemadministratoren schalten die Lagerplanung unter
-[Funktionen](#funktionen-ein--und-ausschalten) (`camp`) aus. Eine eigene
+Standardmässig ist die Lagerplanung nur für Systemadministratoren sichtbar;
+unter [Funktionen](#funktionen-ein--und-ausschalten) (`camp`) geben sie sie für
+alle frei oder schalten sie aus. Eine eigene
 Subdomain ist für später vorgesehen.
 
 **Rechte.** Pro Lager gibt es die Rollen *Lagerleitung* (alles inkl.

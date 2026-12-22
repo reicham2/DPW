@@ -229,8 +229,9 @@ Lagerabschnitten, Grobprogramm (Picasso) mit verschiebbaren Blöcken,
 Blockarten und Status, Blöcke mit Rotem Faden, Sicherheitskonzept, Programm und
 Material, Tagesverantwortliche, Materiallisten, einem Lagerdraht pro Tag (Text und Bildergalerien) mit
 Instagram-Posts und einem Team aus DPWeb-Benutzern.
-Sie läuft unter `/camp` auf demselben Host und lässt sich unter
-**Admin > System > Funktionen** ausschalten; Details in der
+Sie läuft unter `/camp` auf demselben Host, ist standardmässig nur für Admins
+freigegeben und lässt sich unter **Admin > System > Funktionen** für alle
+freigeben oder ausschalten; Details in der
 [Betriebsreferenz](docs/operations.md#lagerplanung-camp).
 
 ## Aktivitäten bearbeiten

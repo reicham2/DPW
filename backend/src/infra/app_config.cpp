@@ -292,7 +292,7 @@ namespace app_config
             {kFeatureIdeaBox, "", "true", false, true, ValueType::FeatureMode, 0, 0},
             {kFeatureEventPublication, "", "true", false, true, ValueType::FeatureMode, 0, 0},
             {kFeatureSharing, "", "true", false, true, ValueType::FeatureMode, 0, 0},
-            {kFeatureCamp, "", "true", false, true, ValueType::FeatureMode, 0, 0},
+            {kFeatureCamp, "", "admin", false, true, ValueType::FeatureMode, 0, 0},
         };
         return defs;
     }
