@@ -39,3 +39,13 @@ bool can_manage_user_target(const UserRecord &actor, const UserRecord &target,
 // form_scope check for an activity's signup form, its responses, stats and drafts.
 bool can_manage_activity_form(const RolePermission &perm, const UserRecord &user,
                               const Activity &activity, const std::string &email);
+
+// ── Camp planning ───────────────────────────────────────────────────────────
+// Effective camp role: "manager", "member", "guest" or "" (no access).
+// Admins manage every camp; users of the camp's department may read it as guests.
+std::string camp_effective_role(const UserRecord &user,
+                                const std::optional<std::string> &member_role,
+                                const std::optional<std::string> &camp_department);
+bool camp_role_can_read(const std::string &role);
+bool camp_role_can_edit(const std::string &role);   // program, activities, material
+bool camp_role_can_manage(const std::string &role); // camp settings, periods, categories, team

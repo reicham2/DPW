@@ -588,12 +588,19 @@ nlohmann::json features_to_json(Database &db)
 {
     nlohmann::json out = nlohmann::json::object();
     for (const auto &def : feature_definitions())
-        out[def.id] = app_config::feature_enabled(db, def.setting_key);
+    {
+        // true = for everyone, "admin" = only system administrators, false = off.
+        const auto mode = app_config::feature_mode(db, def.setting_key);
+        if (mode == FeatureMode::Admin)
+            out[def.id] = "admin";
+        else
+            out[def.id] = mode == FeatureMode::All;
+    }
     return out;
 }
 
-// PUT /admin/features  {"mail": false, "forms": true, ...}
-// Only the listed features change; unknown ids or non-boolean values are rejected.
+// PUT /admin/features  {"mail": false, "forms": true, "camp": "admin", ...}
+// Only the listed features change; unknown ids or other values are rejected.
 void handle_put_admin_features(HttpRes *res, HttpReq *req, Database &db, WebSocketManager &wm)
 {
     if (!require_admin(res, req, db))
@@ -611,25 +618,30 @@ void handle_put_admin_features(HttpRes *res, HttpReq *req, Database &db, WebSock
             send_json(res, 400, R"({"error":"Bitte mindestens eine Funktion angeben"})");
             return;
         }
-        std::vector<std::pair<const FeatureDef *, bool>> changes;
+        std::vector<std::pair<const FeatureDef *, FeatureMode>> changes;
         for (auto it = j.begin(); it != j.end(); ++it) {
             const FeatureDef *def = find_feature(it.key());
             if (!def) {
                 send_json(res, 400, nlohmann::json{{"error", "Unbekannte Funktion: " + it.key()}}.dump());
                 return;
             }
-            if (!it.value().is_boolean()) {
-                send_json(res, 400, R"({"error":"Funktionen können nur mit true oder false ein- oder ausgeschaltet werden"})");
+            FeatureMode mode;
+            if (it.value().is_boolean())
+                mode = it.value().get<bool>() ? FeatureMode::All : FeatureMode::Off;
+            else if (it.value() == "admin" && def->admin_only_allowed)
+                mode = FeatureMode::Admin;
+            else {
+                send_json(res, 400, R"json({"error":"Funktionen sind für alle (true), nur für Admins (\"admin\") oder aus (false)"})json");
                 return;
             }
-            changes.emplace_back(def, it.value().get<bool>());
+            changes.emplace_back(def, mode);
         }
 
         try {
             const auto before = features_to_json(db);
-            for (const auto &[def, enabled] : changes) {
+            for (const auto &[def, mode] : changes) {
                 std::string err;
-                if (!app_config::set_from_admin(db, def->setting_key, enabled ? std::string("true") : std::string("false"), err)) {
+                if (!app_config::set_from_admin(db, def->setting_key, feature_mode_setting(mode), err)) {
                     send_json(res, 500, R"({"error":"Funktionen konnten nicht gespeichert werden"})");
                     return;
                 }

@@ -30,7 +30,7 @@ describe('FeatureTogglesPanel', () => {
     const save = wrapper.findAll('button').find((b) => b.text() === 'Speichern')!
     expect(save.attributes('disabled')).toBeDefined()
 
-    await wrapper.find('[data-testid="feature-mail"]').setValue(false)
+    await wrapper.find('[data-testid="feature-mail"]').setValue('off')
     expect(save.attributes('disabled')).toBeUndefined()
     await save.trigger('click')
     await flushPromises()
@@ -46,25 +46,48 @@ describe('FeatureTogglesPanel', () => {
   it('keeps the draft and shows the error when saving fails', async () => {
     apiFetchMock.mockResolvedValue({ ok: false, text: async () => 'Keine Berechtigung' })
     wrapper = mount(FeatureTogglesPanel)
-    await wrapper.find('[data-testid="feature-forms"]').setValue(false)
+    await wrapper.find('[data-testid="feature-forms"]').setValue('off')
     await wrapper.findAll('button').find((b) => b.text() === 'Speichern')!.trigger('click')
     await flushPromises()
 
     expect(config.FEATURES.forms).toBe(true)
     expect(wrapper.text()).toContain('Keine Berechtigung')
-    expect((wrapper.find('[data-testid="feature-forms"]').element as HTMLInputElement).checked).toBe(false)
+    expect((wrapper.find('[data-testid="feature-forms"]').element as HTMLSelectElement).value).toBe('off')
+  })
+
+  it('releases a feature for admins only', async () => {
+    apiFetchMock.mockResolvedValue({ ok: true, json: async () => ({ ...allOn(), camp: 'admin' }) })
+    wrapper = mount(FeatureTogglesPanel)
+    const notificationOptions = wrapper.find('[data-testid="feature-notification_mail"]').findAll('option').map((o) => o.text())
+    expect(notificationOptions).toEqual(['Für alle', 'Aus'])
+    await wrapper.find('[data-testid="feature-camp"]').setValue('admin')
+    await wrapper.findAll('button').find((b) => b.text() === 'Speichern')!.trigger('click')
+    await flushPromises()
+    expect(apiFetchMock).toHaveBeenCalledWith('/api/admin/features', { method: 'PUT', body: JSON.stringify({ camp: 'admin' }) })
+    expect(config.FEATURES.camp).toBe('admin')
   })
 
   it('discards local changes', async () => {
     wrapper = mount(FeatureTogglesPanel)
-    await wrapper.find('[data-testid="feature-idea_box"]').setValue(false)
+    await wrapper.find('[data-testid="feature-idea_box"]').setValue('off')
     await wrapper.findAll('button').find((b) => b.text() === 'Änderungen verwerfen')!.trigger('click')
-    expect((wrapper.find('[data-testid="feature-idea_box"]').element as HTMLInputElement).checked).toBe(true)
+    expect((wrapper.find('[data-testid="feature-idea_box"]').element as HTMLSelectElement).value).toBe('all')
     expect(apiFetchMock).not.toHaveBeenCalled()
   })
 })
 
 describe('feature flags in the runtime config', () => {
+  it('shows admin-only features to system administrators only', async () => {
+    const { isFeatureEnabled } = await import('../composables/useFeatures')
+    applyFeatureFlags({ camp: 'admin' })
+    config.FEATURE_ADMIN = false
+    expect(isFeatureEnabled('camp')).toBe(false)
+    config.FEATURE_ADMIN = true
+    expect(isFeatureEnabled('camp')).toBe(true)
+    config.FEATURE_ADMIN = false
+    applyFeatureFlags(allOn())
+  })
+
   it('hides WordPress publishing while the feature is off, even when configured', () => {
     applyFeatureFlags(allOn())
     applyRuntimeConfig({ wpPublishingEnabled: true })

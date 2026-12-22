@@ -188,3 +188,20 @@ bool can_manage_activity_form(const RolePermission &perm, const UserRecord &user
         return true;
     return false;
 }
+
+std::string camp_effective_role(const UserRecord &user,
+                                const std::optional<std::string> &member_role,
+                                const std::optional<std::string> &camp_department)
+{
+    if (is_admin(user))
+        return "manager";
+    if (member_role && (*member_role == "manager" || *member_role == "member" || *member_role == "guest"))
+        return *member_role;
+    if (camp_department && !camp_department->empty() && user.department && *user.department == *camp_department)
+        return "guest";
+    return "";
+}
+
+bool camp_role_can_read(const std::string &role) { return !role.empty(); }
+bool camp_role_can_edit(const std::string &role) { return role == "manager" || role == "member"; }
+bool camp_role_can_manage(const std::string &role) { return role == "manager"; }

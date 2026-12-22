@@ -625,12 +625,16 @@ DPW_API_BASE_URL=http://127.0.0.1:<frontend-port>/api node --test scripts/api-ma
 
 ## Funktionen ein- und ausschalten
 
-Unter **Admin > System > Funktionen** schalten Systemadministratoren (Rolle
-`admin` oder Benutzerverwaltung für alle) einzelne Funktionen für alle Benutzer
-ein oder aus. Standardmässig ist alles eingeschaltet, bestehende Installationen
-verhalten sich nach dem Update also unverändert. Gespeichert wird pro Funktion als
-`app_settings`-Eintrag `features.<id>`; andere offene Browser übernehmen
-Änderungen sofort per WebSocket.
+Unter **Admin > System > Funktionen** stellen Systemadministratoren (Rolle
+`admin` oder Benutzerverwaltung für alle) jede Funktion auf **Für alle**, **Nur
+Admins** oder **Aus**. «Nur Admins» eignet sich zum Ausprobieren: nur
+Systemadministratoren sehen und nutzen die Funktion, alle anderen erhalten `403`.
+Benachrichtigungen per Mail kennen nur «Für alle» und «Aus». Standardmässig ist
+alles für alle freigegeben, bestehende Installationen verhalten sich nach dem
+Update also unverändert; einzig die neue Lagerplanung (`camp`) steht auf «Nur
+Admins», bis ein Systemadministrator sie freigibt. Gespeichert wird pro Funktion als `app_settings`-Eintrag
+`features.<id>` (`true`, `admin` oder `false`; die API liefert `true`, `"admin"`
+oder `false`); andere offene Browser übernehmen Änderungen sofort per WebSocket.
 
 | Funktion | Wirkung wenn ausgeschaltet |
 | --- | --- |
@@ -640,9 +644,10 @@ verhalten sich nach dem Update also unverändert. Gespeichert wird pro Funktion 
 | Ideenkiste (`idea_box`) | Ideenkiste und Übernahme in Programmpunkte gesperrt |
 | Website-Veröffentlichung (`event_publication`) | Event-Vorlagen und Veröffentlichung auf WordPress gesperrt |
 | Teilen und Gastlinks (`sharing`) | Lese- und Gastlinks gesperrt, auch bereits verschickte |
+| Lagerplanung (`camp`) | Pfeil neben dem Titel verschwindet, `/camp` leitet zur Startseite, die `/camps`-API ist gesperrt |
 
 Der Server lehnt Anfragen ausgeschalteter Funktionen zentral mit `403` ab, auch
-für Admins; die Zuordnung der Routen steht in
+für Admins (bei «Nur Admins» alle ausser Systemadministratoren); die Zuordnung der Routen steht in
 [features.cpp](../backend/src/utils/features.cpp). Daten werden dabei nicht
 gelöscht und sind nach dem Einschalten wieder da. Hintergrundabgleiche (z. B.
 das Löschen eines Website-Events beim Löschen einer Aktivität oder der
@@ -964,6 +969,86 @@ wird ausschließlich über den `X-Guest-Edit-Token`-Header an die eigens
 beschränkten Endpunkte gesendet; reguläre Bearbeitungs-, Formular- und
 Veröffentlichungsendpunkte akzeptieren ihn nicht. Antworten mit Gastdaten
 werden nicht zwischengespeichert.
+
+## Lagerplanung (Camp)
+
+Die Lagerplanung ist Teil desselben Frontends und Backends
+([handlers/camps.cpp](../backend/src/handlers/camps.cpp),
+[pages/camp/](../frontend/src/pages/camp/)).
+
+**Erreichbarkeit.** Die Lagerplanung liegt unter `/camp` auf demselben Host;
+es braucht weder DNS-Eintrag noch zusätzliche Redirect-URI. Der Pfeil neben dem
+Titel öffnet ein Menü mit **DPWeb** und **Lager**; in der Lagerplanung heisst
+der Titel «Lager» ([AppSwitcher.vue](../frontend/src/components/AppSwitcher.vue)).
+Standardmässig ist die Lagerplanung nur für Systemadministratoren sichtbar;
+unter [Funktionen](#funktionen-ein--und-ausschalten) (`camp`) geben sie sie für
+alle frei oder schalten sie aus. Eine eigene
+Subdomain ist für später vorgesehen.
+
+**Rechte.** Pro Lager gibt es die Rollen *Lagerleitung* (alles inkl.
+Lagerinfos, Abschnitte, Blockarten, Status, Team, Lager löschen),
+*Leiter\*in* (Programm, Blöcke, Tagesverantwortliche, Material) und *Gast*
+(nur lesen). Wer ein Lager erstellt, wird Lagerleitung; ein Lager behält
+mindestens eine Lagerleitung. Benutzer der dem Lager zugeordneten Stufe sehen
+es als Gast, Systemadministratoren verwalten alle Lager. Die DPWeb-Rollenrechte
+gelten in der Lagerplanung nicht. Alle Prüfungen erfolgen im Backend.
+
+**Daten.** Tabellen `camps`, `camp_members`, `camp_periods`, `camp_categories`,
+`camp_progress_labels`, `camp_activities`, `camp_activity_responsibles`,
+`camp_schedule_entries`, `camp_day_responsibles`, `camp_material_lists`,
+`camp_material_items`, `camp_posts`, `camp_post_images` in
+[init.sql](../db/init.sql). Zeitpunkte von Blöcken sind
+Minuten ab Beginn des Lagerabschnitts; verschiebt man einen Abschnitt, wandern
+die Blöcke mit. Ein neues Lager erhält die Blockarten ES/LA/LP/LS, drei Status
+und die Listen *Packliste* und *Einkauf*. Löschen eines Lagers löscht alle
+zugehörigen Daten; eine Blockart in Gebrauch lässt sich nicht löschen.
+Bestehende DPWeb-Daten werden nicht verändert.
+
+**Lagerdraht.** Pro Tag eines Lagerabschnitts gibt es genau einen Lagerdraht
+(`camp_posts.kind = 'draht'`) mit Titel, Textabschnitten und Bildergalerien
+(Spalte `blocks`, JSON). Der Text wird wie die Programmbeschreibung einer
+Aktivität formatiert (fett, kursiv, Zwischentitel, Zitat, Listen, Links) und
+beim Anzeigen bereinigt. Dazu kommen beliebig viele Instagram-Posts
+(`kind = 'instagram'`): Caption bis 2200 Zeichen und 30 Hashtags, Karussell bis
+10 Bilder, mit Vorschau, «Caption kopieren» und Bilder-Download. Ein Lagerdraht
+hat bis zu 30 Bilder (PNG, JPEG, GIF oder WebP bis 10 MiB, wie Programmbilder).
+Bilder liegen in der Datenbank und sind nur mit Zugriff auf das Lager abrufbar;
+Gäste lesen mit. Der Lagerdraht hat ein optionales Vorschaubild
+(`cover_image_id`, sonst das erste Galeriebild).
+
+**Lagerdraht auf der Website.** Ist die WordPress-Anbindung konfiguriert und
+die Website-Veröffentlichung eingeschaltet, veröffentlicht das Lagerteam einen
+Lagerdraht mit **Veröffentlichen** (gleiche Begriffe und Icons wie bei
+Aktivitäten) sofort als WordPress-Beitrag in
+der Kategorie aus **Admin > System > Lagerdraht-Kategorie** (`wp.blog_category`,
+Standard «Lagerdraht», wird bei Bedarf angelegt). Titel und Vorschaubild
+(`featured_media`) kommen aus dem Lagerdraht, Bilder werden einmal in die
+Mediathek geladen und als Galerie eingebunden; der Text wird serverseitig auf die
+Tags des Editors reduziert ([camp_website.cpp](../backend/src/utils/camp_website.cpp)).
+Die Übertragung läuft im Hintergrund mit eigener Datenbankverbindung
+(`camp_posts.wp_status`: `pending`, `published` oder `failed` mit `wp_error`).
+Nach Änderungen zeigt DPWeb «noch nicht aktualisiert»; **Aktualisieren**
+überschreibt denselben Beitrag (wurde er in WordPress gelöscht, entsteht ein
+neuer). **Löschen** und das Löschen des Lagerdrahts verschieben den Beitrag in
+den WordPress-Papierkorb. **Planen** veröffentlicht zeitgesteuert: DPWeb schickt den Beitrag sofort
+als geplanten WordPress-Beitrag (`status: future`, `date_gmt`), WordPress schaltet
+ihn zum gewählten Zeitpunkt selbst frei (`camp_posts.wp_publish_at`). Bis dahin
+zeigt DPWeb «Geplant (WP)»; **Aktualisieren** behält den Zeitpunkt, **Jetzt
+veröffentlichen** schaltet sofort frei. Endpunkte: `PUT`/`DELETE
+/camps/:id/posts/:pid/website`; der `PUT`-Body `{"publish_at": "<ISO-Zeit>"}`
+plant (mindestens eine Minute in der Zukunft), `{"publish_at": null}`
+veröffentlicht sofort, ohne `publish_at` bleibt ein geplanter Zeitpunkt.
+Direktes Posten auf Instagram/Facebook ist vorbereitet, aber noch nicht
+angebunden; die Oberfläche zeigt «Noch nicht verfügbar».
+
+
+**Live-Updates und Audit.** Änderungen senden `camp_changed` per WebSocket an
+Team, Stufe und Administratoren; offene Lager laden neu. Alle Änderungen
+erscheinen im Audit Log als *Lager…*.
+
+**Noch nicht enthalten** (gegenüber eCamp): PDF-Druck, Einladungen per Mail an
+Personen ohne DPWeb-Konto, Checklisten (J+S), Kommentare, Kopieren von Lagern
+und Vorlagen.
 
 ## Redis Cache (optional)
 

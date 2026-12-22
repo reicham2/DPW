@@ -337,3 +337,171 @@ bool wp_delete_event(const std::string &wp_id, Database &db)
         return false;
     }
 }
+
+// ── blog posts ──────────────────────────────────────────────────────────────
+
+namespace
+{
+    std::string short_error(long status, const std::string &resp)
+    {
+        auto j = nlohmann::json::parse(resp, nullptr, false);
+        if (j.is_object() && j.contains("message") && j["message"].is_string())
+            return "WordPress: " + j["message"].get<std::string>();
+        return "WordPress antwortet mit HTTP " + std::to_string(status);
+    }
+
+    std::string escape_url(const std::string &value)
+    {
+        CURL *curl = curl_easy_init();
+        char *esc = curl_easy_escape(curl, value.c_str(), static_cast<int>(value.size()));
+        std::string out = esc ? esc : "";
+        curl_free(esc);
+        curl_easy_cleanup(curl);
+        return out;
+    }
+
+    // Category ID by exact name, created when missing; 0 on failure.
+    int find_or_create_category(const WpConfig &cfg, const std::string &name, std::string &error)
+    {
+        if (name.empty())
+            return 0;
+        auto [status, resp] = wp_request("GET", cfg.url + "/wp-json/wp/v2/categories?per_page=100&search=" + escape_url(name), cfg.auth, "");
+        if (status == 200)
+        {
+            auto arr = nlohmann::json::parse(resp, nullptr, false);
+            if (arr.is_array())
+                for (const auto &term : arr)
+                    if (term.value("name", "") == name && term.contains("id"))
+                        return term["id"].get<int>();
+        }
+        auto [cstatus, cresp] = wp_request("POST", cfg.url + "/wp-json/wp/v2/categories", cfg.auth, nlohmann::json{{"name", name}}.dump());
+        auto j = nlohmann::json::parse(cresp, nullptr, false);
+        if (cstatus >= 200 && cstatus < 300 && j.is_object() && j.contains("id"))
+            return j["id"].get<int>();
+        // WordPress answers term_exists with the existing ID.
+        if (j.is_object() && j.contains("data") && j["data"].is_object() && j["data"].contains("term_id"))
+            return j["data"]["term_id"].get<int>();
+        error = "Kategorie «" + name + "» konnte nicht angelegt werden (" + short_error(cstatus, cresp) + ")";
+        return 0;
+    }
+}
+
+std::optional<WpMedia> wp_upload_media(const std::vector<uint8_t> &data, const std::string &filename,
+                                       const std::string &content_type, Database &db, std::string &error)
+{
+    auto cfg = get_wp_config(db);
+    if (!cfg)
+    {
+        error = "Die WordPress-Anbindung ist nicht konfiguriert";
+        return std::nullopt;
+    }
+    std::string safe_name;
+    for (char c : filename)
+        safe_name += (std::isalnum(static_cast<unsigned char>(c)) || c == '.' || c == '-' || c == '_') ? c : '_';
+    if (safe_name.empty())
+        safe_name = "bild";
+
+    std::string response;
+    CURL *curl = curl_easy_init();
+    if (!curl)
+        throw std::runtime_error("curl_easy_init failed");
+    struct curl_slist *headers = nullptr;
+    const std::string auth_header = "Authorization: " + cfg->auth;
+    const std::string type_header = "Content-Type: " + content_type;
+    const std::string disposition = "Content-Disposition: attachment; filename=\"" + safe_name + "\"";
+    headers = curl_slist_append(headers, auth_header.c_str());
+    headers = curl_slist_append(headers, type_header.c_str());
+    headers = curl_slist_append(headers, disposition.c_str());
+    const std::string url = cfg->url + "/wp-json/wp/v2/media";
+    curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+    curl_easy_setopt(curl, CURLOPT_POSTFIELDS, reinterpret_cast<const char *>(data.data()));
+    curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE_LARGE, static_cast<curl_off_t>(data.size()));
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, wp_write_cb);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &response);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 120L);
+    // Same certificate handling as wp_request.
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
+    const CURLcode rc = curl_easy_perform(curl);
+    long status = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+    curl_slist_free_all(headers);
+    curl_easy_cleanup(curl);
+    if (rc != CURLE_OK)
+    {
+        error = std::string("WordPress nicht erreichbar: ") + curl_easy_strerror(rc);
+        return std::nullopt;
+    }
+    auto j = nlohmann::json::parse(response, nullptr, false);
+    if (status < 200 || status >= 300 || !j.is_object() || !j.contains("id"))
+    {
+        error = "Bild " + filename + ": " + short_error(status, response);
+        return std::nullopt;
+    }
+    return WpMedia{std::to_string(j["id"].get<long>()), j.value("source_url", "")};
+}
+
+std::optional<WpPost> wp_save_post(const std::string &wp_id, const std::string &title,
+                                   const std::string &content_html, const std::string &category,
+                                   const std::string &featured_media, Database &db, std::string &error,
+                                   const std::string &date_gmt, bool scheduled)
+{
+    auto cfg = get_wp_config(db);
+    if (!cfg)
+    {
+        error = "Die WordPress-Anbindung ist nicht konfiguriert";
+        return std::nullopt;
+    }
+    try
+    {
+        // "future" lets WordPress publish the post itself at date_gmt.
+        nlohmann::json body = {{"title", title}, {"content", content_html}, {"status", scheduled ? "future" : "publish"}};
+        if (!date_gmt.empty())
+            body["date_gmt"] = date_gmt;
+        if (const int cat = find_or_create_category(*cfg, category, error); cat > 0)
+            body["categories"] = nlohmann::json::array({cat});
+        else if (!error.empty())
+            return std::nullopt;
+        body["featured_media"] = featured_media.empty() ? 0L : std::stol(featured_media);
+
+        std::string url = cfg->url + "/wp-json/wp/v2/posts";
+        if (!wp_id.empty())
+            url += "/" + wp_id;
+        auto [status, resp] = wp_request("POST", url, cfg->auth, body.dump());
+        // The post was deleted on the website: publish it again as a new one.
+        if (!wp_id.empty() && (status == 404 || status == 410))
+            return wp_save_post("", title, content_html, category, featured_media, db, error, date_gmt, scheduled);
+        auto j = nlohmann::json::parse(resp, nullptr, false);
+        if (status < 200 || status >= 300 || !j.is_object() || !j.contains("id"))
+        {
+            error = short_error(status, resp);
+            return std::nullopt;
+        }
+        return WpPost{std::to_string(j["id"].get<long>()), j.value("link", "")};
+    }
+    catch (const std::exception &e)
+    {
+        error = std::string("WordPress nicht erreichbar: ") + e.what();
+        return std::nullopt;
+    }
+}
+
+bool wp_delete_post(const std::string &wp_id, Database &db)
+{
+    auto cfg = get_wp_config(db);
+    if (!cfg || wp_id.empty())
+        return false;
+    try
+    {
+        auto [status, resp] = wp_request("DELETE", cfg->url + "/wp-json/wp/v2/posts/" + wp_id, cfg->auth, "");
+        if (status == 404 || status == 410 || (status >= 200 && status < 300))
+            return true;
+        fprintf(stderr, "[wp_client] delete post %s failed: HTTP %ld\n", wp_id.c_str(), status);
+    }
+    catch (const std::exception &e)
+    {
+        fprintf(stderr, "[wp_client] delete post error: %s\n", e.what());
+    }
+    return false;
+}

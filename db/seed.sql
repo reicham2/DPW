@@ -895,3 +895,222 @@ JOIN activities a ON a.id = sf.activity_id
 CROSS JOIN generate_series(1, 24) AS gs(n)
 WHERE a.date < CURRENT_DATE
 ON CONFLICT (id) DO NOTHING;
+
+-- ── Lagerplanung (Beispiel-Lager) ──────────────────────────────────────────
+-- Zwei Lager mit Programm, Team und Material, damit man die Lagerplanung
+-- unter /camp direkt ausprobieren kann. Daten liegen relativ zu heute.
+
+INSERT INTO camps (id, title, short_title, motto, department, address_name, address_street, address_zipcode, address_city, created_by) VALUES
+    ('406c0cbe-be8c-5bb7-9e71-f0a36752d2da', 'Pfadilager – Piraten', 'Pfadilager', 'Die Schatzinsel', 'Pfadi', 'Lagerhaus Sonnenberg', 'Bergstrasse 12', '3765', 'Oberwil im Simmental', 'a0000000-0000-0000-0000-000000000002')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO camp_members (camp_id, user_id, role) VALUES
+    ('406c0cbe-be8c-5bb7-9e71-f0a36752d2da', 'a0000000-0000-0000-0000-000000000001', 'manager'),
+    ('406c0cbe-be8c-5bb7-9e71-f0a36752d2da', 'a0000000-0000-0000-0000-000000000002', 'manager'),
+    ('406c0cbe-be8c-5bb7-9e71-f0a36752d2da', 'a0000000-0000-0000-0000-000000000003', 'member'),
+    ('406c0cbe-be8c-5bb7-9e71-f0a36752d2da', 'a0000000-0000-0000-0000-000000000005', 'guest')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO camp_periods (id, camp_id, description, start_date, end_date) VALUES
+    ('80dcdf30-eaad-56b6-82a7-4e624b207eba', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', 'Hauptlager', CURRENT_DATE + 30, CURRENT_DATE + 36)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO camp_categories (id, camp_id, short, name, color, numbering_style, position) VALUES
+    ('b75bdb69-a537-5bbf-bbef-dfeb0f4e6da3', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', 'ES', 'Essen', '#bdbdbd', '-', 0),
+    ('79a65777-8b81-589f-a75e-a9588693b8a4', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', 'LA', 'Lageraktivität', '#ff9800', 'A', 1),
+    ('7e74ca1a-b11b-5c05-b9e8-b90e0de4d411', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', 'LP', 'Lagerprogramm', '#90b7e4', '1', 2),
+    ('04fa73ff-9c25-5305-9144-afdc308b6994', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', 'LS', 'Lagersport', '#4caf50', '1', 3)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO camp_progress_labels (id, camp_id, title, position) VALUES
+    ('2c5933e0-d58a-537d-82be-317dd234c8a8', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', 'In Planung', 0),
+    ('3b5ec51e-1191-5922-be59-2b0e1bd4ac71', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', 'Geplant', 1),
+    ('699fe4f0-910a-5dd9-9832-1b8ecb34be4b', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', 'Lagerleitung OK', 2)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO camp_material_lists (id, camp_id, name) VALUES
+    ('dce9196c-70a1-50b1-b7ab-66c43f78c369', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', 'Packliste'),
+    ('69d7b577-e115-5dc0-a97e-78b951259385', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', 'Einkauf')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO camp_activities (id, camp_id, category_id, progress_label_id, title, location, story, safety, notes, storyboard) VALUES
+    ('7e156fdb-bc12-58b0-b725-42a03e834714', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', 'b75bdb69-a537-5bbf-bbef-dfeb0f4e6da3', '699fe4f0-910a-5dd9-9832-1b8ecb34be4b', 'Zmorge', '', '', '', '', '[]'::jsonb),
+    ('2d637ddb-babc-51a0-9396-78be7e1cabad', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', 'b75bdb69-a537-5bbf-bbef-dfeb0f4e6da3', '699fe4f0-910a-5dd9-9832-1b8ecb34be4b', 'Zmittag', '', '', '', '', '[]'::jsonb),
+    ('457c5912-f777-5e6b-82bc-51b4143010b7', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', 'b75bdb69-a537-5bbf-bbef-dfeb0f4e6da3', '699fe4f0-910a-5dd9-9832-1b8ecb34be4b', 'Znacht', '', '', '', '', '[]'::jsonb),
+    ('83c61677-72ff-52b4-9165-9666f858aaf1', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '7e74ca1a-b11b-5c05-b9e8-b90e0de4d411', '699fe4f0-910a-5dd9-9832-1b8ecb34be4b', 'Anreise und Lagereröffnung', 'Bahnhof Oberwil', 'Eine Flaschenpost ruft die Crew zusammen: Kapitän Rotbart sucht Matrosen für die Fahrt zur Schatzinsel.', '', '', '[{"time": "09:30", "text": "Treffpunkt Bahnhof, Präsenz", "responsible": "Stufen Leiter"}, {"time": "10:00", "text": "Marsch zum Lagerhaus", "responsible": ""}, {"time": "11:00", "text": "Flaschenpost und Lagereröffnung", "responsible": "Leiter Eins"}]'::jsonb),
+    ('dacd8efd-3800-533b-8978-062b370ae1f8', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '04fa73ff-9c25-5305-9144-afdc308b6994', '3b5ec51e-1191-5922-be59-2b0e1bd4ac71', 'Seeräuber-Olympiade', 'Wiese hinter dem Lagerhaus', '', 'Sonnenschutz und genügend Wasser; Posten nicht am Bachufer.', '', '[{"time": "14:00", "text": "Einwärmen und Gruppen bilden", "responsible": ""}, {"time": "14:20", "text": "Postenlauf: Fass-Rollen, Seilziehen, Kanonenkugel-Weitwurf", "responsible": "Leiter Eins"}, {"time": "16:30", "text": "Rangverkündigung", "responsible": ""}]'::jsonb),
+    ('37ec973c-815e-5f9e-9215-7a688982665b', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '79a65777-8b81-589f-a75e-a9588693b8a4', '3b5ec51e-1191-5922-be59-2b0e1bd4ac71', 'Pionierbau Piratenschiff', '', '', 'Nur Leitende sägen; Handschuhe beim Bünden.', '', '[]'::jsonb),
+    ('0f2138bb-94b5-5198-8845-4856e84f9d59', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '79a65777-8b81-589f-a75e-a9588693b8a4', '2c5933e0-d58a-537d-82be-317dd234c8a8', 'Schatzsuche im Wald', 'Sonnenbergwald', 'Die Karte ist zerrissen; die Crew muss die Teile bei den Inselbewohnern zurückgewinnen.', '', '', '[]'::jsonb),
+    ('d4747e98-98a0-516e-9817-0928154d0c1e', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '04fa73ff-9c25-5305-9144-afdc308b6994', '3b5ec51e-1191-5922-be59-2b0e1bd4ac71', 'Baden am Bergsee', 'Seebad Oberwil', '', 'Nur mit Brevet-Leitenden; Badezone abgesteckt; Zählappell vor und nach dem Baden.', '', '[]'::jsonb),
+    ('cb332cab-beb4-5f32-be8b-95aa1d21047c', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '7e74ca1a-b11b-5c05-b9e8-b90e0de4d411', '3b5ec51e-1191-5922-be59-2b0e1bd4ac71', 'Lagerfeuer und Seemannslieder', 'Feuerstelle', '', '', '', '[]'::jsonb),
+    ('db36046a-366c-57ee-b2fb-99547b2c6ab4', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '79a65777-8b81-589f-a75e-a9588693b8a4', '2c5933e0-d58a-537d-82be-317dd234c8a8', 'Piratengericht', '', '', '', '', '[]'::jsonb),
+    ('f74ed87b-8fed-559d-bdf7-cc973b67a0cc', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '7e74ca1a-b11b-5c05-b9e8-b90e0de4d411', '2c5933e0-d58a-537d-82be-317dd234c8a8', 'Bunter Abend', '', '', '', 'Gruppen bereiten je eine Nummer vor.', '[]'::jsonb),
+    ('8f6cfe33-3fae-5118-9b11-1fab06313cac', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '79a65777-8b81-589f-a75e-a9588693b8a4', '3b5ec51e-1191-5922-be59-2b0e1bd4ac71', 'Zweitageswanderung', '', '', '', '', '[]'::jsonb),
+    ('738dfc56-d127-535f-add6-e4f38c36dfc4', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '7e74ca1a-b11b-5c05-b9e8-b90e0de4d411', '3b5ec51e-1191-5922-be59-2b0e1bd4ac71', 'Abbau und Heimreise', '', '', '', '', '[]'::jsonb)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO camp_schedule_entries (id, camp_id, activity_id, period_id, start_offset, end_offset) VALUES
+    ('26754395-37ed-57e8-8221-c116acc7998b', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '7e156fdb-bc12-58b0-b725-42a03e834714', '80dcdf30-eaad-56b6-82a7-4e624b207eba', 1890, 1935),
+    ('06a2c438-fb3a-5e13-954b-b9744c4f7eaf', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '7e156fdb-bc12-58b0-b725-42a03e834714', '80dcdf30-eaad-56b6-82a7-4e624b207eba', 3330, 3375),
+    ('6405d49b-be20-5b26-9752-c18e7ce2ef01', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '7e156fdb-bc12-58b0-b725-42a03e834714', '80dcdf30-eaad-56b6-82a7-4e624b207eba', 4770, 4815),
+    ('e9885fd2-b39c-57dc-b434-fda0a5cafca8', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '7e156fdb-bc12-58b0-b725-42a03e834714', '80dcdf30-eaad-56b6-82a7-4e624b207eba', 6210, 6255),
+    ('61f4def8-17c3-55d4-bb89-8c467005fbdf', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '7e156fdb-bc12-58b0-b725-42a03e834714', '80dcdf30-eaad-56b6-82a7-4e624b207eba', 7650, 7695),
+    ('37c3fcb7-be3e-5eff-ae3f-7ffb82a50492', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '7e156fdb-bc12-58b0-b725-42a03e834714', '80dcdf30-eaad-56b6-82a7-4e624b207eba', 9090, 9135),
+    ('b759791b-1e18-54e6-a4d4-127e8622371a', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '2d637ddb-babc-51a0-9396-78be7e1cabad', '80dcdf30-eaad-56b6-82a7-4e624b207eba', 720, 780),
+    ('2aaab634-9a96-5360-9ce8-c4d405521fc3', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '2d637ddb-babc-51a0-9396-78be7e1cabad', '80dcdf30-eaad-56b6-82a7-4e624b207eba', 2160, 2220),
+    ('cffe8ad0-e7fe-5701-998c-f691052238e8', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '2d637ddb-babc-51a0-9396-78be7e1cabad', '80dcdf30-eaad-56b6-82a7-4e624b207eba', 3600, 3660),
+    ('5a96e641-4eee-5f4a-8652-de0f6f6d1c25', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '2d637ddb-babc-51a0-9396-78be7e1cabad', '80dcdf30-eaad-56b6-82a7-4e624b207eba', 6480, 6540),
+    ('26effe23-b936-5814-b7a3-6a8cbb00fd3f', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '457c5912-f777-5e6b-82bc-51b4143010b7', '80dcdf30-eaad-56b6-82a7-4e624b207eba', 1080, 1140),
+    ('9cc2b133-0b61-51a8-ba04-e04840c1043f', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '457c5912-f777-5e6b-82bc-51b4143010b7', '80dcdf30-eaad-56b6-82a7-4e624b207eba', 2520, 2580),
+    ('04abeb53-cdad-54d5-b39d-6713c375d438', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '457c5912-f777-5e6b-82bc-51b4143010b7', '80dcdf30-eaad-56b6-82a7-4e624b207eba', 3960, 4020),
+    ('b8812913-41b3-5bcd-8362-b6f5659d689f', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '457c5912-f777-5e6b-82bc-51b4143010b7', '80dcdf30-eaad-56b6-82a7-4e624b207eba', 5400, 5460),
+    ('3b25cb5d-e115-5793-97f7-f93b5f090966', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '457c5912-f777-5e6b-82bc-51b4143010b7', '80dcdf30-eaad-56b6-82a7-4e624b207eba', 6840, 6900),
+    ('f4d11049-386e-540f-af2d-ed36fe84db7f', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '457c5912-f777-5e6b-82bc-51b4143010b7', '80dcdf30-eaad-56b6-82a7-4e624b207eba', 8280, 8340),
+    ('4958a76b-77d7-5bf4-8cbb-4bc40cdb7086', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '83c61677-72ff-52b4-9165-9666f858aaf1', '80dcdf30-eaad-56b6-82a7-4e624b207eba', 570, 690),
+    ('76d8525f-fa75-59f3-be17-68b4ca344289', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', 'dacd8efd-3800-533b-8978-062b370ae1f8', '80dcdf30-eaad-56b6-82a7-4e624b207eba', 2280, 2460),
+    ('3e63b05b-c045-5dbe-8aff-3a5d1ee0b9e9', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '37ec973c-815e-5f9e-9215-7a688982665b', '80dcdf30-eaad-56b6-82a7-4e624b207eba', 1980, 2145),
+    ('50fa61d7-eb54-5f81-b2a3-d0d6d614fc2d', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '37ec973c-815e-5f9e-9215-7a688982665b', '80dcdf30-eaad-56b6-82a7-4e624b207eba', 3420, 3585),
+    ('07bfc869-8c37-5ec9-bd10-291b807e38f2', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '0f2138bb-94b5-5198-8845-4856e84f9d59', '80dcdf30-eaad-56b6-82a7-4e624b207eba', 4860, 5310),
+    ('5174d197-2906-56cb-8c40-57317ddda9ea', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', 'd4747e98-98a0-516e-9817-0928154d0c1e', '80dcdf30-eaad-56b6-82a7-4e624b207eba', 6600, 6750),
+    ('8282bfeb-dc9f-5504-9939-65a55536ee76', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', 'cb332cab-beb4-5f32-be8b-95aa1d21047c', '80dcdf30-eaad-56b6-82a7-4e624b207eba', 1200, 1290),
+    ('88ca56ff-0ed8-56e7-b7ee-7a1365c03f5a', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', 'cb332cab-beb4-5f32-be8b-95aa1d21047c', '80dcdf30-eaad-56b6-82a7-4e624b207eba', 4080, 4170),
+    ('cfcc8cf1-1bf0-596e-9c99-ef96d21b8a5d', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', 'cb332cab-beb4-5f32-be8b-95aa1d21047c', '80dcdf30-eaad-56b6-82a7-4e624b207eba', 8400, 8490),
+    ('c902ec13-7e60-5239-acbd-a46eba5a5240', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', 'db36046a-366c-57ee-b2fb-99547b2c6ab4', '80dcdf30-eaad-56b6-82a7-4e624b207eba', 6300, 6465),
+    ('5a43df45-28be-52fc-85b4-addc6d976d11', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', 'f74ed87b-8fed-559d-bdf7-cc973b67a0cc', '80dcdf30-eaad-56b6-82a7-4e624b207eba', 6960, 7080),
+    ('df51b115-4a10-58bf-b77a-049546534c56', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '8f6cfe33-3fae-5118-9b11-1fab06313cac', '80dcdf30-eaad-56b6-82a7-4e624b207eba', 7710, 8220),
+    ('09dd0e02-a404-5205-9b27-ba9772551677', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '738dfc56-d127-535f-add6-e4f38c36dfc4', '80dcdf30-eaad-56b6-82a7-4e624b207eba', 9120, 9480)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO camp_activity_responsibles (activity_id, user_id) VALUES
+    ('7e156fdb-bc12-58b0-b725-42a03e834714', 'a0000000-0000-0000-0000-000000000003'),
+    ('83c61677-72ff-52b4-9165-9666f858aaf1', 'a0000000-0000-0000-0000-000000000002'),
+    ('dacd8efd-3800-533b-8978-062b370ae1f8', 'a0000000-0000-0000-0000-000000000003'),
+    ('37ec973c-815e-5f9e-9215-7a688982665b', 'a0000000-0000-0000-0000-000000000002'),
+    ('37ec973c-815e-5f9e-9215-7a688982665b', 'a0000000-0000-0000-0000-000000000003'),
+    ('0f2138bb-94b5-5198-8845-4856e84f9d59', 'a0000000-0000-0000-0000-000000000003'),
+    ('d4747e98-98a0-516e-9817-0928154d0c1e', 'a0000000-0000-0000-0000-000000000002'),
+    ('cb332cab-beb4-5f32-be8b-95aa1d21047c', 'a0000000-0000-0000-0000-000000000003'),
+    ('f74ed87b-8fed-559d-bdf7-cc973b67a0cc', 'a0000000-0000-0000-0000-000000000005'),
+    ('8f6cfe33-3fae-5118-9b11-1fab06313cac', 'a0000000-0000-0000-0000-000000000002'),
+    ('738dfc56-d127-535f-add6-e4f38c36dfc4', 'a0000000-0000-0000-0000-000000000002'),
+    ('738dfc56-d127-535f-add6-e4f38c36dfc4', 'a0000000-0000-0000-0000-000000000003')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO camp_material_items (id, camp_id, list_id, activity_id, period_id, article, quantity, unit, done) VALUES
+    ('62e4ff92-9f59-5418-9937-8718cd4a0197', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '69d7b577-e115-5dc0-a97e-78b951259385', '7e156fdb-bc12-58b0-b725-42a03e834714', NULL, 'Brot', 4, 'kg', false),
+    ('cfb1b8cd-b1aa-5634-9359-62c0ddce3748', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '69d7b577-e115-5dc0-a97e-78b951259385', '7e156fdb-bc12-58b0-b725-42a03e834714', NULL, 'Konfitüre', 3, 'Gläser', false),
+    ('09b92558-aee1-5c15-bfec-eed0d16fba18', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '69d7b577-e115-5dc0-a97e-78b951259385', '7e156fdb-bc12-58b0-b725-42a03e834714', NULL, 'Milch', 12, 'l', false),
+    ('c6ca2e63-bed3-5844-8d25-3e6d0eceff96', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', 'dce9196c-70a1-50b1-b7ab-66c43f78c369', '83c61677-72ff-52b4-9165-9666f858aaf1', NULL, 'Flaschenpost', 1, 'Stk', false),
+    ('42b4aee6-29a8-57d8-a395-bd0bd12cbc9d', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', 'dce9196c-70a1-50b1-b7ab-66c43f78c369', '83c61677-72ff-52b4-9165-9666f858aaf1', NULL, 'Piratenflagge', 1, 'Stk', false),
+    ('ae566dcc-1214-56f6-af7a-6e52e3e3e269', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', 'dce9196c-70a1-50b1-b7ab-66c43f78c369', 'dacd8efd-3800-533b-8978-062b370ae1f8', NULL, 'Seil 20 m', 1, 'Stk', false),
+    ('8c7a1aa9-cca4-52fe-abe6-824c59f6d52d', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', 'dce9196c-70a1-50b1-b7ab-66c43f78c369', 'dacd8efd-3800-533b-8978-062b370ae1f8', NULL, 'Bälle', 6, 'Stk', false),
+    ('f91d88fd-d819-5dab-861e-67a371078e47', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', 'dce9196c-70a1-50b1-b7ab-66c43f78c369', '37ec973c-815e-5f9e-9215-7a688982665b', NULL, 'Rundhölzer', 30, 'Stk', false),
+    ('8525360a-375f-511c-86ce-2611c6a63c3f', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', 'dce9196c-70a1-50b1-b7ab-66c43f78c369', '37ec973c-815e-5f9e-9215-7a688982665b', NULL, 'Sisalschnur', 10, 'Rollen', false),
+    ('8cda0322-0c64-5861-a8d6-793c011838a1', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', 'dce9196c-70a1-50b1-b7ab-66c43f78c369', '37ec973c-815e-5f9e-9215-7a688982665b', NULL, 'Handschuhe', 12, 'Paar', false),
+    ('4a519559-e6c8-5daa-97b1-b4f842a9a97a', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', 'dce9196c-70a1-50b1-b7ab-66c43f78c369', '0f2138bb-94b5-5198-8845-4856e84f9d59', NULL, 'Schatzkiste', 1, 'Stk', false),
+    ('33bfcd02-3241-53c5-800d-bdb108123f92', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '69d7b577-e115-5dc0-a97e-78b951259385', '0f2138bb-94b5-5198-8845-4856e84f9d59', NULL, 'Goldtaler (Schoggi)', 2, 'kg', false),
+    ('b39907ac-d1fa-5f79-b1f3-9d2ac3266dff', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', 'dce9196c-70a1-50b1-b7ab-66c43f78c369', 'cb332cab-beb4-5f32-be8b-95aa1d21047c', NULL, 'Liederbüechli', 20, 'Stk', false),
+    ('1b80a3fb-5f99-5a99-a1b9-3e1be58bf375', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '69d7b577-e115-5dc0-a97e-78b951259385', 'cb332cab-beb4-5f32-be8b-95aa1d21047c', NULL, 'Cervelats', 25, 'Stk', false)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO camp_day_responsibles (period_id, day_offset, user_id) VALUES
+    ('80dcdf30-eaad-56b6-82a7-4e624b207eba', 0, 'a0000000-0000-0000-0000-000000000002'),
+    ('80dcdf30-eaad-56b6-82a7-4e624b207eba', 1, 'a0000000-0000-0000-0000-000000000003'),
+    ('80dcdf30-eaad-56b6-82a7-4e624b207eba', 2, 'a0000000-0000-0000-0000-000000000002'),
+    ('80dcdf30-eaad-56b6-82a7-4e624b207eba', 3, 'a0000000-0000-0000-0000-000000000003'),
+    ('80dcdf30-eaad-56b6-82a7-4e624b207eba', 4, 'a0000000-0000-0000-0000-000000000002'),
+    ('80dcdf30-eaad-56b6-82a7-4e624b207eba', 5, 'a0000000-0000-0000-0000-000000000003'),
+    ('80dcdf30-eaad-56b6-82a7-4e624b207eba', 6, 'a0000000-0000-0000-0000-000000000002')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO camp_posts (id, camp_id, period_id, day_offset, kind, title, blocks, created_by) VALUES
+    ('f985ff06-8432-50f9-bbba-bd7ee6e0f3e1', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '80dcdf30-eaad-56b6-82a7-4e624b207eba', 0, 'draht', 'Expeditionsprotokoll 01: Leinen los!', '[{"type": "text", "html": "<ul><li><b>Standort:</b> Lagerhaus am See</li><li><b>Wetter:</b> sonnig, leichter Westwind</li><li><b>Stimmung:</b> aufgeregt und voller Tatendrang</li></ul><h3>Logbuch-Eintrag:</h3><p>Alle sind gut im Lagerhaus angekommen. Nach der Flaschenpost von Kapitän Rotbart haben sich die Crews gebildet und ihre Kojen bezogen.</p><p>Zum Znacht gab es Spaghetti, danach sangen wir am Lagerfeuer die ersten Seemannslieder. 🏴‍☠️</p><blockquote>Wer den Schatz finden will, muss zuerst seine Crew finden. – Kapitän Rotbart</blockquote><p><i>Fortsetzung folgt …</i></p>"}]'::jsonb, 'a0000000-0000-0000-0000-000000000002'),
+    ('5d8487bc-a332-5cdd-bf48-20905070200f', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '80dcdf30-eaad-56b6-82a7-4e624b207eba', 1, 'draht', 'Expeditionsprotokoll 02: Das Schiff nimmt Form an', '[{"type": "text", "html": "<ul><li><b>Standort:</b> Werft hinter dem Lagerhaus</li><li><b>Wetter:</b> bewölkt, am Abend Regen</li></ul><h3>Logbuch-Eintrag:</h3><p>Am Morgen haben die Crews mit dem Pionierbau begonnen: Der Rumpf des Piratenschiffs steht schon.</p><p><b>Am Nachmittag gewann die Crew «Sturmvogel» die Seeräuber-Olympiade knapp vor den «Haien».</b></p>"}]'::jsonb, 'a0000000-0000-0000-0000-000000000003'),
+    ('c45f6dcd-a6b8-5a1b-8b18-e0140dc7e860', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '80dcdf30-eaad-56b6-82a7-4e624b207eba', 1, 'instagram', '', '[{"type": "paragraph", "text": "Tag 2 im Sommerlager: Das Piratenschiff nimmt Form an ⚓🏴‍☠️\n\nMorgen geht die Seeräuber-Olympiade weiter!\n\n#pfadi #sommerlager #piraten"}]'::jsonb, 'a0000000-0000-0000-0000-000000000003')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO camp_material_items (id, camp_id, list_id, activity_id, period_id, article, quantity, unit, done) VALUES
+    ('dfed06f9-36f5-5a44-946f-8ab8b9a5bf90', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', 'dce9196c-70a1-50b1-b7ab-66c43f78c369', NULL, '80dcdf30-eaad-56b6-82a7-4e624b207eba', 'Apotheke', 1, 'Koffer', true),
+    ('4d91cebf-4b36-558f-8ccb-1320fe28f1e5', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', 'dce9196c-70a1-50b1-b7ab-66c43f78c369', NULL, '80dcdf30-eaad-56b6-82a7-4e624b207eba', 'Blachen', 8, 'Stk', false),
+    ('95248442-37ca-52db-8c00-869047e7637d', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', 'dce9196c-70a1-50b1-b7ab-66c43f78c369', NULL, '80dcdf30-eaad-56b6-82a7-4e624b207eba', 'Spielkiste', 1, 'Stk', false),
+    ('a873982e-4035-578b-8f20-9e074e0331d8', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '69d7b577-e115-5dc0-a97e-78b951259385', NULL, '80dcdf30-eaad-56b6-82a7-4e624b207eba', 'Teigwaren', 6, 'kg', false),
+    ('ecd9a3e2-e33f-5365-812e-e5b23653ed9f', '406c0cbe-be8c-5bb7-9e71-f0a36752d2da', '69d7b577-e115-5dc0-a97e-78b951259385', NULL, '80dcdf30-eaad-56b6-82a7-4e624b207eba', 'Äpfel', 5, 'kg', false)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO camps (id, title, short_title, motto, department, address_name, address_street, address_zipcode, address_city, created_by) VALUES
+    ('c49b5e6a-4564-5f77-a032-e936bf024057', 'Wolfslager – Dschungel', 'Wolfslager', 'Im Dschungel', 'Wölfe', 'Pfadiheim Waldhütte', 'Waldweg 3', '8000', 'Zürich', 'a0000000-0000-0000-0000-000000000004')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO camp_members (camp_id, user_id, role) VALUES
+    ('c49b5e6a-4564-5f77-a032-e936bf024057', 'a0000000-0000-0000-0000-000000000004', 'manager'),
+    ('c49b5e6a-4564-5f77-a032-e936bf024057', 'a0000000-0000-0000-0000-000000000006', 'member'),
+    ('c49b5e6a-4564-5f77-a032-e936bf024057', 'a0000000-0000-0000-0000-000000000001', 'manager')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO camp_periods (id, camp_id, description, start_date, end_date) VALUES
+    ('2fb414bf-d5ff-5a4b-9420-fb79d9de890e', 'c49b5e6a-4564-5f77-a032-e936bf024057', 'Hauptlager', CURRENT_DATE + 60, CURRENT_DATE + 62)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO camp_categories (id, camp_id, short, name, color, numbering_style, position) VALUES
+    ('95689144-a0e3-5ad7-837b-5ef0e1799497', 'c49b5e6a-4564-5f77-a032-e936bf024057', 'ES', 'Essen', '#bdbdbd', '-', 0),
+    ('b3265291-eb9d-5a5a-b6d3-b53a1f23f1f5', 'c49b5e6a-4564-5f77-a032-e936bf024057', 'LA', 'Lageraktivität', '#ff9800', 'A', 1),
+    ('a2b8b110-82e9-5b09-b2cf-a980af7c6a16', 'c49b5e6a-4564-5f77-a032-e936bf024057', 'LP', 'Lagerprogramm', '#90b7e4', '1', 2),
+    ('e63b70b1-0d7f-586b-8357-d8cce79b31b8', 'c49b5e6a-4564-5f77-a032-e936bf024057', 'LS', 'Lagersport', '#4caf50', '1', 3)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO camp_progress_labels (id, camp_id, title, position) VALUES
+    ('268572b7-672f-5c23-86a5-d9f67ff78b70', 'c49b5e6a-4564-5f77-a032-e936bf024057', 'In Planung', 0),
+    ('b06c394c-1840-534b-8704-cc6941cd87a3', 'c49b5e6a-4564-5f77-a032-e936bf024057', 'Geplant', 1),
+    ('bee19e82-013a-5bb2-881c-2724fdb8986b', 'c49b5e6a-4564-5f77-a032-e936bf024057', 'Lagerleitung OK', 2)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO camp_material_lists (id, camp_id, name) VALUES
+    ('771a0218-06f4-5d8d-a952-3a6543d1e2ce', 'c49b5e6a-4564-5f77-a032-e936bf024057', 'Packliste'),
+    ('0f20d495-93a6-5ab8-b40f-e24ec75fe196', 'c49b5e6a-4564-5f77-a032-e936bf024057', 'Einkauf')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO camp_activities (id, camp_id, category_id, progress_label_id, title, location, story, safety, notes, storyboard) VALUES
+    ('a3816149-05a9-592b-831f-1e308496412c', 'c49b5e6a-4564-5f77-a032-e936bf024057', '95689144-a0e3-5ad7-837b-5ef0e1799497', 'bee19e82-013a-5bb2-881c-2724fdb8986b', 'Zmorge', '', '', '', '', '[]'::jsonb),
+    ('0c451880-3798-5bfb-9f2e-42cf142ab2ee', 'c49b5e6a-4564-5f77-a032-e936bf024057', '95689144-a0e3-5ad7-837b-5ef0e1799497', 'bee19e82-013a-5bb2-881c-2724fdb8986b', 'Zmittag', '', '', '', '', '[]'::jsonb),
+    ('8907ee90-24a3-512c-8e8b-9507b865b9b5', 'c49b5e6a-4564-5f77-a032-e936bf024057', '95689144-a0e3-5ad7-837b-5ef0e1799497', 'bee19e82-013a-5bb2-881c-2724fdb8986b', 'Znacht', '', '', '', '', '[]'::jsonb),
+    ('ba49a723-fa05-5ed2-9516-bdb8603d46b0', 'c49b5e6a-4564-5f77-a032-e936bf024057', 'a2b8b110-82e9-5b09-b2cf-a980af7c6a16', 'b06c394c-1840-534b-8704-cc6941cd87a3', 'Ankunft im Dschungel', '', '', '', '', '[]'::jsonb),
+    ('d534a077-d3e2-55d9-8dd8-b699bb023bf3', 'c49b5e6a-4564-5f77-a032-e936bf024057', 'b3265291-eb9d-5a5a-b6d3-b53a1f23f1f5', 'b06c394c-1840-534b-8704-cc6941cd87a3', 'Balus Spielnachmittag', '', '', '', '', '[]'::jsonb),
+    ('0dafdb98-1a4b-5766-8b88-004afe541328', 'c49b5e6a-4564-5f77-a032-e936bf024057', 'e63b70b1-0d7f-586b-8357-d8cce79b31b8', '268572b7-672f-5c23-86a5-d9f67ff78b70', 'Wolfsjagd', '', '', '', '', '[]'::jsonb),
+    ('68e4ea58-e64d-5cce-9aa2-b338c0733426', 'c49b5e6a-4564-5f77-a032-e936bf024057', 'a2b8b110-82e9-5b09-b2cf-a980af7c6a16', '268572b7-672f-5c23-86a5-d9f67ff78b70', 'Geschichte am Feuer', '', '', '', '', '[]'::jsonb),
+    ('8010033a-9845-5cd9-a269-f1b92f2aba2c', 'c49b5e6a-4564-5f77-a032-e936bf024057', 'a2b8b110-82e9-5b09-b2cf-a980af7c6a16', 'b06c394c-1840-534b-8704-cc6941cd87a3', 'Aufräumen und Abschluss', '', '', '', '', '[]'::jsonb)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO camp_schedule_entries (id, camp_id, activity_id, period_id, start_offset, end_offset) VALUES
+    ('d6557f59-ee97-5c96-a0c1-9b38b541b9a7', 'c49b5e6a-4564-5f77-a032-e936bf024057', 'a3816149-05a9-592b-831f-1e308496412c', '2fb414bf-d5ff-5a4b-9420-fb79d9de890e', 1920, 1965),
+    ('b231a15f-3177-5dbb-bc44-1c033b75d7b5', 'c49b5e6a-4564-5f77-a032-e936bf024057', 'a3816149-05a9-592b-831f-1e308496412c', '2fb414bf-d5ff-5a4b-9420-fb79d9de890e', 3360, 3405),
+    ('caac8bf4-99ec-5b67-8fe6-19abf797162f', 'c49b5e6a-4564-5f77-a032-e936bf024057', '0c451880-3798-5bfb-9f2e-42cf142ab2ee', '2fb414bf-d5ff-5a4b-9420-fb79d9de890e', 720, 780),
+    ('c3382da2-be8e-58a9-8362-cbc45a3ec435', 'c49b5e6a-4564-5f77-a032-e936bf024057', '0c451880-3798-5bfb-9f2e-42cf142ab2ee', '2fb414bf-d5ff-5a4b-9420-fb79d9de890e', 2160, 2220),
+    ('a2e9716b-a56e-5067-97f5-cc7f72441e88', 'c49b5e6a-4564-5f77-a032-e936bf024057', '0c451880-3798-5bfb-9f2e-42cf142ab2ee', '2fb414bf-d5ff-5a4b-9420-fb79d9de890e', 3600, 3660),
+    ('95aa6580-5c34-5ac4-81a4-6e674de5bb86', 'c49b5e6a-4564-5f77-a032-e936bf024057', '8907ee90-24a3-512c-8e8b-9507b865b9b5', '2fb414bf-d5ff-5a4b-9420-fb79d9de890e', 1080, 1140),
+    ('e9147cfd-32b0-5418-b3af-c04204032aa3', 'c49b5e6a-4564-5f77-a032-e936bf024057', '8907ee90-24a3-512c-8e8b-9507b865b9b5', '2fb414bf-d5ff-5a4b-9420-fb79d9de890e', 2520, 2580),
+    ('76c32554-09f2-52fe-80e7-15521f3bb5df', 'c49b5e6a-4564-5f77-a032-e936bf024057', 'ba49a723-fa05-5ed2-9516-bdb8603d46b0', '2fb414bf-d5ff-5a4b-9420-fb79d9de890e', 570, 690),
+    ('d76cd0c9-4633-5842-afd6-d41c8b136058', 'c49b5e6a-4564-5f77-a032-e936bf024057', 'd534a077-d3e2-55d9-8dd8-b699bb023bf3', '2fb414bf-d5ff-5a4b-9420-fb79d9de890e', 840, 1020),
+    ('62a8f3fa-b4cc-572a-ba23-a925c393b44d', 'c49b5e6a-4564-5f77-a032-e936bf024057', '0dafdb98-1a4b-5766-8b88-004afe541328', '2fb414bf-d5ff-5a4b-9420-fb79d9de890e', 1980, 2145),
+    ('060f457f-2cf7-5e45-a761-68b0202d1c94', 'c49b5e6a-4564-5f77-a032-e936bf024057', '68e4ea58-e64d-5cce-9aa2-b338c0733426', '2fb414bf-d5ff-5a4b-9420-fb79d9de890e', 1170, 1230),
+    ('c09df1e6-ccbc-50d4-aeb1-3fae2902348b', 'c49b5e6a-4564-5f77-a032-e936bf024057', '68e4ea58-e64d-5cce-9aa2-b338c0733426', '2fb414bf-d5ff-5a4b-9420-fb79d9de890e', 2610, 2670),
+    ('56118eb8-c17a-5a54-9f8d-3821217b79ab', 'c49b5e6a-4564-5f77-a032-e936bf024057', '8010033a-9845-5cd9-a269-f1b92f2aba2c', '2fb414bf-d5ff-5a4b-9420-fb79d9de890e', 3690, 3810)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO camp_activity_responsibles (activity_id, user_id) VALUES
+    ('ba49a723-fa05-5ed2-9516-bdb8603d46b0', 'a0000000-0000-0000-0000-000000000004'),
+    ('d534a077-d3e2-55d9-8dd8-b699bb023bf3', 'a0000000-0000-0000-0000-000000000006'),
+    ('0dafdb98-1a4b-5766-8b88-004afe541328', 'a0000000-0000-0000-0000-000000000004'),
+    ('68e4ea58-e64d-5cce-9aa2-b338c0733426', 'a0000000-0000-0000-0000-000000000006'),
+    ('8010033a-9845-5cd9-a269-f1b92f2aba2c', 'a0000000-0000-0000-0000-000000000004'),
+    ('8010033a-9845-5cd9-a269-f1b92f2aba2c', 'a0000000-0000-0000-0000-000000000006')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO camp_material_items (id, camp_id, list_id, activity_id, period_id, article, quantity, unit, done) VALUES
+    ('b368e8d4-68f9-5d36-81f8-3f64a463fbcd', 'c49b5e6a-4564-5f77-a032-e936bf024057', '771a0218-06f4-5d8d-a952-3a6543d1e2ce', 'd534a077-d3e2-55d9-8dd8-b699bb023bf3', NULL, 'Tücher', 10, 'Stk', false)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO camp_day_responsibles (period_id, day_offset, user_id) VALUES
+    ('2fb414bf-d5ff-5a4b-9420-fb79d9de890e', 0, 'a0000000-0000-0000-0000-000000000004'),
+    ('2fb414bf-d5ff-5a4b-9420-fb79d9de890e', 1, 'a0000000-0000-0000-0000-000000000006'),
+    ('2fb414bf-d5ff-5a4b-9420-fb79d9de890e', 2, 'a0000000-0000-0000-0000-000000000004')
+ON CONFLICT DO NOTHING;

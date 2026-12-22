@@ -235,6 +235,13 @@ namespace
             error = "invalid-boolean";
             return false;
         }
+        case app_config::ValueType::FeatureMode:
+            if (value == "admin")
+                return true;
+            if (value == "true" || value == "false")
+                return true;
+            error = "invalid-feature-mode";
+            return false;
         case app_config::ValueType::Slug:
             if (!looks_like_slug(value))
             {
@@ -273,17 +280,19 @@ namespace app_config
             {kWpUrl, "DPW_WP_URL", "", false, true, ValueType::Url, 0, 0},
             {kWpUser, "DPW_WP_USER", "", false, true, ValueType::Text, 0, 0},
             {kWpAppPassword, "DPW_WP_APP_PASSWORD", "", true, false, ValueType::Text, 0, 0},
+            {kWpBlogCategory, "", "Lagerdraht", false, true, ValueType::Text, 0, 0},
             {kMaintenanceEnabled, "", "false", false, true, ValueType::Boolean, 0, 0},
             {kMaintenanceMessage, "", "", false, true, ValueType::Text, 0, 0},
             {kMaintenanceScheduledStart, "", "", false, true, ValueType::Text, 0, 0},
             {kMaintenanceScheduledEnd, "", "", false, true, ValueType::Text, 0, 0},
             {kMaintenanceWindowsJson, "", "[]", false, true, ValueType::Text, 0, 0},
-            {kFeatureMail, "", "true", false, true, ValueType::Boolean, 0, 0},
+            {kFeatureMail, "", "true", false, true, ValueType::FeatureMode, 0, 0},
             {kFeatureNotificationMail, "", "true", false, true, ValueType::Boolean, 0, 0},
-            {kFeatureForms, "", "true", false, true, ValueType::Boolean, 0, 0},
-            {kFeatureIdeaBox, "", "true", false, true, ValueType::Boolean, 0, 0},
-            {kFeatureEventPublication, "", "true", false, true, ValueType::Boolean, 0, 0},
-            {kFeatureSharing, "", "true", false, true, ValueType::Boolean, 0, 0},
+            {kFeatureForms, "", "true", false, true, ValueType::FeatureMode, 0, 0},
+            {kFeatureIdeaBox, "", "true", false, true, ValueType::FeatureMode, 0, 0},
+            {kFeatureEventPublication, "", "true", false, true, ValueType::FeatureMode, 0, 0},
+            {kFeatureSharing, "", "true", false, true, ValueType::FeatureMode, 0, 0},
+            {kFeatureCamp, "", "admin", false, true, ValueType::FeatureMode, 0, 0},
         };
         return defs;
     }

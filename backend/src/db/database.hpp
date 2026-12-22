@@ -11,6 +11,13 @@
 #include "core/models/mail.hpp"
 #include "core/models/admin.hpp"
 #include "core/models/share.hpp"
+#include <stdexcept>
+
+// Thrown by the camp row helpers when PostgreSQL rejects values (check, foreign key, not null).
+struct CampConstraintError : std::runtime_error
+{
+    using std::runtime_error::runtime_error;
+};
 
 class Database
 {
@@ -425,6 +432,81 @@ public:
     ActivityImportUndoResult undo_activity_import(const std::string &batch_id,
                                                   const std::string &user_name,
                                                   int undo_days);
+
+    // Camp planning (db_camps.cpp). JSON is assembled in SQL; handlers/camps.cpp
+    // whitelists tables/columns and validates values before calling these.
+    struct CampAccessRow
+    {
+        bool exists{false};
+        std::optional<std::string> member_role;
+        std::optional<std::string> department;
+    };
+    nlohmann::json list_camps_for_user(const std::string &user_id,
+                                       const std::optional<std::string> &department, bool admin);
+    CampAccessRow get_camp_access(const std::string &camp_id, const std::string &user_id);
+    nlohmann::json get_camp_full(const std::string &camp_id);
+    // Creates the camp with its first period, default categories, states and
+    // material lists, and makes the creator its manager. Returns the camp id.
+    std::string create_camp(const std::string &title, const std::string &short_title,
+                            const std::string &motto, const std::optional<std::string> &department,
+                            const std::string &creator_id, const std::string &period_description,
+                            const std::string &start_date, const std::string &end_date);
+    bool delete_camp(const std::string &camp_id);
+    // Generic row helpers for whitelisted camp tables. They return null JSON when
+    // the row does not exist and throw CampConstraintError on invalid values.
+    nlohmann::json camp_insert(const std::string &table, const std::string &camp_id,
+                               const nlohmann::json &fields);
+    nlohmann::json camp_update(const std::string &table, const std::string &camp_id,
+                               const std::string &id, const nlohmann::json &fields);
+    nlohmann::json camp_get_row(const std::string &table, const std::string &camp_id, const std::string &id);
+    bool camp_delete(const std::string &table, const std::string &camp_id, const std::string &id);
+    // Replaces responsibles; ids that are not camp members are ignored.
+    void set_camp_activity_responsibles(const std::string &camp_id, const std::string &activity_id,
+                                        const std::vector<std::string> &user_ids);
+    void set_camp_day_responsibles(const std::string &camp_id, const std::string &period_id, int day_offset,
+                                   const std::vector<std::string> &user_ids);
+    bool upsert_camp_member(const std::string &camp_id, const std::string &user_id, const std::string &role);
+    // Adds every user of a department who is not in the team yet; returns how many
+    // were added, or -1 when the department does not exist.
+    // Lagerdraht images (bytes stay out of get_camp_full).
+    std::optional<nlohmann::json> add_camp_post_image(const std::string &camp_id, const std::string &post_id,
+                                                      const std::string &filename, const std::string &content_type,
+                                                      const std::string &data_base64);
+    int count_camp_post_images(const std::string &camp_id, const std::string &post_id);
+    // True if another Lagerdraht (kind 'draht') exists for that day.
+    bool camp_draht_exists(const std::string &camp_id, const std::string &period_id, long long day_offset,
+                           const std::string &except_id);
+    std::optional<ProgramImageData> get_camp_post_image(const std::string &camp_id, const std::string &image_id);
+    // Post an image belongs to, or nullopt.
+    std::optional<std::string> camp_post_image_post_id(const std::string &camp_id, const std::string &image_id);
+    // Website publication: image list with their WordPress copies, and status updates.
+    struct CampWpImage
+    {
+        std::string id, filename, content_type, wp_media_id, wp_media_url;
+    };
+    std::vector<CampWpImage> camp_post_images_for_wp(const std::string &post_id);
+    void set_camp_post_image_wp(const std::string &image_id, const std::string &media_id, const std::string &url);
+    // status '' / 'pending' / 'published' / 'failed'; wp_post_id and link are kept when empty.
+    void set_camp_post_wp(const std::string &post_id, const std::string &status, const std::string &error,
+                          const std::string &wp_post_id = "", const std::string &link = "");
+    void clear_camp_post_wp(const std::string &post_id);
+    // Schedules the post for an ISO time; false if the time is not at least a minute ahead.
+    bool schedule_camp_post_wp(const std::string &post_id, const std::string &iso_time);
+    // Turns a pending schedule into "now" (publish immediately); past dates stay.
+    void unschedule_camp_post_wp(const std::string &post_id);
+    struct CampWpDate
+    {
+        std::string date_gmt; // YYYY-MM-DDTHH:MM:SS (UTC)
+        bool future = false;
+    };
+    std::optional<CampWpDate> camp_post_wp_date(const std::string &post_id);
+    std::optional<nlohmann::json> delete_camp_post_image(const std::string &camp_id, const std::string &image_id);
+    int add_camp_department_members(const std::string &camp_id, const std::string &department, const std::string &role);
+    bool delete_camp_member(const std::string &camp_id, const std::string &user_id);
+    std::optional<std::string> get_camp_member_role(const std::string &camp_id, const std::string &user_id);
+    int count_camp_managers(const std::string &camp_id);
+    // Users who can open the camp (members, its department, admins) for live updates.
+    std::vector<std::string> camp_audience_user_ids(const std::string &camp_id);
 
     // App settings (supports encrypted secret values)
     bool set_app_setting(const std::string &key,

@@ -66,6 +66,7 @@ set(INFRA_SOURCES
     src/infra/midata_client.cpp
     src/infra/weather_client.cpp
     src/infra/activity_import_sync.cpp
+    src/infra/camp_website_sync.cpp
 )
 
 set(DB_SOURCES
@@ -79,6 +80,7 @@ set(DB_SOURCES
     src/db/db_admin.cpp
     src/db/db_audit.cpp
     src/db/db_activity_import.cpp
+    src/db/db_camps.cpp
 )
 
 set(UTILS_SOURCES
@@ -88,6 +90,8 @@ set(UTILS_SOURCES
     src/utils/activity_helpers.cpp
     src/utils/program_images.cpp
     src/utils/activity_import.cpp
+    src/utils/camp_validation.cpp
+    src/utils/camp_website.cpp
     src/utils/features.cpp
 )
 
@@ -103,6 +107,7 @@ set(HANDLER_SOURCES
     src/handlers/setup_maintenance.cpp
     src/handlers/proofreading.cpp
     src/handlers/activity_import.cpp
+    src/handlers/camps.cpp
 )
 
 add_executable(server
@@ -176,6 +181,7 @@ if (BUILD_TESTS)
         tests/test_cron_scheduler.cpp
         tests/test_activity_import.cpp
         tests/test_notification_delivery.cpp
+        tests/test_camps.cpp
         src/infra/cron_scheduler.cpp
         src/utils/strings.cpp
         src/utils/permissions.cpp
@@ -183,6 +189,8 @@ if (BUILD_TESTS)
         src/utils/activity_helpers.cpp
         src/utils/program_images.cpp
         src/utils/activity_import.cpp
+        src/utils/camp_validation.cpp
+        src/utils/camp_website.cpp
         src/utils/features.cpp
         src/infra/auth.cpp
         src/infra/audit_actions.cpp

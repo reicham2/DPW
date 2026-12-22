@@ -6,6 +6,7 @@
 #include "json.hpp"
 #include "utils/strings.hpp"
 #include "utils/features.hpp"
+#include "utils/permissions.hpp"
 #include "infra/app_config.hpp"
 #include <string>
 #include <stdexcept>
@@ -117,15 +118,23 @@ void send_unauthorized(HttpRes *res, const std::exception &e)
     send_json(res, 401, R"({"error":"Nicht autorisiert"})");
 }
 
-bool require_route_feature(HttpRes *res, Database &db, const std::string &route)
+bool is_system_admin(Database &db, const UserRecord &user)
+{
+    if (is_admin(user))
+        return true;
+    auto perm = db.get_role_permission(user.role);
+    return perm && perm->user_role_scope == "all";
+}
+
+bool require_route_feature(HttpRes *res, HttpReq *req, Database &db, const std::string &route)
 {
     const auto setting_key = feature_for_route(route);
     if (!setting_key)
         return true;
-    bool enabled = true;
+    FeatureMode mode = FeatureMode::All;
     try
     {
-        enabled = app_config::feature_enabled(db, *setting_key);
+        mode = app_config::feature_mode(db, *setting_key);
     }
     catch (const std::exception &e)
     {
@@ -133,8 +142,27 @@ bool require_route_feature(HttpRes *res, Database &db, const std::string &route)
         fprintf(stderr, "[features] lookup failed for %s: %s\n", setting_key->c_str(),
                 sanitize_for_log(e.what()).c_str());
     }
-    if (enabled)
+    if (mode == FeatureMode::All)
         return true;
+    if (mode == FeatureMode::Admin)
+    {
+        TokenClaims claims;
+        if (!require_auth(res, req, claims))
+            return false;
+        try
+        {
+            auto user = resolve_user(db, claims);
+            if (user && is_system_admin(db, *user))
+                return true;
+        }
+        catch (const std::exception &e)
+        {
+            send_internal_error(res, "features", e);
+            return false;
+        }
+        send_json(res, 403, R"({"error":"Diese Funktion ist nur für Admins freigegeben."})");
+        return false;
+    }
     send_json(res, 403, R"({"error":"Diese Funktion wurde von den Admins deaktiviert."})");
     return false;
 }

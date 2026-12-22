@@ -6,6 +6,7 @@
 #include "infra/cron_scheduler.hpp"
 #include "infra/activity_reminders.hpp"
 #include "infra/activity_import_sync.hpp"
+#include "infra/camp_website_sync.hpp"
 #include "utils/activity_helpers.hpp"
 #include "handlers/handlers.hpp"
 #include "utils/strings.hpp"
@@ -95,6 +96,7 @@ int main()
      const std::string job_conn_str = conn_str +
          " connect_timeout=5 options='-c statement_timeout=30000 -c lock_timeout=5000'";
      ActivityImportSync import_sync(job_conn_str);
+     CampWebsiteSync camp_website_sync(job_conn_str);
      cron.add("audit-retention", "Audit Log aufbewahren / rotieren", 60, [job_conn_str]
      {
           Database job_db(job_conn_str, false);
@@ -285,6 +287,34 @@ int main()
               { handle_get_activities(res, req, db); })
          .post("/activities", [&](auto *res, auto *req)
                { handle_post_activity(res, req, db, wm); })
+
+         // Camp planning (/camp); specific routes before the generic ones
+         .get("/camps", [&](auto *res, auto *req)
+              { handle_get_camps(res, req, db); })
+         .post("/camps", [&](auto *res, auto *req)
+               { handle_post_camp(res, req, db); })
+         .put("/camps/:id/day-responsibles", [&](auto *res, auto *req)
+              { handle_put_camp_day_responsibles(res, req, db, wm); })
+         .post("/camps/:id/posts/:pid/images", [&](auto *res, auto *req)
+               { handle_post_camp_post_image(res, req, db, wm); })
+         .put("/camps/:id/posts/:pid/website", [&](auto *res, auto *req)
+              { handle_put_camp_post_website(res, req, db, wm, camp_website_sync); })
+         .del("/camps/:id/posts/:pid/website", [&](auto *res, auto *req)
+              { handle_delete_camp_post_website(res, req, db, wm); })
+         .get("/camps/:id/post-images/:iid", [&](auto *res, auto *req)
+              { handle_get_camp_post_image(res, req, db); })
+         .post("/camps/:id/:kind", [&](auto *res, auto *req)
+               { handle_post_camp_resource(res, req, db, wm); })
+         .patch("/camps/:id/:kind/:rid", [&](auto *res, auto *req)
+                { handle_patch_camp_resource(res, req, db, wm); })
+         .del("/camps/:id/:kind/:rid", [&](auto *res, auto *req)
+              { handle_delete_camp_resource(res, req, db, wm); })
+         .get("/camps/:id", [&](auto *res, auto *req)
+              { handle_get_camp(res, req, db); })
+         .patch("/camps/:id", [&](auto *res, auto *req)
+                { handle_patch_camp(res, req, db, wm); })
+         .del("/camps/:id", [&](auto *res, auto *req)
+              { handle_delete_camp(res, req, db, wm); })
 
          // Predefined locations
          .get("/locations", [&](auto *res, auto *req)

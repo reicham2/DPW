@@ -15,7 +15,8 @@ namespace app_config
         Url,
         Integer,
         Boolean,
-        Slug
+        Slug,
+        FeatureMode, // "true" (all), "admin" (admins only) or "false"
     };
 
     struct SettingDef
@@ -59,6 +60,7 @@ namespace app_config
     inline constexpr const char *kWpUrl = "wp.url";
     inline constexpr const char *kWpUser = "wp.user";
     inline constexpr const char *kWpAppPassword = "wp.app_password";
+    inline constexpr const char *kWpBlogCategory = "wp.blog_category";
     inline constexpr const char *kVapidPublicKey = "push.vapid_public_key";
     inline constexpr const char *kVapidPrivateKey = "push.vapid_private_key";
     inline constexpr const char *kVapidSubject = "push.vapid_subject";
@@ -83,10 +85,27 @@ namespace app_config
     inline constexpr const char *kFeatureIdeaBox = "features.idea_box";
     inline constexpr const char *kFeatureEventPublication = "features.event_publication";
     inline constexpr const char *kFeatureSharing = "features.sharing";
+    inline constexpr const char *kFeatureCamp = "features.camp";
 
-    // True unless the admin switched the feature setting off.
+    // Stored feature value, or the definition's default when an admin never saved one.
+    inline std::optional<std::string> feature_value(Database &db, const std::string &setting_key)
+    {
+        if (auto v = get(db, setting_key))
+            return v;
+        for (const auto &def : definitions())
+            if (setting_key == def.key && def.default_value)
+                return std::string(def.default_value);
+        return std::nullopt;
+    }
+
+    // True unless the admin switched the feature setting off (admin-only counts as on).
     inline bool feature_enabled(Database &db, const std::string &setting_key)
     {
-        return feature_value_enabled(get(db, setting_key));
+        return feature_value_enabled(feature_value(db, setting_key));
+    }
+
+    inline FeatureMode feature_mode(Database &db, const std::string &setting_key)
+    {
+        return feature_mode_from_value(feature_value(db, setting_key));
     }
 }
