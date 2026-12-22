@@ -634,6 +634,8 @@ export interface CampPost {
 	wp_error?: string;
 	wp_post_id?: string;
 	wp_published_at?: string | null;
+	/** Publication date in WordPress; in the future = scheduled. */
+	wp_publish_at?: string | null;
 	title: string;
 	blocks: CampPostBlock[];
 	created_by: string | null;

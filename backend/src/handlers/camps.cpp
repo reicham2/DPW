@@ -6,6 +6,7 @@
 #include "infra/app_config.hpp"
 #include "infra/camp_website_sync.hpp"
 #include "infra/wp_client.hpp"
+#include <regex>
 
 // Camp planning API (served under /camp). Access is per camp: members have
 // the roles manager/member/guest, users of the camp's department read as guests
@@ -21,12 +22,12 @@ namespace
     };
 
     template <typename Fn>
-    void read_json_body(HttpRes *res, Fn &&fn, size_t max_bytes = 2 * 1024 * 1024)
+    void read_json_body(HttpRes *res, Fn &&fn, size_t max_bytes = 2 * 1024 * 1024, bool allow_empty = false)
     {
         auto buf = std::make_shared<std::string>();
         auto too_big = std::make_shared<bool>(false);
         res->onAborted([] {});
-        res->onData([res, buf, too_big, max_bytes, fn = std::forward<Fn>(fn)](std::string_view chunk, bool last) mutable
+        res->onData([res, buf, too_big, max_bytes, allow_empty, fn = std::forward<Fn>(fn)](std::string_view chunk, bool last) mutable
                     {
             if (!*too_big && chunk.size() > max_bytes - buf->size()) {
                 *too_big = true;
@@ -38,7 +39,7 @@ namespace
             }
             buf->append(chunk.data(), chunk.size());
             if (!last) return;
-            auto j = nlohmann::json::parse(*buf, nullptr, false);
+            auto j = allow_empty && buf->empty() ? nlohmann::json::object() : nlohmann::json::parse(*buf, nullptr, false);
             if (!j.is_object()) { send_json(res, 400, R"({"error":"Ungültiges JSON-Format"})"); return; }
             fn(j); });
     }
@@ -878,14 +879,43 @@ void handle_put_camp_post_website(HttpRes *res, HttpReq *req, Database &db, WebS
         auto found = website_post(res, req, db);
         if (!found)
             return;
-        auto &[ctx, post] = *found;
-        const std::string post_id = post.value("id", "");
-        db.set_camp_post_wp(post_id, "pending", "");
-        sync.start(ctx.camp_id, post_id);
-        auto after = db.camp_get_row("camp_posts", ctx.camp_id, post_id);
-        audit_record_change(res, nlohmann::json{{"wp_status", post.value("wp_status", "")}}, nlohmann::json{{"wp_status", "pending"}});
-        notify_camp_changed(db, wm, ctx.camp_id, ctx.user.id);
-        send_json(res, 200, nlohmann::json{{"wp_status", "pending"}, {"wp_link", after.value("wp_link", "")}}.dump());
+        // Body (optional): {"publish_at": "<ISO time>"} schedules the post, {"publish_at": null}
+        // publishes it now; without publish_at a planned time stays as it is.
+        read_json_body(res, [res, &db, &wm, &sync, ctx = found->first, post = found->second](const nlohmann::json &body)
+                       {
+            try
+            {
+                const std::string post_id = post.value("id", "");
+                if (body.contains("publish_at"))
+                {
+                    const auto &at = body["publish_at"];
+                    static const std::regex iso(R"(^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})$)");
+                    if (at.is_null())
+                        db.unschedule_camp_post_wp(post_id);
+                    else if (!at.is_string() || !std::regex_match(at.get<std::string>(), iso))
+                    {
+                        send_json(res, 400, R"({"error":"Ungültiger Zeitpunkt für die Veröffentlichung"})");
+                        return;
+                    }
+                    else if (!db.schedule_camp_post_wp(post_id, at.get<std::string>()))
+                    {
+                        send_json(res, 400, R"({"error":"Der Zeitpunkt muss in der Zukunft liegen"})");
+                        return;
+                    }
+                }
+                db.set_camp_post_wp(post_id, "pending", "");
+                sync.start(ctx.camp_id, post_id);
+                auto after = db.camp_get_row("camp_posts", ctx.camp_id, post_id);
+                audit_record_change(res, nlohmann::json{{"wp_status", post.value("wp_status", "")}, {"wp_publish_at", post["wp_publish_at"]}},
+                                    nlohmann::json{{"wp_status", "pending"}, {"wp_publish_at", after["wp_publish_at"]}});
+                notify_camp_changed(db, wm, ctx.camp_id, ctx.user.id);
+                send_json(res, 200, nlohmann::json{{"wp_status", "pending"}, {"wp_link", after.value("wp_link", "")},
+                                                   {"wp_publish_at", after["wp_publish_at"]}}.dump());
+            }
+            catch (std::exception &e)
+            {
+                send_internal_error(res, "camps", e);
+            } }, 4096, true);
     }
     catch (std::exception &e)
     {

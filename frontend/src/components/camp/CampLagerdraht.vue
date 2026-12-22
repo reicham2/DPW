@@ -94,10 +94,12 @@
         <!-- Website (WordPress), worded like the event publication of activities -->
         <div v-if="websiteEnabled && canEdit" class="draht-website" :class="`draht-website--${websiteState(draht)}`">
           <CheckCircle2 v-if="websiteState(draht) === 'live'" :size="16" aria-hidden="true" />
+          <CalendarClock v-else-if="isScheduled(draht)" :size="16" aria-hidden="true" />
           <Globe v-else :size="16" aria-hidden="true" />
           <span class="draht-website-text">
             <template v-if="draht.wp_status === 'pending'"><Loader2 :size="13" class="spin" aria-hidden="true" /> Wird veröffentlicht…</template>
             <template v-else-if="draht.wp_status === 'failed'">Veröffentlichen fehlgeschlagen: {{ draht.wp_error || 'unbekannter Fehler' }}</template>
+            <template v-else-if="isScheduled(draht)">Geplant (WP) für {{ formatPostStamp(draht.wp_publish_at!) }}<template v-if="websiteState(draht) === 'outdated'">, Änderungen noch nicht aktualisiert</template>.</template>
             <template v-else-if="websiteState(draht) === 'outdated'">Veröffentlicht (WP), Änderungen seit {{ formatPostStamp(draht.wp_published_at!) }} noch nicht aktualisiert.</template>
             <template v-else-if="websiteState(draht) === 'live'">Veröffentlicht (WP) + WordPress synchronisiert, seit {{ formatPostStamp(draht.wp_published_at!) }}.</template>
             <template v-else>Noch nicht auf der Website veröffentlicht.</template>
@@ -111,7 +113,7 @@
             class="wp-id-link"
             title="In WordPress bearbeiten"
           >WP #{{ draht.wp_post_id }}</a>
-          <a v-if="draht.wp_link" :href="draht.wp_link" target="_blank" rel="noopener" class="btn-secondary btn-sm"><ExternalLink :size="13" aria-hidden="true" /> Ansehen</a>
+          <a v-if="draht.wp_link && !isScheduled(draht)" :href="draht.wp_link" target="_blank" rel="noopener" class="btn-secondary btn-sm"><ExternalLink :size="13" aria-hidden="true" /> Ansehen</a>
           <button
             v-if="draht.wp_post_id"
             type="button"
@@ -123,6 +125,27 @@
             Löschen
           </button>
           <button
+            v-if="!draht.wp_post_id || isScheduled(draht)"
+            type="button"
+            class="btn-secondary btn-sm"
+            :disabled="websiteBusy || draht.wp_status === 'pending'"
+            :aria-expanded="scheduleOpen"
+            @click="toggleSchedule(draht)"
+          >
+            <CalendarClock :size="13" aria-hidden="true" />
+            {{ isScheduled(draht) ? 'Zeitpunkt ändern' : 'Planen' }}
+          </button>
+          <button
+            v-if="isScheduled(draht)"
+            type="button"
+            class="btn-secondary btn-sm"
+            :disabled="websiteBusy || draht.wp_status === 'pending'"
+            @click="publishWebsite(draht, null)"
+          >
+            <Globe :size="13" aria-hidden="true" />
+            Jetzt veröffentlichen
+          </button>
+          <button
             type="button"
             class="btn-primary btn-sm"
             :disabled="websiteBusy || draht.wp_status === 'pending'"
@@ -131,6 +154,15 @@
             <Globe v-if="!draht.wp_post_id" :size="13" aria-hidden="true" />
             {{ draht.wp_status === 'pending' ? 'Wird veröffentlicht…' : (draht.wp_post_id ? 'Aktualisieren' : 'Veröffentlichen') }}
           </button>
+          <form v-if="scheduleOpen" class="draht-schedule" @submit.prevent="scheduleWebsite(draht)">
+            <label for="draht-publish-at">Veröffentlichen am</label>
+            <input id="draht-publish-at" v-model="scheduleAt" type="datetime-local" :min="minScheduleInput()" required />
+            <button type="button" class="btn-cancel btn-sm" @click="scheduleOpen = false">Abbrechen</button>
+            <button type="submit" class="btn-primary btn-sm" :disabled="websiteBusy || !scheduleAt">
+              <CalendarClock :size="13" aria-hidden="true" />
+              Veröffentlichung planen
+            </button>
+          </form>
         </div>
       </article>
       <div v-else class="draht-empty">
@@ -229,7 +261,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { BookImage, Camera, Check, CheckCircle2, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Globe, Loader2, Pencil, Send, Trash2, X } from 'lucide-vue-next'
+import { BookImage, CalendarClock, Camera, Check, CheckCircle2, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Globe, Loader2, Pencil, Send, Trash2, X } from 'lucide-vue-next'
 import { config } from '../../config'
 import ErrorAlert from '../ErrorAlert.vue'
 import CampPostEditor from './CampPostEditor.vue'
@@ -241,7 +273,7 @@ import { useCamps, useCampLookups } from '../../composables/useCamps'
 import { apiFetch, formatApiError } from '../../composables/useApi'
 import { campEditImages } from '../../composables/useCampPostSave'
 import { campDayNumber, formatDateRange, formatDayLabel, periodDayCount, periodDayDate } from '../../utils/campProgram'
-import { formatPostStamp, formatPostText, postCaption, postCoverId, postImageIds, sanitizePostHtml } from '../../utils/campPostText'
+import { defaultScheduleInput, formatPostStamp, formatPostText, postCaption, postCoverId, postImageIds, sanitizePostHtml, toLocalInputValue } from '../../utils/campPostText'
 
 const { current: camp, deleteResource, publishPostWebsite, unpublishPostWebsite, reloadCurrent } = useCamps()
 const { canEdit, periods } = useCampLookups()
@@ -306,21 +338,48 @@ const instaPosts = computed(() => dayPosts.value.filter(isInsta))
 // ── Website (WordPress blog) ─────────────────────────────────────────────────
 const websiteEnabled = computed(() => !!config.WP_PUBLISHING_ENABLED)
 const websiteBusy = ref(false)
-function websiteState(post: CampPost): 'none' | 'live' | 'outdated' | 'pending' | 'failed' {
+function isScheduled(post: CampPost): boolean {
+  return !!post.wp_post_id && !!post.wp_publish_at && new Date(post.wp_publish_at).getTime() > Date.now()
+}
+function websiteState(post: CampPost): 'none' | 'live' | 'outdated' | 'pending' | 'failed' | 'scheduled' {
   if (post.wp_status === 'pending' || post.wp_status === 'failed') return post.wp_status
   if (!post.wp_post_id) return 'none'
-  return post.wp_published_at && post.updated_at > post.wp_published_at ? 'outdated' : 'live'
+  if (post.wp_published_at && post.updated_at > post.wp_published_at) return 'outdated'
+  return isScheduled(post) ? 'scheduled' : 'live'
 }
-async function publishWebsite(post: CampPost) {
+/** publishAt: undefined keeps a planned time, null publishes now, an ISO time schedules. */
+async function publishWebsite(post: CampPost, publishAt?: string | null) {
   websiteBusy.value = true
   error.value = null
   try {
-    await publishPostWebsite(post.id)
+    await publishPostWebsite(post.id, publishAt)
+    scheduleOpen.value = false
   } catch (e) {
     error.value = formatApiError(e)
   } finally {
     websiteBusy.value = false
   }
+}
+// Scheduled publication: WordPress publishes the post itself at the chosen time.
+const scheduleOpen = ref(false)
+const scheduleAt = ref('')
+watch(day, () => (scheduleOpen.value = false))
+function minScheduleInput(): string {
+  return toLocalInputValue(new Date(Date.now() + 5 * 60000).toISOString())
+}
+function toggleSchedule(post: CampPost) {
+  scheduleOpen.value = !scheduleOpen.value
+  if (scheduleOpen.value)
+    scheduleAt.value = isScheduled(post) ? toLocalInputValue(post.wp_publish_at!) : defaultScheduleInput()
+}
+function scheduleWebsite(post: CampPost) {
+  const at = new Date(scheduleAt.value)
+  if (Number.isNaN(at.getTime())) return
+  if (at.getTime() <= Date.now() + 60000) {
+    error.value = 'Der Zeitpunkt muss in der Zukunft liegen.'
+    return
+  }
+  void publishWebsite(post, at.toISOString())
 }
 const unpublishTarget = ref<CampPost | null>(null)
 async function confirmUnpublishWebsite() {
@@ -790,6 +849,28 @@ async function removePost(post: CampPost) {
 .draht-website--failed {
   border-color: var(--danger, #c62828);
   color: var(--danger, #c62828);
+}
+.draht-website--scheduled {
+  border-color: var(--primary-color, #1565c0);
+}
+.draht-schedule {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border-color, #d0d7de);
+}
+.draht-schedule label {
+  font-weight: 600;
+  font-size: 0.9em;
+}
+.draht-schedule input {
+  padding: 4px 8px;
+  border: 1px solid var(--border-color, #d0d7de);
+  border-radius: 6px;
+  font: inherit;
 }
 .draht-website-text {
   display: inline-flex;

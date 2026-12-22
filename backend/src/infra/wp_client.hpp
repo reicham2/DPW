@@ -60,10 +60,13 @@ struct WpPost
 };
 
 // Creates (empty wp_id) or updates a published blog post in the category with
-// that name (created if missing). featured_media may be empty.
+// that name (created if missing). featured_media may be empty. A non-empty
+// date_gmt (UTC) sets the post date; scheduled = true makes WordPress publish
+// the post itself at that time (status "future").
 std::optional<WpPost> wp_save_post(const std::string &wp_id, const std::string &title,
                                    const std::string &content_html, const std::string &category,
-                                   const std::string &featured_media, Database &db, std::string &error);
+                                   const std::string &featured_media, Database &db, std::string &error,
+                                   const std::string &date_gmt = "", bool scheduled = false);
 
 // Moves a blog post to the WordPress trash. Returns true on success or if it is already gone.
 bool wp_delete_post(const std::string &wp_id, Database &db);

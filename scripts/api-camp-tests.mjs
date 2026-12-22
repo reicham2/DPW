@@ -158,8 +158,32 @@ test('camp roles, program, team and material', async () => {
 			}
 			assert.equal(published.wp_status, 'published');
 			assert.ok(published.wp_link);
+			assert.equal(published.wp_publish_at, null);
+
+			// Scheduled publication: WordPress publishes the post itself at publish_at.
+			const website = `/camps/${campId}/posts/${post.id}/website`;
+			expectStatus(await call('stufenleiter', 'PUT', website, { publish_at: 'morgen' }), 400);
+			expectStatus(await call('stufenleiter', 'PUT', website, { publish_at: '2020-01-01T10:00:00Z' }), 400);
+			const later = new Date(Date.now() + 3 * 86400000);
+			later.setUTCSeconds(0, 0);
+			const scheduled = expectStatus(await call('stufenleiter', 'PUT', website, { publish_at: later.toISOString() }), 200);
+			assert.equal(new Date(scheduled.wp_publish_at).getTime(), later.getTime());
+			// Updating without publish_at keeps the planned time; null publishes now.
+			expectStatus(await call('stufenleiter', 'PUT', website, {}), 200);
+			let current = expectStatus(await call('stufenleiter', 'GET', `/camps/${campId}`), 200).posts.find((p) => p.id === post.id);
+			assert.equal(new Date(current.wp_publish_at).getTime(), later.getTime());
+			const now = expectStatus(await call('stufenleiter', 'PUT', website, { publish_at: null }), 200);
+			assert.ok(new Date(now.wp_publish_at).getTime() <= Date.now() + 1000);
+			current = { wp_status: 'pending' };
+			for (let i = 0; i < 40 && current.wp_status !== 'published'; i++) {
+				await new Promise((r) => setTimeout(r, 250));
+				current = expectStatus(await call('stufenleiter', 'GET', `/camps/${campId}`), 200).posts.find((p) => p.id === post.id);
+			}
+			assert.equal(current.wp_status, 'published', current.wp_error);
 			expectStatus(await call('stufenleiter', 'DELETE', `/camps/${campId}/posts/${post.id}/website`), 204);
-			assert.equal(expectStatus(await call('stufenleiter', 'GET', `/camps/${campId}`), 200).posts.find((p) => p.id === post.id).wp_post_id, '');
+			current = expectStatus(await call('stufenleiter', 'GET', `/camps/${campId}`), 200).posts.find((p) => p.id === post.id);
+			assert.equal(current.wp_post_id, '');
+			assert.equal(current.wp_publish_at, null);
 		}
 		expectStatus(await call('stufenleiter', 'DELETE', `/camps/${campId}/posts/${insta.id}`), 204);
 		expectStatus(await call('stufenleiter', 'DELETE', `/camps/${campId}/posts/${post.id}`), 204);

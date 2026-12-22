@@ -444,7 +444,8 @@ std::optional<WpMedia> wp_upload_media(const std::vector<uint8_t> &data, const s
 
 std::optional<WpPost> wp_save_post(const std::string &wp_id, const std::string &title,
                                    const std::string &content_html, const std::string &category,
-                                   const std::string &featured_media, Database &db, std::string &error)
+                                   const std::string &featured_media, Database &db, std::string &error,
+                                   const std::string &date_gmt, bool scheduled)
 {
     auto cfg = get_wp_config(db);
     if (!cfg)
@@ -454,7 +455,10 @@ std::optional<WpPost> wp_save_post(const std::string &wp_id, const std::string &
     }
     try
     {
-        nlohmann::json body = {{"title", title}, {"content", content_html}, {"status", "publish"}};
+        // "future" lets WordPress publish the post itself at date_gmt.
+        nlohmann::json body = {{"title", title}, {"content", content_html}, {"status", scheduled ? "future" : "publish"}};
+        if (!date_gmt.empty())
+            body["date_gmt"] = date_gmt;
         if (const int cat = find_or_create_category(*cfg, category, error); cat > 0)
             body["categories"] = nlohmann::json::array({cat});
         else if (!error.empty())
@@ -467,7 +471,7 @@ std::optional<WpPost> wp_save_post(const std::string &wp_id, const std::string &
         auto [status, resp] = wp_request("POST", url, cfg->auth, body.dump());
         // The post was deleted on the website: publish it again as a new one.
         if (!wp_id.empty() && (status == 404 || status == 410))
-            return wp_save_post("", title, content_html, category, featured_media, db, error);
+            return wp_save_post("", title, content_html, category, featured_media, db, error, date_gmt, scheduled);
         auto j = nlohmann::json::parse(resp, nullptr, false);
         if (status < 200 || status >= 300 || !j.is_object() || !j.contains("id"))
         {

@@ -104,3 +104,19 @@ export function postCaption(post: Pick<CampPost, 'blocks'>): string {
 	const b = post.blocks.find((x) => x.type === 'paragraph');
 	return b && b.type === 'paragraph' ? b.text : '';
 }
+
+/** ISO time → value for <input type="datetime-local"> in the browser's time zone. */
+export function toLocalInputValue(iso: string): string {
+	const d = new Date(iso);
+	if (Number.isNaN(d.getTime())) return '';
+	const pad = (n: number) => String(n).padStart(2, '0');
+	return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** Suggested time for a scheduled publication: the next full hour, at least 30 minutes ahead. */
+export function defaultScheduleInput(now: Date = new Date()): string {
+	const d = new Date(now.getTime() + 30 * 60000);
+	d.setMinutes(0, 0, 0);
+	d.setHours(d.getHours() + 1);
+	return toLocalInputValue(d.toISOString());
+}

@@ -1030,7 +1030,14 @@ Die Übertragung läuft im Hintergrund mit eigener Datenbankverbindung
 Nach Änderungen zeigt DPWeb «noch nicht aktualisiert»; **Aktualisieren**
 überschreibt denselben Beitrag (wurde er in WordPress gelöscht, entsteht ein
 neuer). **Löschen** und das Löschen des Lagerdrahts verschieben den Beitrag in
-den WordPress-Papierkorb. Endpunkte: `PUT`/`DELETE /camps/:id/posts/:pid/website`.
+den WordPress-Papierkorb. **Planen** veröffentlicht zeitgesteuert: DPWeb schickt den Beitrag sofort
+als geplanten WordPress-Beitrag (`status: future`, `date_gmt`), WordPress schaltet
+ihn zum gewählten Zeitpunkt selbst frei (`camp_posts.wp_publish_at`). Bis dahin
+zeigt DPWeb «Geplant (WP)»; **Aktualisieren** behält den Zeitpunkt, **Jetzt
+veröffentlichen** schaltet sofort frei. Endpunkte: `PUT`/`DELETE
+/camps/:id/posts/:pid/website`; der `PUT`-Body `{"publish_at": "<ISO-Zeit>"}`
+plant (mindestens eine Minute in der Zukunft), `{"publish_at": null}`
+veröffentlicht sofort, ohne `publish_at` bleibt ein geplanter Zeitpunkt.
 Direktes Posten auf Instagram/Facebook ist vorbereitet, aber noch nicht
 angebunden; die Oberfläche zeigt «Noch nicht verfügbar».
 

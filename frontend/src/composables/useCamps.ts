@@ -126,8 +126,13 @@ const deletePostImage = (imageId: string) =>
 	mutate<void>(campPath(requireCampId(), `/post-images/${encodeURIComponent(imageId)}`), 'DELETE');
 
 /** Publishes or updates the Lagerdraht on the website; WordPress runs in the background. */
-const publishPostWebsite = (postId: string) =>
-	mutate<{ wp_status: string }>(campPath(requireCampId(), `/posts/${encodeURIComponent(postId)}/website`), 'PUT', {});
+/** publishAt: undefined keeps a planned time, null publishes now, an ISO time schedules the post. */
+const publishPostWebsite = (postId: string, publishAt?: string | null) =>
+	mutate<{ wp_status: string; wp_publish_at: string | null }>(
+		campPath(requireCampId(), `/posts/${encodeURIComponent(postId)}/website`),
+		'PUT',
+		publishAt === undefined ? {} : { publish_at: publishAt },
+	);
 const unpublishPostWebsite = (postId: string) =>
 	mutate<void>(campPath(requireCampId(), `/posts/${encodeURIComponent(postId)}/website`), 'DELETE');
 

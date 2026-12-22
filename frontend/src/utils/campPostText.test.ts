@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { blockToHtml, captionStats, formatCaption, formatPostStamp, formatPostText, isEmptyHtml, postCoverId, sanitizePostHtml } from './campPostText';
+import { blockToHtml, captionStats, defaultScheduleInput, formatCaption, formatPostStamp, formatPostText, isEmptyHtml, postCoverId, sanitizePostHtml, toLocalInputValue } from './campPostText';
 
 describe('formatPostText', () => {
 	it('escapes HTML and keeps bold, italic and line breaks', () => {
@@ -52,5 +52,17 @@ describe('Instagram caption', () => {
 	it('counts characters and hashtags and highlights tags', () => {
 		expect(captionStats('Tag 1 🏕️ #pfadi #lager')).toEqual({ chars: 22, hashtags: 2 });
 		expect(formatCaption('Hallo <b>\n#pfadi @hü')).toBe('Hallo &lt;b&gt;<br><span class="insta-tag">#pfadi</span> <span class="insta-tag">@hü</span>');
+	});
+});
+
+describe('scheduled publication input', () => {
+	it('round-trips the local time of a datetime-local input', () => {
+		const local = '2027-07-17T20:30';
+		expect(toLocalInputValue(new Date(local).toISOString())).toBe(local);
+		expect(toLocalInputValue('kein Datum')).toBe('');
+	});
+	it('suggests the next full hour at least 30 minutes ahead', () => {
+		expect(defaultScheduleInput(new Date('2027-07-17T10:10'))).toBe('2027-07-17T11:00');
+		expect(defaultScheduleInput(new Date('2027-07-17T10:45'))).toBe('2027-07-17T12:00');
 	});
 });

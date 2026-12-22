@@ -560,9 +560,48 @@ void Database::clear_camp_post_wp(const std::string &post_id)
 {
     ensure_connected();
     PGresult *res = exec(conn_,
-        "UPDATE camp_posts SET wp_status = '', wp_error = '', wp_post_id = '', wp_link = '', wp_published_at = NULL"
+        "UPDATE camp_posts SET wp_status = '', wp_error = '', wp_post_id = '', wp_link = '', wp_published_at = NULL,"
+        " wp_publish_at = NULL"
         " WHERE id = $1::uuid",
         {post_id});
     check(res, PGRES_COMMAND_OK, "clear_camp_post_wp");
     PQclear(res);
+}
+
+bool Database::schedule_camp_post_wp(const std::string &post_id, const std::string &iso_time)
+{
+    ensure_connected();
+    PGresult *res = exec(conn_,
+        "UPDATE camp_posts SET wp_publish_at = $2::timestamptz"
+        " WHERE id = $1::uuid AND $2::timestamptz > NOW() + INTERVAL '1 minute' RETURNING id",
+        {post_id, iso_time});
+    check(res, PGRES_TUPLES_OK, "schedule_camp_post_wp");
+    const bool ok = PQntuples(res) > 0;
+    PQclear(res);
+    return ok;
+}
+
+void Database::unschedule_camp_post_wp(const std::string &post_id)
+{
+    ensure_connected();
+    PGresult *res = exec(conn_,
+        "UPDATE camp_posts SET wp_publish_at = NOW() WHERE id = $1::uuid AND wp_publish_at > NOW()",
+        {post_id});
+    check(res, PGRES_COMMAND_OK, "unschedule_camp_post_wp");
+    PQclear(res);
+}
+
+std::optional<Database::CampWpDate> Database::camp_post_wp_date(const std::string &post_id)
+{
+    ensure_connected();
+    PGresult *res = exec(conn_,
+        "SELECT to_char(wp_publish_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS'), wp_publish_at > NOW()"
+        " FROM camp_posts WHERE id = $1::uuid AND wp_publish_at IS NOT NULL",
+        {post_id});
+    check(res, PGRES_TUPLES_OK, "camp_post_wp_date");
+    std::optional<CampWpDate> out;
+    if (PQntuples(res) > 0)
+        out = CampWpDate{PQgetvalue(res, 0, 0), std::string(PQgetvalue(res, 0, 1)) == "t"};
+    PQclear(res);
+    return out;
 }

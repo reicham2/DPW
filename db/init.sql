@@ -1303,6 +1303,8 @@ ALTER TABLE camp_posts ADD COLUMN IF NOT EXISTS wp_link TEXT NOT NULL DEFAULT ''
 ALTER TABLE camp_posts ADD COLUMN IF NOT EXISTS wp_status TEXT NOT NULL DEFAULT '';
 ALTER TABLE camp_posts ADD COLUMN IF NOT EXISTS wp_error TEXT NOT NULL DEFAULT '';
 ALTER TABLE camp_posts ADD COLUMN IF NOT EXISTS wp_published_at TIMESTAMPTZ;
+-- Publication date sent to WordPress; in the future = scheduled (WordPress publishes it itself).
+ALTER TABLE camp_posts ADD COLUMN IF NOT EXISTS wp_publish_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS idx_camp_posts_camp ON camp_posts(camp_id);
 
 CREATE TABLE IF NOT EXISTS camp_post_images (

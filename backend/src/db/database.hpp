@@ -490,6 +490,16 @@ public:
     void set_camp_post_wp(const std::string &post_id, const std::string &status, const std::string &error,
                           const std::string &wp_post_id = "", const std::string &link = "");
     void clear_camp_post_wp(const std::string &post_id);
+    // Schedules the post for an ISO time; false if the time is not at least a minute ahead.
+    bool schedule_camp_post_wp(const std::string &post_id, const std::string &iso_time);
+    // Turns a pending schedule into "now" (publish immediately); past dates stay.
+    void unschedule_camp_post_wp(const std::string &post_id);
+    struct CampWpDate
+    {
+        std::string date_gmt; // YYYY-MM-DDTHH:MM:SS (UTC)
+        bool future = false;
+    };
+    std::optional<CampWpDate> camp_post_wp_date(const std::string &post_id);
     std::optional<nlohmann::json> delete_camp_post_image(const std::string &camp_id, const std::string &image_id);
     int add_camp_department_members(const std::string &camp_id, const std::string &department, const std::string &role);
     bool delete_camp_member(const std::string &camp_id, const std::string &user_id);

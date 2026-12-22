@@ -4,12 +4,16 @@
 #include "infra/wp_client.hpp"
 #include "utils/camp_website.hpp"
 #include <cstdio>
+#include <functional>
 #include <map>
 #include <thread>
 
 namespace
 {
-    void publish(const std::string &conn_str, const std::string &camp_id, const std::string &post_id)
+    // superseded() is true when another publish request arrived meanwhile; the
+    // post then stays "pending" until the follow-up run has finished.
+    void publish(const std::string &conn_str, const std::string &camp_id, const std::string &post_id,
+                 const std::function<bool()> &superseded)
     {
         Database db(conn_str, false);
         auto post = db.camp_get_row("camp_posts", camp_id, post_id);
@@ -61,15 +65,17 @@ namespace
         const std::string featured_id = media.count(cover) ? cover : first_gallery_image;
         const std::string featured = media.count(featured_id) ? media[featured_id].id : "";
         const std::string category = app_config::get_or(db, app_config::kWpBlogCategory, "Lagerdraht");
+        const auto date = db.camp_post_wp_date(post_id);
         std::string error;
         auto saved = wp_save_post(post.value("wp_post_id", ""), post.value("title", ""),
-                                  camp_post_wp_html(blocks, media), category, featured, db, error);
+                                  camp_post_wp_html(blocks, media), category, featured, db, error,
+                                  date ? date->date_gmt : "", date && date->future);
         if (!saved)
         {
             db.set_camp_post_wp(post_id, "failed", error.empty() ? "Veröffentlichen fehlgeschlagen" : error);
             return;
         }
-        db.set_camp_post_wp(post_id, "published", "", saved->id, saved->link);
+        db.set_camp_post_wp(post_id, superseded() ? "pending" : "published", "", saved->id, saved->link);
         std::printf("[camp-website] post %s published as WordPress post %s\n", post_id.c_str(), saved->id.c_str());
     }
 } // namespace
@@ -95,7 +101,10 @@ bool CampWebsiteSync::start(const std::string &camp_id, const std::string &post_
         {
             try
             {
-                publish(conn_str, camp_id, post_id);
+                publish(conn_str, camp_id, post_id, [&state, &post_id]
+                        {
+                    std::lock_guard<std::mutex> lock(state->mutex);
+                    return state->rerun.count(post_id) > 0; });
             }
             catch (const std::exception &e)
             {
